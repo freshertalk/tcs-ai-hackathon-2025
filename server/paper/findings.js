@@ -44,17 +44,22 @@ function windowOf(/** @type {string} */ at) {
   return "13:00–14:45";
 }
 
+// 1 Jan 2027: a trade carries the daily trend in words ("with", "against", "neutral"), as the live call says it; a kept older one may
+// have true or false. Only true and false were read here, so these four slices were always empty.
+const withTrend = (/** @type {{ withDaily?: string | boolean | null }} */ t) => t.withDaily === true || t.withDaily === "with";
+const againstTrend = (/** @type {{ withDaily?: string | boolean | null }} */ t) => t.withDaily === false || t.withDaily === "against";
+
 const SLICES = [
   { id: "all", label: "every call", test: () => true },
   { id: "long", label: "long calls", test: (/** @type {Shape} */ t) => t.side === "long" },
   { id: "short", label: "short calls", test: (/** @type {Shape} */ t) => t.side === "short" },
-  { id: "with", label: "calls with the daily trend", test: (/** @type {Shape} */ t) => t.withDaily === true },
-  { id: "against", label: "calls against the daily trend", test: (/** @type {Shape} */ t) => t.withDaily === false },
+  { id: "with", label: "calls with the daily trend", test: (/** @type {Shape} */ t) => withTrend(t) },
+  { id: "against", label: "calls against the daily trend", test: (/** @type {Shape} */ t) => againstTrend(t) },
   { id: "w1", label: "calls entered 09:30–11:00", test: (/** @type {Shape} */ t) => windowOf(t.at) === "09:30–11:00" },
   { id: "w2", label: "calls entered 11:00–13:00", test: (/** @type {Shape} */ t) => windowOf(t.at) === "11:00–13:00" },
   { id: "w3", label: "calls entered 13:00–14:45", test: (/** @type {Shape} */ t) => windowOf(t.at) === "13:00–14:45" },
-  { id: "long-with", label: "long calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "long" && t.withDaily === true },
-  { id: "short-with", label: "short calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "short" && t.withDaily === true },
+  { id: "long-with", label: "long calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "long" && withTrend(t) },
+  { id: "short-with", label: "short calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "short" && withTrend(t) },
 ];
 
 /**

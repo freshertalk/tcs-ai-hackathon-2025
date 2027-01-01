@@ -89,9 +89,9 @@ class RealFeedback {
     const old = [...this._sent().values()].filter((r) => r.at < from).map((r) => r.id);
     if (old.length && typeof this.docs.removeItems === "function") this.docs.removeItems(COLLECTION, old);
     for (const id of old) this._sent().delete(String(id));
-    const by = O.fillsByOrder(fills.filter((/** @type {Shape3} */ f) => f.at >= from));
-    const rows = [...this._sent().values()].map((s) => O.rowOf(s, by.get(`${s.side}:${s.id}`))).filter(Boolean);
-    const slip = O.slippage(rows);
+    const by = O.fillsByOrder(fills.filter((/** @type {import("./trading/journal").Fill} */ f) => f.at >= from));
+    const rows = [...this._sent().values()].map((s) => O.rowOf(/** @type {import("./trading/ownrecord").SentOrder} */ (s), by.get(`${s.side}:${s.id}`))).filter(Boolean);
+    const slip = O.slippage(/** @type {Parameters<typeof O.slippage>[0]} */ (rows));
     this._own = this._trades(from);
     this._key = keyNow();
     const was = COSTS.slipPct();
@@ -106,10 +106,10 @@ class RealFeedback {
 
   _trades(/** @type {number} */ from) {
     return O.ownTrades(
-      this.journal
+      /** @type {Parameters<typeof O.ownTrades>[0]} */ (this.journal
         .trips({ from })
-        .map((/** @type {Trip} */ t) => O.tradeOf(t, this._sent()))
-        .filter(Boolean)
+        .map((t) => O.tradeOf(/** @type {Closed} */ (t), /** @type {Parameters<typeof O.tradeOf>[1]} */ (this._sent())))
+        .filter(Boolean))
     );
   }
 
@@ -149,7 +149,8 @@ module.exports = { RealFeedback, COLLECTION, DOC, SLIP };
 /** @typedef {import("./trading/journal").Trip} Trip */
 /** @typedef {import("./trading/ownrecord").SlippageOut} SlippageOut */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, journal: TradeJournal, planOf?: (s: string, ms: number) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, at: number, exchange: string, symbol: string, side: string, product: string, type: string, qty: number, limit?: number | null, trigger: number | null, shown?: number | null, last?: number | null, opens?: boolean, grade?: string, setup?: string, setupName?: string }} Shape */
+/** @typedef {{ docs: FileDocs, journal: TradeJournal, planOf?: (s: string, ms: number) => PlanSeen | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {Omit<import("./trading/ownrecord").SentOrder, "limit" | "shown"> & { limit?: number | null, shown?: number | null }} Shape */
 /** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange?: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product?: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string }} Shape2 */
-/** @typedef {{ id: string, orderId: string, exchange: string, symbol: string, side: string, qty: number, price: number, at: number, product: string, source: string }} Shape3 */
+/** @typedef {{ grade?: string, plan?: { side?: string } | null, setup?: { id: string, name: string } | null }} PlanSeen the plan the desk had for a stock */
+/** @typedef {import("./trading/journal").ClosedTrip} Closed */

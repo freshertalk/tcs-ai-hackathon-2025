@@ -17,9 +17,10 @@ const P = 1;
 const KEYLEN = 64;
 const MAX_N = 1 << 17; // a record asking for more than this is not one we wrote
 
-const b64u = (/** @type {unknown} */ buf) => Buffer.from(buf).toString("base64url");
+const b64u = (/** @type {Buffer} */ buf) => Buffer.from(buf).toString("base64url");
 
-function scrypt(/** @type {unknown} */ password, /** @type {unknown} */ salt, /** @type {unknown} */ n, /** @type {unknown} */ r, /** @type {unknown} */ p) {
+/** @returns {Promise<Buffer>} */
+function scrypt(/** @type {unknown} */ password, /** @type {Buffer} */ salt, /** @type {number} */ n, /** @type {number} */ r, /** @type {number} */ p) {
   return new Promise((resolve, reject) => {
     crypto.scrypt(String(password).normalize("NFKC"), salt, KEYLEN, { N: n, r, p, maxmem: 256 * n * r }, (err, key) => (err ? reject(err) : resolve(key)));
   });
@@ -60,7 +61,7 @@ function needsRehash(/** @type {unknown} */ stored) {
 
 // Compared against when the address is unknown, so a wrong address costs the same time as a wrong password
 // (the answer must not tell the two apart). It is of a random password nobody has.
-let dummy = null;
+/** @type {Promise<string> | null} */ let dummy = null;
 function dummyHash() {
   if (!dummy) dummy = hashPassword(crypto.randomBytes(24).toString("base64url"));
   return dummy;
@@ -75,7 +76,7 @@ const COMMON = new Set(
   ).split(" ")
 );
 
-function isRun(/** @type {unknown} */ s) {
+function isRun(/** @type {string} */ s) {
   // a straight run of characters, up or down (abcdefgh, 87654321)
   if (s.length < 8) return false;
   let up = true;

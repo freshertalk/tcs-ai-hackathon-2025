@@ -50,7 +50,7 @@ const changeOf = (/** @type {Shape | null} */ q) => (q && num(q.last) && num(q.p
  * two triggers (long only above, short only below), and the tape's VWAP and 5-minute RSI. Nothing is worked out here.
  */
 function actOn(/** @type {Shape2} */ d) {
-  const out = {};
+  /** @type {Record<string, unknown>} */ const out = {};
   const p = d.plan;
   if (p && num(p.entry) && num(p.stop)) {
     const t = Array.isArray(p.targets) && p.targets.length ? p.targets[0] : null;
@@ -59,7 +59,7 @@ function actOn(/** @type {Shape2} */ d) {
   const g = d.triggers;
   // 29 Dec 2026: the two triggers are an offer only while a new trade may be started; before 9:30 AM and after 2:45 PM the row says so
   const shut = d.session && d.session.entries === false;
-  if (shut) out.shut = d.session.phase === "opening" ? "range sets at 9:30 AM" : d.session.phase === "squareoff" ? "square-off window" : "after 2:45 PM";
+  if (shut) out.shut = d.session?.phase === "opening" ? "range sets at 9:30 AM" : d.session?.phase === "squareoff" ? "square-off window" : "after 2:45 PM";
   else if (g && g.shut) out.shut = g.shut === "quiet" ? "moves too little in a day" : "too little of the day is left";
   else if (g && num(g.long) && num(g.short)) out.triggers = { long: g.long, short: g.short };
   /** @type {Partial<NonNullable<typeof d.movement>>} */ const m = d.movement || {};
@@ -96,12 +96,12 @@ class WatchBoard {
     this.now = now;
     /** @type {Map<string, { at: number, key: string, out: Out }>} */ this._slow = new Map();
     /** @type {Map<string, { day: string, candles: DayBar[], until: number }>} */ this._candles = new Map(); // symbol → { day, candles }
-    /** @type {Map<string, unknown>} */ this._queue = new Map(); // symbol → the promise reading its history
+    /** @type {Map<string, Promise<void>>} */ this._queue = new Map(); // symbol → the promise reading its history
     this._chain = Promise.resolve();
-    this._fut = null;
-    this._quotes = null;
+    /** @type {{ key: string, at: number, out: Record<string, FutureRow> } | null} */ this._fut = null;
+    /** @type {{ key: string, at: number, out: Record<string, Shape> } | null} */ this._quotes = null;
     /** @type {Map<string, Live>} */ this._live = new Map(); // symbol → { at, out } — the Desk's live call
-    /** @type {Map<string, unknown>} */ this._liveBusy = new Map();
+    /** @type {Map<string, Promise<void>>} */ this._liveBusy = new Map();
     this._liveChain = Promise.resolve();
   }
 
@@ -142,7 +142,7 @@ class WatchBoard {
     return { tabs: d && Array.isArray(d.tabs) ? d.tabs : [], orders: d && d.orders && typeof d.orders === "object" ? d.orders : {} };
   }
 
-  /** @returns {{ lists: ListsList[], active: string, max?: number }} */
+  /** @returns {{ lists: ListsList[], active?: string, max?: number }} */
   _own() {
     if (this.market.mode() !== "kite" || typeof this.market.lists !== "function") return { lists: [], active: "" };
     return this.market.lists();
@@ -154,7 +154,7 @@ class WatchBoard {
     const lists = this.market.indexList;
     const all = [
       ...own.lists.map((l) => ({ id: `list:${l.id}`, name: l.name, kind: "own", count: l.count, active: l.id === own.active, symbols: l.symbols })),
-      ...(lists ? INDEX_TABS.filter((id) => lists.has(id)).map((id) => ({ id, name: lists.meta(id).name, kind: "index", index: lists.meta(id).name, count: lists.list(id).length })) : []),
+      ...(lists ? INDEX_TABS.filter((id) => lists.has(id)).map((id) => ({ id, name: /** @type {IxMeta} */ (lists.meta(id)).name, kind: "index", index: /** @type {IxMeta} */ (lists.meta(id)).name, count: lists.list(id).length })) : []),
     ];
     const rank = new Map(this._saved().tabs.map((/** @type {string} */ id, /** @type {number} */ i) => [id, i]));
     // the market's gauges as a group of their own: first until you drag it elsewhere
@@ -172,10 +172,10 @@ class WatchBoard {
   }
 
   /** Save the order of the tabs, or of the stocks inside one group. */
-  arrange(/** @type {{ tabs: unknown, group: string, order: unknown }} */ { tabs, group, order } = {}) {
+  arrange(/** @type {{ tabs?: unknown, group?: string, order?: unknown }} */ { tabs, group, order } = {}) {
     if (!this.docs) return this.groups();
     const cur = this._saved();
-    const strings = (/** @type {unknown} */ list, /** @type {unknown} */ n) => [...new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === "string" && x.length <= 60))].slice(0, n);
+    const strings = (/** @type {unknown} */ list, /** @type {number} */ n) => [...new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === "string" && x.length <= 60))].slice(0, n);
     if (Array.isArray(tabs)) cur.tabs = strings(tabs, 80);
     if (typeof group === "string" && Array.isArray(order)) {
       const known = this.groups().groups.some((g) => g.id === group);
@@ -206,26 +206,27 @@ class WatchBoard {
     } else if (id && lists && lists.has(id)) {
       meta = lists.meta(id);
       symbols = lists.list(id);
-    } else listId = own.active;
+    } else listId = /** @type {string} */ (own.active);
     // your dragged order for an index group (your own lists are saved in their own order)
     if (meta) {
-      const rank = new Map((this._saved().orders[id] || []).map((s, /** @type {number} */ i) => [s, i]));
-      symbols = symbols.map((s, /** @type {number} */ i) => ({ s, r: rank.has(s) ? rank.get(s) : 1000 + i })).sort((/** @type {number} */ a, b) => a.r - b.r).map((x) => x.s);
+      const rank = new Map((this._saved().orders[id] || []).map((/** @type {string} */ s, /** @type {number} */ i) => [s, i]));
+      symbols = symbols.map((s, /** @type {number} */ i) => ({ s, r: rank.has(s) ? rank.get(s) : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.s);
     }
     const key = meta ? id : listId ? `list:${listId}` : "";
     return { id: key, symbols, meta, listId };
   }
 
   /** Quotes for any number of stocks (Zerodha takes 400 at a time), shared for 3 seconds. */
+  /** @returns {Promise<Record<string, Shape>>} */
   async _allQuotes(/** @type {string[]} */ symbols) {
-    if (this.market.mode() !== "kite" || symbols.length <= 100) return symbols.length ? (await this.market.quotes(symbols)).quotes : {};
+    if (this.market.mode() !== "kite" || symbols.length <= 100) return symbols.length ? /** @type {Record<string, Shape>} */ ((await this.market.quotes(symbols)).quotes) : {};
     const now = this.now();
     const key = symbols.join(",");
     if (this._quotes && this._quotes.key === key && now - this._quotes.at < 3000) return this._quotes.out;
-    /** @type {Record<string, unknown>} */ const out = {};
+    /** @type {Record<string, Shape>} */ const out = {};
     for (let i = 0; i < symbols.length; i += 400) {
       const raw = await this.market._call((k) => k.quotes(symbols.slice(i, i + 400).map((s) => `NSE:${s}`)));
-      for (const [k, v] of Object.entries(raw || {})) out[k.replace(/^NSE:/, "")] = v;
+      for (const [k, v] of Object.entries(raw || {})) out[k.replace(/^NSE:/, "")] = /** @type {Shape} */ (/** @type {unknown} */ (v));
     }
     this._quotes = { key, at: now, out };
     return out;
@@ -249,7 +250,7 @@ class WatchBoard {
         let candles;
         let old = false;
         if (token) {
-          candles = (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((c) => ({ ...c, t: String(c.t).slice(0, 10) }));
+          candles = (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((/** @type {import("./types/records").Stored} */ c) => ({ ...c, t: String(c.t).slice(0, 10) }));
         } else if (typeof this.market.daily === "function") {
           try {
             const d = await this.market.daily(symbol);
@@ -273,9 +274,10 @@ class WatchBoard {
     return job;
   }
 
+  /** @returns {Promise<Map<string, string>>} */
   async _names() {
     try {
-      return new Map((await this.market.instruments()).map((/** @type {Shape3} */ x) => [x.s, x.n]));
+      return new Map(/** @type {Shape3[]} */ (/** @type {unknown} */ (await this.market.instruments())).map((/** @type {Shape3} */ x) => [x.s, x.n]));
     } catch (_) {
       return new Map();
     }
@@ -290,7 +292,7 @@ class WatchBoard {
     // that bar, the index's bar or the history changes, not on this page's own clock. A market without that rule (a test
     // double) keeps the old one: at most once a minute.
     const shared = typeof this.market.scoreQuote === "function";
-    if (shared) quote = this.market.scoreQuote(symbol, quote);
+    if (shared) quote = /** @type {Shape | null} */ (this.market.scoreQuote(symbol, /** @type {Parameters<MarketService["scoreQuote"]>[1]} */ (quote)));
     const ix = index && index.candles && index.candles.length ? index.candles[index.candles.length - 1] : null;
     const key = shared ? `${kept ? `${kept.day}|${kept.candles.length}` : ""}|${quote ? `${quote.last}|${quote.high}|${quote.low}|${quote.volume}|${quote.time || ""}` : ""}|${ix ? `${ix.t}|${ix.c}` : ""}` : "";
     if (hit && (shared ? hit.key === key : now - hit.at < SLOW_MS)) return hit.out;
@@ -298,7 +300,7 @@ class WatchBoard {
     // today's bar moves with the price — the same rule the Desk uses (market/analyze.js withToday), which also adds
     // today's bar when the history was read before the open
     const today = new Date(now + IST).toISOString().slice(0, 10);
-    const c = withToday(kept.candles, quote, today);
+    const c = /** @type {DayBar[]} */ (withToday(kept.candles, /** @type {Parameters<typeof withToday>[1]} */ (quote), today));
     const year = c.slice(-252);
     const before = c.slice(-21, -1).map((x) => x.v).filter(num);
     const s = summarize(c, { index });
@@ -306,8 +308,8 @@ class WatchBoard {
       asOf: c.length ? String(c[c.length - 1].t).slice(0, 10) : null,
       lastClose: c.length ? c[c.length - 1].c : null,
       prevClose: c.length > 1 ? c[c.length - 2].c : null,
-      high52: year.length ? r2(Math.max(...year.map((x) => x.h))) : null,
-      low52: year.length ? r2(Math.min(...year.map((x) => x.l))) : null,
+      high52: year.length ? r2(Math.max(.../** @type {number[]} */ (year.map((x) => x.h)))) : null,
+      low52: year.length ? r2(Math.min(.../** @type {number[]} */ (year.map((x) => x.l)))) : null,
       avgVolume: before.length ? Math.round(before.reduce((a, b) => a + b, 0) / before.length) : null,
       score: s.enoughData ? s.score : null,
       label: s.enoughData ? s.label : null,
@@ -322,7 +324,7 @@ class WatchBoard {
 
   /**
    * The near-month future of each stock that has one: open interest now, and the contract's name.
-   * @returns {Promise<Record<string, never>>}
+   * @returns {Promise<Record<string, FutureRow>>}
    */
   async _futures(/** @type {string[]} */ symbols) {
     if (this.market.mode() !== "kite") return {};
@@ -330,7 +332,7 @@ class WatchBoard {
     const key = symbols.join(",");
     if (this._fut && this._fut.key === key && now - this._fut.at < FUT_MS) return this._fut.out;
     const today = new Date(now + 5.5 * 3600000).toISOString().slice(0, 10);
-    /** @type {Map<string, unknown>} */ const near = new Map();
+    /** @type {Map<string, Deriv>} */ const near = new Map();
     const wanted = new Set(symbols);
     for (const x of await this.market.derivatives()) {
       if (x.y !== "FUT" || x.e < today || !wanted.has(x.n)) continue;
@@ -338,7 +340,7 @@ class WatchBoard {
       if (!cur || x.e < cur.e) near.set(x.n, x);
     }
     const list = [...near.values()];
-    /** @type {Record<string, unknown>} */ const out = {};
+    /** @type {Record<string, FutureRow>} */ const out = {};
     if (list.length) {
       const raw = await this.market._call((k) => k.quotes(list.map((x) => `NFO:${x.s}`)));
       for (const x of list) {
@@ -355,7 +357,7 @@ class WatchBoard {
     try {
       const d = this.delivery.forSymbol(symbol);
       if (!d || !d.available) return null;
-      return { date: d.last.date, qty: d.last.delivQty, pct: d.last.delivPct, avgPct: d.avgDelivPct ?? null, word: d.reading ? d.reading.word : null };
+      return { date: /** @type {NonNullable<typeof d.last>} */ (d.last).date, qty: /** @type {NonNullable<typeof d.last>} */ (d.last).delivQty, pct: /** @type {NonNullable<typeof d.last>} */ (d.last).delivPct, avgPct: d.avgDelivPct ?? null, word: d.reading ? d.reading.word : null };
     } catch (_) {
       return null;
     }
@@ -375,11 +377,11 @@ class WatchBoard {
   async view(/** @type {{ setup?: TradeSetup | null, group?: string, show?: unknown[] }} */ { setup = null, group = "", show = [] } = {}) {
     if (group === "indices") {
       const out = await indicesView(this, { order: this._saved().orders.indices || [], wait: WAIT_MS });
-      return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: "indices", listId: "", index: null, ...out };
+      return /** @type {ViewResult} */ (/** @type {unknown} */ ({ at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: "indices", listId: "", index: null, ...out }));
     }
     const g = this._group(group);
     /** @type {Record<string, string>} */ const failed = {};
-    const tried = async (/** @type {string} */ part, /** @type {() => Promise<unknown>} */ read, /** @type {Record<string, never> | null} */ fallback) => {
+    const tried = /** @template T */ async (/** @type {string} */ part, /** @type {() => Promise<T>} */ read, /** @type {T} */ fallback) => {
       try {
         return await read();
       } catch (err) {
@@ -398,7 +400,7 @@ class WatchBoard {
       g.symbols = g.symbols
         .map((s) => ({ s, c: changeOf(quotes[s]) }))
         .filter((x) => x.c !== null && x.c * dir > 0)
-        .sort((/** @type {number} */ a, b) => (b.c - a.c) * dir)
+        .sort((a, b) => (/** @type {number} */ (b.c) - /** @type {number} */ (a.c)) * dir)
         .slice(0, MOVERS_N)
         .map((x) => x.s);
       all.length = 0;
@@ -414,7 +416,7 @@ class WatchBoard {
     if (this.casts) {
       try {
         // 15 Dec 2026: with the prices just read, so each kept forecast is carried onto the price traded now (server/bestcast.js)
-        for (const c of this.casts(lastOf(quotes))?.rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+        for (const c of this.casts(lastOf(quotes))?.rows || []) if (c && c.available) casts.set(c.symbol, { asOf: /** @type {string} */ (c.asOf), h5: c.h5 || null, h15: c.h15 || null });
       } catch (_) {
         /* the rows are shown without a forecast */
       }
@@ -429,12 +431,12 @@ class WatchBoard {
     }
     const reading = Promise.all([...focus.map((/** @type {string} */ s) => this._history(s)), ...liveJobs]);
     // 31 Dec 2026: read together, not one after the other: the first look of the morning took 4.5 s
-    const [futures] = await Promise.all([onScreen.length ? tried("openInterest", () => this._futures(onScreen), {}) : {}, Promise.race([reading, sleep(WAIT_MS)])]);
+    const [futures] = await Promise.all([onScreen.length ? tried("openInterest", () => this._futures(onScreen), {}) : /** @type {Record<string, FutureRow>} */ ({}), Promise.race([reading, sleep(WAIT_MS)])]);
     const focused = new Set(focus);
     const rows = all.map((symbol) => {
       const quote = quotes[symbol] || null;
       const isIndex = symbol === indexSymbol;
-      /** @type {Row2} */ const row = { symbol, name: isIndex ? g.meta.name : names.get(symbol) || "", quote, isIndex, daily: null, delivery: null, future: null, build: null, pending: false };
+      /** @type {Row2} */ const row = { symbol, name: isIndex ? /** @type {IxMeta} */ (g.meta).name : names.get(symbol) || "", quote, isIndex, daily: null, delivery: null, future: null, build: null, pending: false };
       if (!focused.has(symbol)) return row;
       try {
         row.daily = this._daily(symbol, isIndex ? null : index, quote);
@@ -465,8 +467,8 @@ class WatchBoard {
     const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
     if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === today) live = liveOut(newer.day, newer.at);
     // 29 Dec 2026: a call that could not be read again is not left standing with its entry, stop and target as if it were now's
-    const age = live && live.available ? this.now() - Date.parse(live.at) : 0;
-    if (age > ((kept && kept.every) || LIVE_MS) + CALL_LATE_MS) return { available: false, reason: `The last live call is ${Math.floor(age / 60000)} minutes old and could not be read again.`, at: live.at };
+    const age = live && live.available ? this.now() - Date.parse(/** @type {string} */ (live.at)) : 0;
+    if (age > ((kept && kept.every) || LIVE_MS) + CALL_LATE_MS) return { available: false, reason: `The last live call is ${Math.floor(age / 60000)} minutes old and could not be read again.`, at: /** @type {Shape2} */ (live).at };
     return live && age > 0 ? { ...live, ageSec: Math.round(age / 1000) } : live; // 30 Dec 2026: a long list is read slowly, so a row says how old its call is
   }
 
@@ -487,7 +489,7 @@ class WatchBoard {
     /** @type {Empty} */ const empty = { at, mode: this.market.mode(), followed: g.symbols.length, read: 0, session: "none", counts: { long: 0, short: 0, waitLong: 0, waitShort: 0, flat: 0, pending: 0 }, inPlay: [], waiting: [], leaders: { bullish: [], bearish: [] }, failed: {} };
     if (!symbols.length) return empty;
     /** @type {Record<string, string>} */ const failed = {};
-    const tried = async (/** @type {string} */ part, /** @type {() => Promise<unknown>} */ read, /** @type {Record<string, never> | Map<string, unknown> | null} */ fallback) => {
+    const tried = /** @template T */ async (/** @type {string} */ part, /** @type {() => Promise<T>} */ read, /** @type {T} */ fallback) => {
       try {
         return await read();
       } catch (err) {
@@ -498,11 +500,11 @@ class WatchBoard {
     const quotes = await tried("quotes", () => this._allQuotes(symbols), {});
     const names = await tried("names", () => this._names(), new Map());
     const index = await tried("index", () => (typeof this.market.indexScored === "function" ? this.market.indexScored() : this.market.index()), null);
-    /** @type {Map<string, { asOf: string, h5: { pct: number }, h15: { pct: number } }>} */ const casts = new Map();
+    /** @type {Map<string, Cast>} */ const casts = new Map();
     if (this.casts) {
       try {
         // 15 Dec 2026: with the prices just read, so each kept forecast is carried onto the price traded now (server/bestcast.js)
-        for (const c of this.casts(lastOf(quotes))?.rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+        for (const c of this.casts(lastOf(quotes))?.rows || []) if (c && c.available) casts.set(c.symbol, { asOf: /** @type {string} */ (c.asOf), h5: c.h5 || null, h15: c.h15 || null });
       } catch (_) {
         /* shown without a forecast */
       }
@@ -536,19 +538,19 @@ class WatchBoard {
       };
     });
     // the strongest reading first: how far the live score stands beyond what the call needs, then the score itself
-    const margin = (/** @type {Shape4} */ r) => (num(r.live.score) ? Math.abs(r.live.score) - (num(r.live.threshold) ? Math.abs(r.live.threshold) : 0) : -1e9);
-    const strong = (/** @type {Shape4} */ a, /** @type {Shape4} */ b) => margin(b) - margin(a) || Math.abs(b.live.score || 0) - Math.abs(a.live.score || 0) || a.symbol.localeCompare(b.symbol);
-    const live = rows.filter((/** @type {Shape4} */ r) => r.live && r.live.available);
-    const playing = live.filter((/** @type {Shape4} */ r) => r.live.state === "long" || r.live.state === "short").sort(strong);
-    const waiting = live.filter((/** @type {Shape4} */ r) => r.live.state === "wait-long" || r.live.state === "wait-short").sort(strong);
-    const scored = rows.filter((/** @type {Shape4} */ r) => r.daily);
+    const margin = (/** @type {Called} */ r) => (num(r.live.score) ? Math.abs(r.live.score) - (num(r.live.threshold) ? Math.abs(r.live.threshold) : 0) : -1e9);
+    const strong = (/** @type {Called} */ a, /** @type {Called} */ b) => margin(b) - margin(a) || Math.abs(b.live.score || 0) - Math.abs(a.live.score || 0) || a.symbol.localeCompare(b.symbol);
+    const live = /** @type {Called[]} */ (rows.filter((r) => r.live && r.live.available));
+    const playing = live.filter((/** @type {Called} */ r) => r.live.state === "long" || r.live.state === "short").sort(strong);
+    const waiting = live.filter((/** @type {Called} */ r) => r.live.state === "wait-long" || r.live.state === "wait-short").sort(strong);
+    const scored = /** @type {Scored[]} */ (rows.filter((r) => r.daily));
     const counts = {
-      long: playing.filter((/** @type {Shape4} */ r) => r.live.state === "long").length,
-      short: playing.filter((/** @type {Shape4} */ r) => r.live.state === "short").length,
-      waitLong: waiting.filter((/** @type {Shape4} */ r) => r.live.state === "wait-long").length,
-      waitShort: waiting.filter((/** @type {Shape4} */ r) => r.live.state === "wait-short").length,
+      long: playing.filter((/** @type {Called} */ r) => r.live.state === "long").length,
+      short: playing.filter((/** @type {Called} */ r) => r.live.state === "short").length,
+      waitLong: waiting.filter((/** @type {Called} */ r) => r.live.state === "wait-long").length,
+      waitShort: waiting.filter((/** @type {Called} */ r) => r.live.state === "wait-short").length,
       flat: live.length - playing.length - waiting.length,
-      pending: rows.filter((/** @type {Shape4} */ r) => !r.live && !r.daily).length,
+      pending: rows.filter((r) => !r.live && !r.daily).length,
     };
     return {
       at,
@@ -561,8 +563,8 @@ class WatchBoard {
       waiting: waiting.slice(0, n),
       // for the session ahead: the daily chart's leaders on each side (±20 is where the score starts to lean)
       leaders: {
-        bullish: scored.filter((/** @type {Shape4} */ r) => r.daily.score >= 20).sort((/** @type {Shape4} */ a, /** @type {Shape4} */ b) => b.daily.score - a.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
-        bearish: scored.filter((/** @type {Shape4} */ r) => r.daily.score <= -20).sort((/** @type {Shape4} */ a, /** @type {Shape4} */ b) => a.daily.score - b.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
+        bullish: scored.filter((/** @type {Scored} */ r) => r.daily.score >= 20).sort((/** @type {Scored} */ a, /** @type {Scored} */ b) => b.daily.score - a.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
+        bearish: scored.filter((/** @type {Scored} */ r) => r.daily.score <= -20).sort((/** @type {Scored} */ a, /** @type {Scored} */ b) => a.daily.score - b.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
       },
       failed,
     };
@@ -579,7 +581,7 @@ module.exports = { WatchBoard };
 /** @typedef {import("./ai/tradeai").AnswerMetaAgent} AnswerMetaAgent */
 /** @typedef {import("./ai/tradeai").AnswerMetaTiming} AnswerMetaTiming */
 /** @typedef {import("./ai/tradeai").AnswerMetaUsage} AnswerMetaUsage */
-/** @typedef {import("./bestcast").Row2} Row22 */
+/** @typedef {{ symbol: string, available?: boolean, asOf?: string, h5?: Cast["h5"] | null, h15?: Cast["h15"] | null }} Row22 */
 /** @typedef {import("./daypicks").ItemDataBuild} ItemDataBuild */
 /** @typedef {import("./market/analyze").SummarizeTriggeredRow} SummarizeTriggeredRow */
 /** @typedef {import("./market/intraday").SessionAtOut} SessionAtOut */
@@ -591,20 +593,25 @@ module.exports = { WatchBoard };
 /** @typedef {import("./types/market").DayBar} DayBar */
 /** @typedef {NonNullable<ReturnType<typeof lastOf>> & { SBIN?: number }} LastOfOut */
 /** @typedef {{ last: number, prevClose?: number, open?: number, high?: number, low?: number, volume?: number, time?: string, token?: number, change?: number, changePct?: number, avgPrice?: number, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf?: string }} Shape */
-/** @typedef {{ available: boolean, state?: string, side?: string, headline?: string, score?: number, threshold?: number, plan?: Plan, movement?: { vwap: number, rsi5: number }, triggers?: { long: number, short: number }, reason?: string, session?: SessionAtOut, stand?: StandingOut | null, vwap?: number, rsi5?: number, at?: string, ageSec?: number }} Shape2 */
+/** @typedef {{ available: boolean, state?: string, side?: string, headline?: string, score?: number | null, threshold?: number | null, plan?: Plan, movement?: { vwap: number, rsi5: number, m15Pct?: number }, triggers?: { long: number, short: number, shut?: string }, reason?: string, session?: SessionAtOut, stand?: StandingOut | null, vwap?: number, rsi5?: number, at?: string, ageSec?: number }} Shape2 */
 /** @typedef {{ side: string, entry: number, stop: number, riskPct?: number, targets: { price: number, label: string }[] }} Plan */
 /** @typedef {NonNullable<Awaited<ReturnType<WatchBoard["_allQuotes"]>>>} AllQuotesOut */
-/** @typedef {{ market: MarketService, delivery?: DeliveryStore | null, docs?: FileDocs | null, now?: () => number, casts?: ((prices?: LastOfOut) => { rows: Row22[] }) | null }} ConstructorArgs */
+/** @typedef {{ market: MarketService, delivery?: DeliveryStore | null, docs?: FileDocs | null, now?: () => number, casts?: ((prices?: LastOfOut | null) => { rows: Row22[] }) | null }} ConstructorArgs */
 /** @typedef {{ s: string, n: string, t?: number, k?: string, z?: number }} Shape3 */
 /** @typedef {NonNullable<ReturnType<typeof liveOut>> & { ageSec?: number }} LiveOutOut */
-/** @typedef {{ symbol: string, name: string, last: number | null, changePct: number | null, daily: { score: number, label: string, rsi: number }, live: LiveOutOut | LiveShownOut | null, cast: { asOf: string, h5: { pct: number }, h15: { pct: number } } | null, pending: boolean }} Shape4 */
+/** @typedef {{ symbol: string, name: string, last: number | null, changePct: number | null, daily: { score: number, label: string | null, rsi: number | null } | null, live: LiveOutOut | LiveShownOut | null, cast: Cast | null, pending: boolean }} Shape4 */
 /** @typedef {NonNullable<ReturnType<WatchBoard["_liveShown"]>>} LiveShownOut */
-/** @typedef {{ asOf: string, lastClose: number, prevClose: number, high52: number, low52: number, avgVolume: number, score: number, label: string, rsi: number, setups: string[], warnings: string[] }} Out */
+/** @typedef {{ asOf: string | null, lastClose: number | null, prevClose: number | null, high52: number | null, low52: number | null, avgVolume: number | null, score: number | null, label: string | null, rsi: number | null, setups: string[], warnings: string[] }} Out */
 /** @typedef {{ at: number, day: string, out: LiveOutOut, every: number }} Live */
-/** @typedef {{ asOf: string, h5: { pct?: number, price?: number }, h15: { pct?: number, price?: number } }} Cast */
-/** @typedef {{ symbol: string, name: string, quote: Shape, isIndex: boolean, daily: Out | null, delivery: null, future: string | null, build: BuildupsOut | ItemDataBuild | null, pending: boolean, live?: LiveOutOut | LiveShownOut | null, cast?: Cast | null }} Row2 */
+/** @typedef {{ asOf: string, h5: { pct?: number | null, price?: number } | null, h15: { pct?: number | null, price?: number } | null }} Cast */
+/** @typedef {{ symbol: string, name: string, quote: Shape, isIndex: boolean, daily: Out | null, delivery: ReturnType<WatchBoard["_delivery"]>, future: FutureRow | null, build: BuildupsOut | ItemDataBuild | null, pending: boolean, live?: LiveOutOut | LiveShownOut | null, cast?: Cast | null }} Row2 */
 /** @typedef {{ at: string, mode: string, followed: number, read: number, session: string, counts: Counts, inPlay: Shape4[], waiting: Shape4[], leaders: { bullish: Shape4[], bearish: Shape4[] }, failed: { quotes?: string } }} Empty */
 /** @typedef {{ long: number, short: number, waitLong: number, waitShort: number, flat: number, pending: number }} Counts */
-/** @typedef {{ id: string, symbols: string[], meta: Meta | null, listId: string, movers?: undefined }} GroupResult */
+/** @typedef {{ id: string, symbols: string[], meta: IxMeta | null, listId: string, movers?: { name: string, dir: number } }} GroupResult */
 /** @typedef {{ used: string[], symbols: string[], tools: string[], by: unknown[], mergedBy: string | null, fallback: boolean, models: { id: string, name: string, note: string }[], usage: AnswerMetaUsage, engineOnly: boolean, tier: string, intent: string | null, why: string, timing?: AnswerMetaTiming, ms: number, sec?: number, steps?: string[], effort?: string, agent?: AnswerMetaAgent, picked?: { n: number } | null, actionable?: boolean }} Meta */
-/** @typedef {{ at: string, mode: string, group: string, listId: string, index: null, rows: Row2[], failed: { openInterest?: string } }} ViewResult */
+/** @typedef {{ at: string, mode: string, group: string, listId: string, index: string | null, rows: Row2[], failed: { openInterest?: string } }} ViewResult */
+/** @typedef {{ id: string, name: string, group: string, file: string, kite: string[] }} IxMeta an index's list */
+/** @typedef {{ oi: number, oiHigh: number | null, oiLow: number | null, future: string, expiry: string }} FutureRow */
+/** @typedef {{ y: string, e: string, n: string, s: string }} Deriv */
+/** @typedef {Shape4 & { live: Shape2 }} Called a row with a live call */
+/** @typedef {Shape4 & { daily: { score: number } }} Scored a row with a daily reading */

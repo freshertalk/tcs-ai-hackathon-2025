@@ -27,16 +27,16 @@ const MODEL = "warm-v1";
 
 /** Wilder RSI, one close at a time; `peek(price)` = the RSI if the next close were `price` (nothing kept). Equals I.rsi. */
 class IncRsi {
-  constructor(/** @type {unknown} */ n = 14) {
+  constructor(n = 14) {
     this.n = n;
     this.count = 0; // closes seen
-    this.prev = null;
+    /** @type {number | null} */ this.prev = null;
     this.sumG = 0;
     this.sumL = 0;
-    this.ag = null;
-    this.al = null;
+    /** @type {number | null} */ this.ag = null;
+    /** @type {number | null} */ this.al = null;
   }
-  push(/** @type {unknown} */ close) {
+  push(/** @type {number} */ close) {
     if (this.prev !== null) {
       const d = close - this.prev;
       const g = d > 0 ? d : 0;
@@ -50,15 +50,15 @@ class IncRsi {
           this.al = this.sumL / this.n;
         }
       } else {
-        this.ag = (this.ag * (this.n - 1) + g) / this.n;
-        this.al = (this.al * (this.n - 1) + l) / this.n;
+        this.ag = (/** @type {number} */ (this.ag) * (this.n - 1) + g) / this.n;
+        this.al = (/** @type {number} */ (this.al) * (this.n - 1) + l) / this.n;
       }
     }
     this.prev = close;
     this.count += 1;
     return this.value();
   }
-  static _of(/** @type {unknown} */ ag, /** @type {unknown} */ al) {
+  static _of(/** @type {number | null} */ ag, /** @type {number | null} */ al) {
     if (ag === null || al === null) return null;
     if (al === 0) return ag === 0 ? 50 : 100;
     return 100 - 100 / (1 + ag / al);
@@ -74,49 +74,49 @@ class IncRsi {
     const k = this.count;
     if (k < this.n) return null;
     if (k === this.n) return IncRsi._of((this.sumG + g) / this.n, (this.sumL + l) / this.n);
-    return IncRsi._of((this.ag * (this.n - 1) + g) / this.n, (this.al * (this.n - 1) + l) / this.n);
+    return IncRsi._of((/** @type {number} */ (this.ag) * (this.n - 1) + g) / this.n, (/** @type {number} */ (this.al) * (this.n - 1) + l) / this.n);
   }
 }
 
 /** EMA seeded by the simple average of the first n values, as I.ema. */
 class IncEma {
-  constructor(/** @type {unknown} */ n) {
+  constructor(/** @type {number} */ n) {
     this.n = n;
     this.k = 2 / (n + 1);
     this.count = 0;
     this.sum = 0;
-    this.v = null;
+    /** @type {number | null} */ this.v = null;
   }
-  push(/** @type {unknown} */ x) {
+  push(/** @type {number} */ x) {
     this.count += 1;
     if (this.count < this.n) this.sum += x;
     else if (this.count === this.n) this.v = (this.sum + x) / this.n;
-    else this.v = x * this.k + this.v * (1 - this.k);
+    else this.v = x * this.k + /** @type {number} */ (this.v) * (1 - this.k);
     return this.v;
   }
-  peek(/** @type {unknown} */ x) {
+  peek(/** @type {number} */ x) {
     if (this.count + 1 < this.n) return null;
     if (this.count + 1 === this.n) return (this.sum + x) / this.n;
-    return x * this.k + this.v * (1 - this.k);
+    return x * this.k + /** @type {number} */ (this.v) * (1 - this.k);
   }
 }
 
 /** ATR (Wilder over true ranges from the second candle), as I.atr. */
 class IncAtr {
-  constructor(/** @type {unknown} */ n = 14) {
+  constructor(n = 14) {
     this.n = n;
     this.count = 0;
-    this.prevClose = null;
+    /** @type {number | null} */ this.prevClose = null;
     this.sum = 0;
-    this.v = null;
+    /** @type {number | null} */ this.v = null;
   }
-  push(/** @type {unknown} */ c) {
+  push(/** @type {{ h: number, l: number, c: number }} */ c) {
     const tr = this.prevClose === null ? c.h - c.l : Math.max(c.h - c.l, Math.abs(c.h - this.prevClose), Math.abs(c.l - this.prevClose));
     if (this.count >= 1) {
       const k = this.count; // index of this true range (from 1)
       if (k < this.n) this.sum += tr;
       else if (k === this.n) this.v = (this.sum + tr) / this.n;
-      else this.v = (this.v * (this.n - 1) + tr) / this.n;
+      else this.v = (/** @type {number} */ (this.v) * (this.n - 1) + tr) / this.n;
     }
     this.prevClose = c.c;
     this.count += 1;
@@ -130,7 +130,7 @@ class IncVwap {
     this.pv = 0;
     this.vol = 0;
   }
-  push(/** @type {unknown} */ c) {
+  push(/** @type {{ h: number, l: number, c: number, v: number }} */ c) {
     this.pv += ((c.h + c.l + c.c) / 3) * c.v;
     this.vol += c.v;
     return this.vol ? this.pv / this.vol : null;
@@ -140,7 +140,7 @@ class IncVwap {
 /* ------------------------------------------------------------------------------------------- the tier */
 
 class WarmTier {
-  constructor(/** @type {ConstructorArgs} */ { market, flags = null, metrics = null, now = () => Date.now(), log = console, isTradingDay = () => true, everyMs = 1000, staleMs = 60000, keep = 120 } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { market, flags = null, metrics = null, now = () => Date.now(), log = console, isTradingDay = () => true, everyMs = 1000, staleMs = 60000, keep = 120 } = /** @type {ConstructorArgs} */ ({})) {
     this.market = market;
     this.flags = flags;
     this.metrics = metrics;
@@ -150,17 +150,17 @@ class WarmTier {
     this.everyMs = everyMs;
     this.staleMs = staleMs;
     this.keep = keep;
-    /** @type {Map<string, unknown>} */ this.rows = new Map(); // symbol → row
-    /** @type {Map<string, unknown>} */ this.rsi = new Map(); // symbol → IncRsi seeded to the last session
-    /** @type {Map<string, unknown>} */ this.byToken = new Map(); // token → symbol
+    /** @type {Map<string, WarmRow>} */ this.rows = new Map(); // symbol → row
+    /** @type {Map<string, SeriesRsi>} */ this.rsi = new Map(); // symbol → IncRsi seeded to the last session
+    /** @type {Map<number, string>} */ this.byToken = new Map(); // token → symbol
     /** @type {Set<string>} */ this.dirty = new Set();
     this.seq = 0;
-    this.ring = []; // [{ seq, at, rows }]
-    /** @type {Set<string>} */ this.clients = new Set(); // (delta) => void
+    /** @type {Delta[]} */ this.ring = []; // [{ seq, at, rows }]
+    /** @type {Set<(delta: Delta) => void>} */ this.clients = new Set(); // (delta) => void
     this.state = "off";
     this.note = "";
-    this._timer = null;
-    this._onTick = (/** @type {unknown} */ t) => this._tick(t);
+    /** @type {ReturnType<typeof setInterval> | null} */ this._timer = null;
+    this._onTick = (/** @type {Tick} */ t) => this._tick(t);
   }
 
   _on() {
@@ -168,7 +168,7 @@ class WarmTier {
   }
 
   /** Subscribe the universe and start the once-a-second deltas. Returns a short status. */
-  async start(/** @type {{ index?: unknown, period?: unknown }} */ { index = "nifty500", period = 14 } = {}) {
+  async start(/** @type {{ index?: string, period?: number }} */ { index = "nifty500", period = 14 } = {}) {
     if (this._timer) return this.status();
     if (!this._on()) {
       this.state = "off";
@@ -202,7 +202,7 @@ class WarmTier {
       if (rec && Array.isArray(rec.c) && rec.c.length > period + 1 && rec.d) {
         // today's bar, if stored while it was forming, is dropped: the live price takes its place
         const base = rec.d >= today ? rec.c.slice(0, -1) : rec.c;
-        const inc = new IncRsi(period);
+        const inc = /** @type {SeriesRsi} */ (new IncRsi(period));
         for (const c of base) inc.push(c);
         inc.asOf = rec.d >= today ? lastSession : rec.d === lastSession ? rec.d : null; // null: the series is behind — no RSI
         this.rsi.set(s, inc);
@@ -229,11 +229,11 @@ class WarmTier {
     this.state = "off";
   }
 
-  _tick(/** @type {unknown} */ t) {
+  _tick(/** @type {Tick} */ t) {
     const s = this.byToken.get(t.token);
     if (!s || !num(t.last) || t.last <= 0) return;
     const a = this.now();
-    const row = this.rows.get(s) || { symbol: s };
+    /** @type {WarmRow} */ const row = this.rows.get(s) || { symbol: s };
     row.last = t.last;
     if (num(t.prevClose) && t.prevClose > 0) row.changePct = r2(((t.last - t.prevClose) / t.prevClose) * 100);
     if (num(t.high) && t.high > 0) row.high = t.high;
@@ -255,7 +255,7 @@ class WarmTier {
   _flush() {
     if (!this.dirty.size) return null;
     const a = this.now();
-    const rows = [...this.dirty].map((s) => ({ ...this.rows.get(s) }));
+    const rows = /** @type {WarmRow[]} */ ([...this.dirty].map((s) => ({ ...this.rows.get(s) })));
     this.dirty.clear();
     const delta = { seq: ++this.seq, at: a, model: MODEL, rows };
     this.ring.push(delta);
@@ -274,7 +274,7 @@ class WarmTier {
   /** The whole board now: every row with its own time; rows without a tick for `staleMs` are marked stale. */
   snapshot() {
     const a = this.now();
-    const rows = [...this.rows.values()].map((r) => ({ ...r, stale: a - r.at > this.staleMs }));
+    const rows = [...this.rows.values()].map((r) => ({ ...r, stale: a - /** @type {number} */ (r.at) > this.staleMs }));
     return { seq: this.seq, asOf: a, model: MODEL, state: this.state, rows };
   }
 
@@ -287,7 +287,7 @@ class WarmTier {
     return this.ring.filter((d) => d.seq > n);
   }
 
-  watch(/** @type {unknown} */ fn) {
+  watch(/** @type {(delta: Delta) => void} */ fn) {
     this.clients.add(fn);
     return () => this.clients.delete(fn);
   }
@@ -305,3 +305,7 @@ module.exports = { WarmTier, IncRsi, IncEma, IncAtr, IncVwap, MODEL, batch: I };
 /** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ market: MarketService, flags?: Flags | null, metrics?: Metrics | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean, everyMs?: number, staleMs?: number, keep?: number }} ConstructorArgs */
+/** @typedef {{ token: number, last?: number, prevClose?: number, high?: number, low?: number, volume?: number, avgPrice?: number, buyQty?: number, sellQty?: number }} Tick */
+/** @typedef {{ symbol: string, last?: number, changePct?: number | null, high?: number, low?: number, volume?: number, vwap?: number, vsVwapPct?: number | null, buyShare?: number | null, rsi?: number | null, at?: number }} WarmRow */
+/** @typedef {{ seq: number, at: number, model: string, rows: WarmRow[] }} Delta */
+/** @typedef {IncRsi & { asOf?: string | null }} SeriesRsi an RSI and the day its series reaches */

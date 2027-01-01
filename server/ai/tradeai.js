@@ -129,13 +129,13 @@ const has = (/** @type {string} */ q, /** @type {string[]} */ words) => words.so
 const DEEP_WORDS = ["research", "analys", "analyz", "deep", "in depth", "in-depth", "everything about", "full picture", "all data", "detailed", "predict", "forecast", "next 5", "next 15", "5 min", "15 min", "5-min", "15-min", "five minutes", "fifteen minutes", "where will", "buy or sell", "should i buy", "should i sell", "good to buy", "entry", "levels for"];
 
 /** The consensus forecast, trimmed for the model. */
-function consensusBrief(/** @type {unknown} */ v) {
+function consensusBrief(/** @type {any} */ v) {
   return {
     symbol: v.symbol,
     asOf: v.asOf,
     anchor: v.anchor,
     headline: v.headline,
-    horizons: (v.horizons || []).map((x) => ({ key: x.key, minutesAhead: x.minutesAhead, at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, leads: x.leads, refined: x.refined || false, refiner: x.refine ? { leads: x.refine.leads, offForm: x.refine.offForm, conformalBand: x.refine.conformal, record: x.refine.record } : null, forecaster: x.forecaster, blend: x.blend, evidence: x.parts && x.parts.evidence, early: x.parts && x.parts.early && x.parts.early.read, book: x.parts && x.parts.book, record: x.record })),
+    horizons: (v.horizons || []).map((/** @type {any} */ x) => ({ key: x.key, minutesAhead: x.minutesAhead, at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, leads: x.leads, refined: x.refined || false, refiner: x.refine ? { leads: x.refine.leads, offForm: x.refine.offForm, conformalBand: x.refine.conformal, record: x.refine.record } : null, forecaster: x.forecaster, blend: x.blend, evidence: x.parts && x.parts.evidence, early: x.parts && x.parts.early && x.parts.early.read, book: x.parts && x.parts.book, record: x.record })),
     firstUp: v.firstUp,
     firstDown: v.firstDown,
     volatility: v.volatility || null,
@@ -145,7 +145,7 @@ function consensusBrief(/** @type {unknown} */ v) {
 }
 
 /** The research dossier, without what the stock's snapshot and the forecast already carry. */
-function researchBrief(/** @type {string} */ d, /** @type {unknown} */ withSnapshot) {
+function researchBrief(/** @type {Stored} */ d, /** @type {boolean} */ withSnapshot) {
   const { consensus, delivery, ...rest } = d;
   if (withSnapshot) {
     delete rest.session;
@@ -170,7 +170,7 @@ const tradingNow = (/** @type {number} */ ms) => {
 const LATE = "Zerodha did not answer in time.";
 /** What could not be read for this question, in one line over the answer; "" when all of it was. (1 Jan 2027) */
 function notReadLine(/** @type {GatherData} */ data, /** @type {PlanOut} */ plan) {
-  /** @type {Partial<NonNullable<typeof data.notRead>>} */ const no = data.notRead || {};
+  /** @type {Record<string, string>} */ const no = data.notRead || {};
   /** @type {Record<string, string>} */ const names = { positions: "your open positions", orders: "your orders", funds: "your funds", goal: "the day's goal" };
   const stocks = (plan.named || []).filter((s) => data[`stock_${s}`] && !data[`stock_${s}`].quote);
   const what = [...stocks.slice(0, 3).map((s) => `${s}'s live price`), ...Object.keys(names).filter((k) => no[k]).map((k) => names[k])];
@@ -195,19 +195,19 @@ const RESEARCH_WORDS = /\b(research|analy[sz]|deep|in.?depth|detailed|everything
 const ENTRYISH = /\b(buy|sell|short|long|enter|entry|breakout|break.?down|momentum|scalp|order book|right now|good time)\b/i;
 
 /** An answer as it may be shown (server/ai/grounded.js): the failed plan's sentences taken out, unknown figures marked. */
-function grounded(/** @type {unknown} */ ai, /** @type {unknown} */ problems, /** @type {unknown} */ ctx, /** @type {unknown} */ wrong, /** @type {unknown} */ many = false) {
+function grounded(/** @type {Cleaned} */ ai, /** @type {string[]} */ problems, /** @type {Ctx} */ ctx, /** @type {(d: Said) => string[]} */ wrong, /** @type {boolean} */ many = false) {
   const out = { ...ai };
   if (problems.length) {
     // with several stocks in the answer only the lines that failed go: another stock's plan was right
-    out.answer = G.withoutPlanLines(ai.answer, many ? (line) => wrong({ answer: line }).length > 0 : null).text;
-    out.actions = ai.actions.filter((/** @type {number} */ a) => !wrong({ answer: a.text }).length);
-    out.forecast = { ...ai.forecast, scenarios: ai.forecast.scenarios.filter((x) => !wrong({ answer: x }).length) };
+    out.answer = G.withoutPlanLines(ai.answer, many ? (/** @type {string} */ line) => wrong({ answer: line }).length > 0 : null).text;
+    out.actions = ai.actions.filter((/** @type {Action} */ a) => !wrong({ answer: a.text }).length);
+    out.forecast = { ...ai.forecast, scenarios: ai.forecast.scenarios.filter((/** @type {string} */ x) => !wrong({ answer: x }).length) };
     if (!out.answer.includes(G.PLAN_NOTE)) out.answer = `${out.answer}\n\n${G.PLAN_NOTE}`;
   }
   // nobody can promise a trade (1 Jan 2027): a sentence that does is taken out, wherever it stands
   out.answer = G.withoutPromises(out.answer) || "Nothing in the data read just now supports a call on this.";
-  out.actions = out.actions.map((/** @type {number} */ a) => ({ ...a, text: G.withoutPromises(a.text, false) })).filter((/** @type {number} */ a) => a.text);
-  out.forecast = { ...out.forecast, scenarios: out.forecast.scenarios.map((x) => G.withoutPromises(x, false)).filter(Boolean) };
+  out.actions = out.actions.map((/** @type {Action} */ a) => ({ ...a, text: G.withoutPromises(a.text, false) })).filter((/** @type {Action} */ a) => a.text);
+  out.forecast = { ...out.forecast, scenarios: out.forecast.scenarios.map((/** @type {string} */ x) => G.withoutPromises(x, false)).filter(Boolean) };
   return { ...out, answer: G.markText(out.answer, ctx).text, actions: G.markAll(out.actions, ctx, { skip: ["kind"] }).answer, forecast: { ...out.forecast, scenarios: G.markAll(out.forecast.scenarios, ctx).answer } };
 }
 
@@ -216,14 +216,14 @@ class TradeAI {
     this.ai = ai;
     this._account = null;
     this.account = null; // set by app.js: read-only { positions, funds, history, orders, today }
-    /** @type {Map<string, unknown>} */ this._fast = new Map(); // key → { at, v } | { p }: one read shared by everyone who asks for it in the same moments
+    /** @type {Map<string, { at?: number, v?: any, p?: Promise<any> }>} */ this._fast = new Map(); // key → { at, v } | { p }: one read shared by everyone who asks for it in the same moments
     // under the test runner a read is shared only while it is in flight, so a test that changes its fixture is never served the old one
     this.memoOn = !process.env.NODE_TEST_CONTEXT;
     /** @type {Map<string, Shape8>} */ this.jobs = new Map();
     this.chats = new ChatStore(ai.docs); // every conversation is its own record in the database
     this.attach = new AttachStore({ now: () => ai.now() }); // files attached to questions (attach.js)
-    /** @type {Map<string, unknown>} */ this._reuse = new Map(); // question key → { at, dkey, reply }: an answer reused while the question and data are unchanged
-    this.desk = null; // set by app.js: read-only { reading, tape, levels, lab, learned } — the flight deck, the tape, the level learner
+    /** @type {Map<string, { at: number, dkey: string, reply: Reply & { meta: Meta } }>} */ this._reuse = new Map(); // question key → { at, dkey, reply }: an answer reused while the question and data are unchanged
+    /** @type {Desk | null} */ this.desk = null; // set by app.js: read-only { reading, tape, levels, lab, learned } — the flight deck, the tape, the level learner
     this.agent = new DeskAgent(this); // decides what else to read, and reads it (agent.js)
   }
 
@@ -246,22 +246,24 @@ class TradeAI {
     return (s && s.who) || "site";
   }
   /** Runs fn as one person's question: their account (when they have their own) and their name go with every read. */
-  as(/** @type {{ who?: string, account?: null, person?: { name: string, first: string } | null }} */ { who = "", account = null, person = null } = {}, /** @type {() => Promise<unknown>} */ fn) {
+  /** @template T */
+  as(/** @type {{ who?: string, account?: null, person?: { name: string, first: string } | null }} */ { who = "", account = null, person = null } = {}, /** @type {() => T} */ fn) {
     return scope.run({ who: who || "site", account: account || null, person }, fn);
   }
   /**
    * One read, shared: while it is in flight everyone who wants it waits for the same one, and for `ttlMs` after it the same value
    * is given again (a few seconds at most, so prices stay live). A failed, empty or timed-out read is never kept.
    */
-  _memo(/** @type {string} */ key, /** @type {number} */ ttlMs, /** @type {() => Promise<unknown>} */ fn) {
+  /** @template T @returns {Promise<T>} */
+  _memo(/** @type {string} */ key, /** @type {number} */ ttlMs, /** @type {() => Promise<T>} */ fn) {
     const hit = this._fast.get(key);
     if (hit && hit.p) return hit.p;
-    if (hit && this.memoOn && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.v);
+    if (hit && this.memoOn && Date.now() - Number(hit.at) < ttlMs) return Promise.resolve(hit.v);
     const p = Promise.resolve()
       .then(fn)
       .then(
         (v) => {
-          if (!this.memoOn || v === null || v === undefined || v.__timeout || v.error) this._fast.delete(key);
+          if (!this.memoOn || v === null || v === undefined || /** @type {Timed} */ (v).__timeout || /** @type {Timed} */ (v).error) this._fast.delete(key);
           else this._fast.set(key, { at: Date.now(), v });
           return v;
         },
@@ -271,7 +273,7 @@ class TradeAI {
         },
       );
     this._fast.set(key, { p });
-    if (this._fast.size > 600) this._fast.delete(this._fast.keys().next().value);
+    if (this._fast.size > 600) this._fast.delete(/** @type {string} */ (this._fast.keys().next().value));
     return p;
   }
 
@@ -307,11 +309,11 @@ class TradeAI {
       c = { id: crypto.randomBytes(8).toString("hex"), owner, title: String(text || "").replace(/\s+/g, " ").trim().slice(0, 60) || "New chat", createdAt: at, updatedAt: at, pinned: false, messages: [], ...(temp ? { temp: true } : {}) };
       await this.chats.put(c);
     }
-    const context = [];
+    /** @type {string[]} */ const context = [];
     for (const m of [...(c.messages || [])].reverse().slice(0, 8)) {
       for (const sym of (m.reply && m.reply.meta && m.reply.meta.symbols) || []) if (!context.includes(sym)) context.push(sym);
     }
-    const last = (c.messages || [])[c.messages.length - 1] || null;
+    const last = (c.messages || [])[/** @type {Message[]} */ (c.messages).length - 1] || null;
     return { conv: c.id, title: c.title, chat: (c.trade && c.trade.chat) || "", chats: (c.trade && c.trade.chats) || [], context: context.slice(0, 5), lastAt: last ? last.at : "" };
   }
 
@@ -343,7 +345,7 @@ class TradeAI {
         if (!d || !d.symbol) continue;
         const prev = by.get(d.symbol);
         if (prev && prev.at >= msg.at) continue;
-        by.set(d.symbol, { conv: c.id, title: c.title, at: msg.at, symbol: d.symbol, price: d.price, changePct: d.changePct, lean: d.lean, agree: d.agree ? { up: d.agree.up, down: d.agree.down, of: d.agree.of } : null });
+        by.set(d.symbol, { conv: /** @type {Chat} */ (c).id, title: /** @type {Chat} */ (c).title, at: msg.at, symbol: d.symbol, price: d.price, changePct: d.changePct, lean: d.lean, agree: d.agree ? { up: d.agree.up, down: d.agree.down, of: d.agree.of } : null });
       }
     }
     return { cards: [...by.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 40) };
@@ -376,13 +378,13 @@ class TradeAI {
             list = await this._memo("instruments", 30 * 60000, async () => {
               const ins = await this.ai.market.instruments();
               // Zerodha's list names a stock "s"; older and demo lists "symbol"
-              return new Set((ins || []).map((/** @type {Shape3} */ x) => x.s || x.symbol).filter(Boolean));
+              return new Set(/** @type {string[]} */ (/** @type {Shape3[]} */ (ins || []).map((x) => x.s || x.symbol).filter(Boolean)));
             });
           } catch (_) {
             list = new Set();
           }
         }
-        if (list.has(w)) out.push(w);
+        if (/** @type {Set<string>} */ (list).has(w)) out.push(w);
       }
       if (out.length >= 3) break;
     }
@@ -392,10 +394,10 @@ class TradeAI {
         if (!list) {
           list = await this._memo("instruments", 30 * 60000, async () => {
             const ins = await this.ai.market.instruments();
-            return new Set((ins || []).map((/** @type {Shape3} */ x) => x.s || x.symbol).filter(Boolean));
+            return new Set(/** @type {string[]} */ (/** @type {Shape3[]} */ (ins || []).map((x) => x.s || x.symbol).filter(Boolean)));
           });
         }
-        for (const sym of LINGO.namedSymbols(question, (x) => known.has(x) || list.has(x))) if (!out.includes(sym) && out.length < 3) out.push(sym);
+        for (const sym of LINGO.namedSymbols(question, (x) => known.has(x) || /** @type {Set<string>} */ (list).has(x))) if (!out.includes(sym) && out.length < 3) out.push(sym);
       } catch (_) {
         /* the symbols typed as symbols stand */
       }
@@ -407,7 +409,7 @@ class TradeAI {
   async _positions() {
     const acct = this.account;
     if (!acct || typeof acct.positions !== "function") return [];
-    const list = await this._memo(`positions:${this._who()}`, 2000, () => this._within(Promise.resolve().then(() => acct.positions()), 5000));
+    const list = await this._memo(`positions:${this._who()}`, 2000, () => this._within(Promise.resolve().then(() => /** @type {Required<Account>} */ (acct).positions()), 5000));
     // 1 Jan 2027: a read that ran out of time was an empty list, and the trader was told "no open positions"
     if (list && list.__timeout) throw new Error(LATE);
     return Array.isArray(list) ? list.filter((p) => p.quantity !== 0) : [];
@@ -436,7 +438,7 @@ class TradeAI {
     const known = new Set(this.ai.market.watchlist ? this.ai.market.watchlist() : []);
     for (const l of this._watchlists()) l.symbols.forEach((/** @type {string} */ s) => known.add(s));
     const mine = owner || own;
-    let positions = [];
+    /** @type {Position[]} */ let positions = [];
     let unread = "";
     if (mine && this.account) {
       try {
@@ -475,11 +477,15 @@ class TradeAI {
   }
 
   /* ------------------------------------------------------------------------- gathering */
-  async _within(/** @type {Promise<unknown>} */ p, /** @type {number} */ ms = 9000) {
+  /**
+   * @template T
+   * @returns {Promise<T & Timed>} what was read, or only { __timeout: true }
+   */
+  async _within(/** @type {Promise<T>} */ p, /** @type {number} */ ms = 9000) {
     // a deadline for one data read inside a request (the same AbortSignal.timeout the providers
     // use) — it only cuts a slow read short; nothing in this folder starts work on a timer
     const sig = AbortSignal.timeout(ms);
-    return Promise.race([p, new Promise((r) => sig.addEventListener("abort", () => r({ __timeout: true }), { once: true }))]);
+    return /** @type {Promise<T & Timed>} */ (Promise.race([p, new Promise((r) => sig.addEventListener("abort", () => r({ __timeout: true }), { once: true }))]));
   }
 
   /**
@@ -489,30 +495,30 @@ class TradeAI {
    */
   async _snapshot(/** @type {string} */ symbol, /** @type {{ outlook: boolean, parts?: string[] | null }} */ { outlook, parts = null }) {
     const m = this.ai.market;
-    const out = { symbol };
+    /** @type {SnapshotOut} */ const out = { symbol };
     const want = (/** @type {string} */ p) => !parts || parts.includes(p);
     const none = Promise.resolve(null);
-    const soon = (/** @type {() => Promise<unknown>} */ fn) => Promise.resolve().then(fn);
-    const [v, q, a, e, o, ev] = await Promise.all([
+    const soon = /** @template T @param {() => T} fn */ (fn) => Promise.resolve().then(fn);
+    const [v, q, a, e, o, ev] = /** @type {[VerdictRead, QuoteRead | null, AnalysisRead, any, any, any]} */ (await Promise.all([
       want("verdict") ? this._memo(`verdict:${symbol}`, 3000, () => this._within(soon(() => m.verdict(symbol))).catch((err) => ({ error: err.message }))).catch((err) => ({ error: err.message })) : none,
       want("quote")
         ? this._within(soon(() => m.quotes([symbol])), 4000)
-            .then((r) => (r && r.quotes && r.quotes[symbol]) || null)
+            .then((/** @type {any} */ r) => (r && r.quotes && r.quotes[symbol]) || null)
             .catch(() => null)
         : none,
       want("daily") ? this._memo(`analysis:${symbol}`, 15000, () => this._within(soon(() => m.analysis(symbol, { chartBars: 120 }))).catch((err) => ({ error: err.message }))).catch((err) => ({ error: err.message })) : none,
       want("edge") && m.edge ? this._memo(`edge:${symbol}`, 15000, () => this._within(soon(() => m.edge(symbol)), 6000)).catch(() => null) : none,
       outlook && want("outlook") && this.ai.ensemble ? this._memo(`outlook:${symbol}`, 15000, () => this._within(soon(() => this.ai.ensemble.outlook(symbol)))).catch(() => null) : none,
-      want("evidence") && typeof this.ai.deskEvidence === "function" ? this._memo(`evidence:${symbol}`, 4000, () => this._within(soon(() => this.ai.deskEvidence(symbol)), 7000)).catch(() => null) : none,
-    ]);
+      want("evidence") && typeof this.ai.deskEvidence === "function" ? this._memo(`evidence:${symbol}`, 4000, () => this._within(soon(() => /** @type {NonNullable<AiService["deskEvidence"]>} */ (this.ai.deskEvidence)(symbol)), 7000)).catch(() => null) : none,
+    ]));
     if (q) out.quote = { last: q.last, prevClose: q.prevClose, changePct: q.changePct, open: q.open, high: q.high, low: q.low, volume: q.volume, vwap: q.avgPrice, buyersQty: q.buyQty, sellersQty: q.sellQty, buyersShare: q.buyQty && q.sellQty ? Math.round((q.buyQty / (q.buyQty + q.sellQty)) * 100) : null, upperCircuit: q.upperCircuit, lowerCircuit: q.lowerCircuit };
     if (v && !v.error && !v.__timeout && v.available !== false) {
       /** @type {Partial<NonNullable<typeof v.day>>} */ const day = v.day || {};
       /** @type {Partial<NonNullable<typeof day.movement>>} */ const mv = day.movement || {};
-      out.liveCall = day.available ? { state: day.state, headline: day.headline, score: day.score, threshold: day.threshold, plan: day.plan, triggers: day.triggers && day.triggers.shut ? null : day.triggers, earlyWarnings: (day.early || []).map((e) => e.text || e.id).slice(0, 4), vwap: mv.vwap, vsVwapPct: mv.vsVwapPct, rsi5: mv.rsi5, last15Pct: mv.m15Pct, last30Pct: mv.m30Pct, rangeUsedPct: mv.rangeUsedPct, volumePace: mv.volumePace, notes: (day.notes || []).slice(0, 4) } : { available: false, reason: day.reason };
-      out.verdict = { stance: v.stance, conviction: v.conviction, convictionLabel: v.convictionLabel, summary: v.summary, frames: (v.frames || []).map((f) => ({ frame: f.frame || f.name, trend: f.label || f.trend })), swing: v.swing && { kind: v.swing.kind, headline: v.swing.headline, entry: v.swing.entry, stop: v.swing.stop, targets: v.swing.targets }, intraday: v.intraday && { long: v.intraday.long && { entry: v.intraday.long.entry, stop: v.intraday.long.stop, targets: v.intraday.long.targets }, short: v.intraday.short && { entry: v.intraday.short.entry, stop: v.intraday.short.stop, targets: v.intraday.short.targets }, preferred: v.intraday.preferred, state: v.intraday.state }, against: (v.against || []).slice(0, 5), circuit: v.circuit, movement: v.movement, warnings: v.warnings, activeSetups: v.activeSetups };
-      const last = v.last;
-      out.levels = (v.ladder || []).filter((/** @type {{ label: string, price: number }} */ l) => Number.isFinite(l.price)).sort((x, /** @type {number} */ y) => Math.abs(x.price - last) - Math.abs(y.price - last)).slice(0, 14).map((/** @type {{ label: string, price: number }} */ l) => ({ name: l.label, price: l.price, awayPct: l.awayPct }));
+      out.liveCall = day.available ? { state: day.state, headline: day.headline, score: day.score, threshold: day.threshold, plan: day.plan, triggers: day.triggers && day.triggers.shut ? null : day.triggers, earlyWarnings: (day.early || []).map((/** @type {{ text?: string, id?: string }} */ e) => e.text || e.id).slice(0, 4), vwap: mv.vwap, vsVwapPct: mv.vsVwapPct, rsi5: mv.rsi5, last15Pct: mv.m15Pct, last30Pct: mv.m30Pct, rangeUsedPct: mv.rangeUsedPct, volumePace: mv.volumePace, notes: (day.notes || []).slice(0, 4) } : { available: false, reason: day.reason };
+      out.verdict = { stance: v.stance, conviction: v.conviction, convictionLabel: v.convictionLabel, summary: v.summary, frames: (v.frames || []).map((/** @type {any} */ f) => ({ frame: f.frame || f.name, trend: f.label || f.trend })), swing: v.swing && { kind: /** @type {{ kind?: string }} */ (v.swing).kind, headline: v.swing.headline, entry: v.swing.entry, stop: v.swing.stop, targets: v.swing.targets }, intraday: v.intraday && { long: v.intraday.long && { entry: v.intraday.long.entry, stop: v.intraday.long.stop, targets: v.intraday.long.targets }, short: v.intraday.short && { entry: v.intraday.short.entry, stop: v.intraday.short.stop, targets: v.intraday.short.targets }, preferred: v.intraday.preferred, state: v.intraday.state }, against: (v.against || []).slice(0, 5), circuit: v.circuit, movement: v.movement, warnings: v.warnings, activeSetups: v.activeSetups };
+      const last = /** @type {number} */ (v.last);
+      out.levels = (v.ladder || []).filter((/** @type {{ label: string, price: number }} */ l) => Number.isFinite(l.price)).sort((/** @type {{ price: number }} */ x, /** @type {{ price: number }} */ y) => Math.abs(x.price - last) - Math.abs(y.price - last)).slice(0, 14).map((/** @type {{ label: string, price: number, awayPct?: number | null }} */ l) => ({ name: l.label, price: l.price, awayPct: l.awayPct }));
     } else if (want("verdict")) out.liveError = (v && (v.error || v.reason)) || (v && v.__timeout ? "timed out" : "unavailable");
     if (a && !a.error && !a.__timeout && a.enoughData !== false) {
       /** @type {Partial<NonNullable<typeof a.indicators>>} */ const ind = a.indicators || {};
@@ -520,14 +526,14 @@ class TradeAI {
     }
     try {
       const b = this.ai.market.behaviourList ? this.ai.market.behaviourList() : null;
-      const prof = b && (b.profiles || b)[symbol];
+      const prof = b && /** @type {Record<string, { habits?: unknown[] }>} */ (/** @type {any} */ (b).profiles || b)[symbol];
       if (prof && prof.habits) out.habits = prof.habits.slice(0, 5);
     } catch (_) {
       /* no habits */
     }
     if (e && !e.__timeout && e.available !== false && e.kinds) {
-      const graded = [];
-      for (const [kind, sides] of Object.entries(e.kinds)) for (const [side, x] of Object.entries(sides || {})) if (x && x.grade) graded.push({ kind, side, grade: x.grade, trades: x.live && x.live.n, winPct: x.live && x.live.winPct, expR: x.live && x.live.expR });
+      /** @type {{ kind: string, side: string, grade: string, [k: string]: unknown }[]} */ const graded = [];
+      for (const [kind, sides] of Object.entries(e.kinds)) for (const [side, x] of Object.entries(/** @type {Record<string, any>} */ (sides || {}))) if (x && x.grade) graded.push({ kind, side, grade: x.grade, trades: x.live && x.live.n, winPct: x.live && x.live.winPct, expR: x.live && x.live.expR });
       out.odds = { graded: graded.slice(0, 4), note: graded.length ? "Measured on the days most like today; a grade is evidence, not a promise." : "No grade today: the history gives no reliable edge." };
     }
     if (o && !o.__timeout && o.available) out.outlook = { lean: o.lean, score: o.score, agreement: o.agreement, call: o.call, headline: o.headline, range: o.range, pivots: o.pivots, scenarios: (o.scenarios || []).slice(0, 4) };
@@ -536,8 +542,8 @@ class TradeAI {
     if (!parts) try {
       const vOk = v && !v.error && !v.__timeout && v.available !== false;
       const aOk = a && !a.error && !a.__timeout && a.enoughData !== false;
-      const daily = aOk ? KC.fromDaily({ horizon: "intraday", price: { last: vOk ? v.last : a.price && a.price.last }, indicators: a.indicators, movingAverages: a.levels && a.levels.movingAverages, week52: a.levels && a.levels.week52, liquidity: a.liquidity, circuit: vOk ? v.circuit : null }) : null;
-      const facts = KC.merge(daily, vOk ? KC.fromVerdict(v) : null);
+      const daily = aOk ? KC.fromDaily(/** @type {Parameters<typeof KC.fromDaily>[0]} */ (/** @type {unknown} */ ({ horizon: "intraday", price: { last: vOk ? v.last : a.price && a.price.last }, indicators: a.indicators, movingAverages: a.levels && a.levels.movingAverages, week52: a.levels && a.levels.week52, liquidity: a.liquidity, circuit: vOk ? v.circuit : null }))) : null;
+      const facts = KC.merge(daily, vOk ? /** @type {Parameters<typeof KC.merge>[1]} */ (KC.fromVerdict(/** @type {Parameters<typeof KC.fromVerdict>[0]} */ (/** @type {unknown} */ (v)))) : null);
       if (Object.keys(facts).length) out.knowledge = KC.forAi(KC.check(facts), { maxTopicChars: 1500 });
     } catch (_) {
       /* the knowledge base never stops an answer */
@@ -554,10 +560,10 @@ class TradeAI {
    */
   async gather(/** @type {PlanOut} */ plan, /** @type {{ owner: boolean, own?: boolean, onStep: (s: string) => void, only?: string[] | null, parts?: string[] | null }} */ { owner, own = false, onStep, only = null, parts = null }) {
     const mine = owner || own;
-    const data = { asOf: new Date(this.ai.now()).toISOString(), plan: { symbols: plan.symbols, tools: plan.tools } };
+    /** @type {GatherData} */ const data = { asOf: new Date(this.ai.now()).toISOString(), plan: { symbols: plan.symbols, tools: plan.tools } };
     /** @type {string[]} */ const used = [];
     // what was asked of the trader's own account and could not be read, with the reason: never the same as "there is none"
-    const unread = {};
+    /** @type {Record<string, string>} */ const unread = {};
     if (mine && plan.positionsUnread) unread.positions = plan.positionsUnread;
     const m = this.ai.market;
     const want = (/** @type {string} */ t) => (only ? only.includes(t) : plan.tools.includes(t));
@@ -568,9 +574,9 @@ class TradeAI {
       jobs.push(
         this._memo("market:context", 3000, () => this._within(Promise.resolve().then(() => m.context())))
           .catch(() => null)
-          .then((/** @type {Shape5 | null} */ c) => {
+          .then((/** @type {any} */ c) => {
             if (c && c.available) {
-              data.market = { tide: c.tide && { score: c.tide.score, label: c.tide.label, summary: c.tide.summary }, vix: c.vix, sectors: (c.sectors || []).map((s) => ({ name: s.name, changePct: s.changePct })), notes: (c.notes || []).slice(0, 5), indices: (c.items || []).filter((x) => x && x.available && x.group === "india").map((x) => ({ name: x.name, last: x.last, changePct: x.changePct, fromOpenPct: x.fromOpenPct })), breadth: c.breadth || null, live: Boolean(c.session && c.session.open) };
+              data.market = { tide: c.tide && { score: c.tide.score, label: c.tide.label, summary: c.tide.summary }, vix: c.vix, sectors: (c.sectors || []).map((/** @type {{ name: string, changePct?: number }} */ s) => ({ name: s.name, changePct: s.changePct })), notes: (c.notes || []).slice(0, 5), indices: (c.items || []).filter((/** @type {any} */ x) => x && x.available && x.group === "india").map((/** @type {any} */ x) => ({ name: x.name, last: x.last, changePct: x.changePct, fromOpenPct: x.fromOpenPct })), breadth: c.breadth || null, live: Boolean(c.session && c.session.open) };
               used.push("market");
             } else data.market = { available: false, reason: c ? c.reason : "unavailable" };
           }),
@@ -583,10 +589,10 @@ class TradeAI {
         (async () => {
           try {
             // 8 Dec 2026: the day's charges & taxes and the net P&L beside them (read-only; an estimate by Zerodha's published rates)
-            const chargesRead = typeof acct.charges === "function" ? this._memo(`charges:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.charges()), 5000)).catch(() => null) : Promise.resolve(null);
-            const [pos, funds, ch] = await Promise.all([plan.positions.length ? plan.positions : plan.positionsUnread === LATE ? Promise.reject(new Error(LATE)) : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.funds()), 5000)).catch((e) => ({ error: e && e.message })), chargesRead]);
+            const chargesRead = typeof acct.charges === "function" ? this._memo(`charges:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => /** @type {Required<Account>} */ (acct).charges()), 5000)).catch(() => null) : Promise.resolve(null);
+            const [pos, funds, ch] = /** @type {[Position[], any, any]} */ (await Promise.all([plan.positions.length ? plan.positions : plan.positionsUnread === LATE ? Promise.reject(new Error(LATE)) : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.funds()), 5000)).catch((e) => ({ error: e && e.message })), chargesRead]));
             delete unread.positions;
-            data.positions = pos.slice(0, 10).map((/** @type {Position} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.quantity > 0 ? "long" : "short", quantity: p.quantity, average: p.average, last: p.last, pnl: r2(p.pnl), m2m: r2(p.m2m) }));
+            data.positions = pos.slice(0, 10).map((/** @type {Position} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.quantity > 0 ? "long" : "short", quantity: p.quantity, average: p.average, last: p.last, pnl: r2(/** @type {number} */ (p.pnl)), m2m: r2(/** @type {number} */ (p.m2m)) }));
             data.funds = funds && funds.equity ? { available: funds.equity.net, used: funds.equity.used } : null;
             if (!data.funds) unread.funds = (funds && funds.error) || LATE;
             if (ch && !ch.__timeout && Number.isFinite(ch.total)) {
@@ -603,8 +609,8 @@ class TradeAI {
     }
     if (owner && want("goal") && this.account && this.account.goal) {
       jobs.push(
-        this._within(Promise.resolve(this.account.goal()), 6000)
-          .then((g) => {
+        this._within(Promise.resolve(/** @type {Required<Account>} */ (this.account).goal()), 6000)
+          .then((/** @type {any} */ g) => {
             if (g && !g.__timeout && g.available) {
               data.goal = { ...g, events: (g.events || []).slice(0, 4) };
               used.push("daily goal");
@@ -630,7 +636,7 @@ class TradeAI {
     }
     if (mine && want("orders") && this.account && this.account.orders) {
       jobs.push(
-        this._within(Promise.resolve().then(() => this.account.orders()), 5000)
+        this._within(Promise.resolve().then(() => /** @type {Required<Account>} */ (this.account).orders()), 5000)
           .then((o) => {
             if (!Array.isArray(o)) throw new Error(LATE);
             data.orders = o;
@@ -642,7 +648,7 @@ class TradeAI {
       );
     }
     if (want("alerts")) {
-      data.alerts = m.alerts().alerts.filter((/** @type {number} */ a) => !a.firedAt).slice(0, 20).map((/** @type {number} */ a) => ({ symbol: a.symbol, dir: a.dir, price: a.price, note: a.note }));
+      data.alerts = m.alerts().alerts.filter((/** @type {Alert} */ a) => !a.firedAt).slice(0, 20).map((/** @type {Alert} */ a) => ({ symbol: a.symbol, dir: a.dir, price: a.price, note: a.note }));
       used.push("alerts");
     }
     // a stock you hold comes into the question with your position
@@ -663,8 +669,8 @@ class TradeAI {
     if ((want("snapshot") || want("forecast")) && typeof this.ai.deskConsensus === "function") {
       for (const s of syms) {
         jobs.push(
-          this._memo(`consensus:${s}`, 3000, () => this._within(Promise.resolve().then(() => this.ai.deskConsensus(s)), 9000))
-            .then((/** @type {Shape6} */ v) => {
+          this._memo(`consensus:${s}`, 3000, () => this._within(Promise.resolve().then(() => /** @type {NonNullable<AiService["deskConsensus"]>} */ (this.ai.deskConsensus)(s)), 9000))
+            .then((/** @type {Shape6 & Timed} */ v) => {
               if (v && !v.__timeout && v.available) {
                 data[`forecast_${s}`] = consensusBrief(v);
                 used.push(`forecast ${s}`);
@@ -675,18 +681,18 @@ class TradeAI {
       }
     }
     // the trade setup (server/setup.js): the morning's fifteen readings, kept fresh by the desk itself — free data
-    if ((want("market") || want("options") || want("research") || want("plan")) && typeof this.ai.deskSetup === "function") {
+    if ((want("market") || want("options") || want("research") || want("plan")) && typeof /** @type {Extra} */ (this.ai).deskSetup === "function") {
       try {
-        data.setup = this.ai.deskSetup();
+        data.setup = /** @type {Required<Extra>} */ (/** @type {unknown} */ (this.ai)).deskSetup();
         used.push("trade setup");
       } catch (_) {
         /* the answer stands without it */
       }
     }
-    if ((want("snapshot") || want("research") || want("forecast")) && typeof this.ai.deskSetupFor === "function") {
+    if ((want("snapshot") || want("research") || want("forecast")) && typeof /** @type {Extra} */ (this.ai).deskSetupFor === "function") {
       for (const s of syms) {
         try {
-          const t = this.ai.deskSetupFor(s);
+          const t = /** @type {Required<Extra>} */ (/** @type {unknown} */ (this.ai)).deskSetupFor(s);
           if (t && (t.live || t.prev || t.banned || t.highDelivery)) data[`setup_${s}`] = { buildupNow: t.live, buildupLastSession: t.prev, inFnoBan: t.banned, highDelivery: t.highDelivery };
         } catch (_) {
           /* the answer stands without it */
@@ -698,7 +704,7 @@ class TradeAI {
         try {
           const d = this.ai.deskDelivery(s);
           if (d && d.available) {
-            data[`delivery_${s}`] = { asOf: d.asOf, last: d.last, avgDelivPct: d.avgDelivPct, avgVolume: d.avgVolume, trend: d.trend, upDayShare: d.upDayShare, reading: d.reading, sessions: d.sessions.slice(0, 6).map((x) => ({ date: x.date, changePct: x.changePct, volume: x.volume, delivPct: x.delivPct })), note: d.note };
+            data[`delivery_${s}`] = { asOf: d.asOf, last: d.last, avgDelivPct: d.avgDelivPct, avgVolume: d.avgVolume, trend: d.trend, upDayShare: d.upDayShare, reading: d.reading, sessions: d.sessions.slice(0, 6).map((/** @type {any} */ x) => ({ date: x.date, changePct: x.changePct, volume: x.volume, delivPct: x.delivPct })), note: d.note };
             used.push(`delivery ${s}`);
           }
         } catch (_) {
@@ -710,7 +716,7 @@ class TradeAI {
       for (const s of syms.slice(0, 2)) {
         onStep(`Deep research on ${s}: the order book on NSE and BSE, the forecasters, techniques, open interest, options, NIFTY and SENSEX, GIFT NIFTY and the world, delivery`);
         jobs.push(
-          this._within(this.ai.deskDossier(s), 22000)
+          this._within(/** @type {NonNullable<AiService["deskDossier"]>} */ (this.ai.deskDossier)(s), 22000)
             .then((d) => {
               if (d && !d.__timeout) {
                 data[`research_${s}`] = researchBrief(d, Boolean(want("snapshot")));
@@ -726,10 +732,10 @@ class TradeAI {
       onStep(`Reading the option chain of ${u}: OI, PCR, max pain, IV`);
       jobs.push(
         this._memo(`options:${u}`, 8000, () => this._within(Promise.resolve().then(() => m.optionChain(u)), 12000))
-          .then((c) => {
+          .then((/** @type {any} */ c) => {
             if (c && !c.__timeout) {
               const { rows, ...rest } = c;
-              data.options = rows ? { ...rest, rows: rows.filter((r) => Math.abs(r.strike - c.spot) / c.spot <= 0.04).map((r) => ({ strike: r.strike, ceOi: r.ce && r.ce.oi, ceOiChg: r.ce && r.ce.oiChange, ceIv: r.ce && r.ce.iv, peOi: r.pe && r.pe.oi, peOiChg: r.pe && r.pe.oiChange, peIv: r.pe && r.pe.iv })) } : rest;
+              data.options = rows ? { ...rest, rows: rows.filter((/** @type {any} */ r) => Math.abs(r.strike - c.spot) / c.spot <= 0.04).map((/** @type {any} */ r) => ({ strike: r.strike, ceOi: r.ce && r.ce.oi, ceOiChg: r.ce && r.ce.oiChange, ceIv: r.ce && r.ce.iv, peOi: r.pe && r.pe.oi, peOiChg: r.pe && r.pe.oiChange, peIv: r.pe && r.pe.iv })) } : rest;
               used.push(`options ${u}`);
             }
           })
@@ -740,7 +746,7 @@ class TradeAI {
       onStep("Reading the world: GIFT Nifty, the US, Europe, Japan, Singapore, the rupee, crude, flows");
       jobs.push(
         this._memo("world:forecast", 20000, () => this._within(Promise.resolve().then(() => this.ai.ensemble.forecast()), 12000))
-          .then((f) => {
+          .then((/** @type {Timed | null} */ f) => {
             if (f && !f.__timeout) {
               data.forecast = f;
               used.push("world markets");
@@ -749,13 +755,13 @@ class TradeAI {
           .catch(() => {}),
       );
     }
-    const soc = this.ai.market && this.ai.market.social;
+    const soc = this.ai.market && /** @type {Extra["market"]} */ (/** @type {unknown} */ (this.ai.market)).social;
     if (want("social") && soc) {
       onStep("Reading the Social Media feed: news sites, X, Reddit and NSE announcements");
       try {
         const sig = soc.signal();
         const per = syms.slice(0, 3).map((x) => soc.forSymbol(x)).filter(Boolean);
-        const latest = soc.feed({ relevant: true, limit: 8 }).items.map((it) => ({ at: it.at, source: it.sourceLabel, kind: it.type, title: it.title, summary: it.reading.summary, stocks: it.reading.symbols, impact: it.reading.impact, sentiment: it.reading.sentiment }));
+        const latest = soc.feed({ relevant: true, limit: 8 }).items.map((/** @type {any} */ it) => ({ at: it.at, source: it.sourceLabel, kind: it.type, title: it.title, summary: it.reading.summary, stocks: it.reading.symbols, impact: it.reading.impact, sentiment: it.reading.sentiment }));
         data.social = { signal: sig, stocks: per, latest, note: "Headlines and posts as published; social posts are unverified." };
         if (sig || per.length || latest.length) used.push("news & social");
       } catch (_) {
@@ -781,11 +787,12 @@ class TradeAI {
       jobs.push(
         this._within(this.ai.news(syms[0]), 90000)
           .catch(() => null)
+          // 1 Jan 2027: news() answers with the check itself; an ".news" inside it was looked for, so a paid search never reached the reply
           .then((n) => {
-            if (n && n.news) {
-              data.news = { symbol: syms[0], tone: n.news.tone, headline: n.news.headline, items: (n.news.items || []).slice(0, 5) };
+            if (n && !("__timeout" in n) && n.headline) {
+              data.news = { symbol: syms[0], tone: n.tone, headline: n.headline, items: (n.items || []).slice(0, 5) };
               used.push(`news ${syms[0]}`);
-            }
+            } else data.news = { symbol: syms[0], available: false, reason: "The news search gave no answer this time." };
           }),
       );
     } else if (want("news")) data.news = { available: false, reason: "News needs a paid model with web search (Anthropic, OpenAI or Gemini key)." };
@@ -808,9 +815,9 @@ class TradeAI {
   fallbackAnswer(/** @type {string} */ question, /** @type {GatherData} */ data, /** @type {string} */ why = "The AI model did not answer just now") {
     /** @type {string[]} */ const lines = [];
     if (Array.isArray(data.positions) && data.positions.length) {
-      const tot = data.positions.reduce((s, p) => s + (p.pnl || 0), 0);
+      const tot = data.positions.reduce((/** @type {number} */ s, /** @type {GatherDataPosition} */ p) => s + (p.pnl || 0), 0);
       lines.push(`You have ${data.positions.length} open position(s), P&L ₹${Math.round(tot)} in all:`);
-      data.positions.forEach((p) => lines.push(`- ${p.symbol} ${p.side} ${Math.abs(p.quantity)} @ ₹${p.average} → ₹${p.last} (₹${Math.round(p.pnl)})`));
+      data.positions.forEach((/** @type {GatherDataPosition} */ p) => lines.push(`- ${p.symbol} ${p.side} ${Math.abs(p.quantity)} @ ₹${p.average} → ₹${p.last} (₹${Math.round(p.pnl)})`));
     }
     for (const k of Object.keys(data).filter((x) => x.startsWith("stock_"))) {
       const s = data[k];
@@ -819,8 +826,8 @@ class TradeAI {
       const last = s.quote && Number.isFinite(s.quote.last) ? s.quote.last : null;
       lines.push(`- ${s.symbol}: ${last ? `₹${last}${Number.isFinite(s.quote.changePct) ? ` (${s.quote.changePct > 0 ? "+" : ""}${r2(s.quote.changePct)}% today)` : ""}` : "price not available"}; ${lc}${d ? `; ${d}` : ""}${s.outlook ? `; next session leans ${s.outlook.lean}` : ""}.`);
       const near = last ? (s.levels || []).filter((/** @type {SnapshotLevel} */ l) => Number.isFinite(l.price) && Math.abs(l.price - last) / last > 0.0005) : [];
-      const up = near.filter((/** @type {SnapshotLevel} */ l) => l.price > last).sort((/** @type {number} */ a, b) => a.price - b.price)[0];
-      const down = near.filter((/** @type {SnapshotLevel} */ l) => l.price < last).sort((/** @type {number} */ a, b) => b.price - a.price)[0];
+      const up = near.filter((/** @type {SnapshotLevel} */ l) => l.price > last).sort((/** @type {SnapshotLevel} */ a, /** @type {SnapshotLevel} */ b) => a.price - b.price)[0];
+      const down = near.filter((/** @type {SnapshotLevel} */ l) => l.price < last).sort((/** @type {SnapshotLevel} */ a, /** @type {SnapshotLevel} */ b) => b.price - a.price)[0];
       if (up || down) lines.push(`- Nearest levels: ${[up && `₹${r2(up.price)} above (${up.name})`, down && `₹${r2(down.price)} below (${down.name})`].filter(Boolean).join(", ")}.`);
     }
     // the consensus forecast, when it was read: the desk's own numbers for about 5 and 15 minutes
@@ -841,19 +848,19 @@ class TradeAI {
   }
 
   /* --------------------------------------------------------------------------- the run */
-  _clean(/** @type {string} */ d) {
+  _clean(/** @type {any} */ d) {
     // 1 Jan 2027: only words and numbers are shown; anything else in their place is left out ("[object Object]", an answer that failed
     // because a list held an empty item)
-    const s = (/** @type {unknown} */ x, /** @type {unknown} */ n) => (typeof x === "string" ? x.trim() : typeof x === "number" && Number.isFinite(x) ? String(x) : "").slice(0, n);
-    const rows = (/** @type {unknown} */ x) => (Array.isArray(x) ? x : []).filter((r) => r && typeof r === "object");
+    const s = (/** @type {unknown} */ x, /** @type {number} */ n) => (typeof x === "string" ? x.trim() : typeof x === "number" && Number.isFinite(x) ? String(x) : "").slice(0, n);
+    const rows = (/** @type {unknown} */ x) => /** @type {any[]} */ (Array.isArray(x) ? x : []).filter((r) => r && typeof r === "object");
     if (!d || typeof d !== "object" || !s(d.answer, 8000) || /^(?:undefined|null|nan|none|n\/a|true|false|[\d.,\s-]+)$/i.test(s(d.answer, 60))) throw Object.assign(new Error("The model's answer was empty or could not be read."), { code: "bad_answer" });
     return {
       answer: s(d.answer, 8000),
       datapoints: rows(d.datapoints).slice(0, 16).map((x) => ({ label: s(x.label, 60), value: s(x.value, 120) })).filter((x) => x.label && x.value),
       actions: rows(d.actions).filter((x) => s(x.text, 400)).slice(0, 8).map((x) => ({ kind: ["corrective", "proactive", "watch"].includes(x.kind) ? x.kind : "watch", text: s(x.text, 400) })),
-      forecast: d.forecast && typeof d.forecast === "object" ? { lean: ["up", "down", "sideways", "n/a"].includes(d.forecast.lean) ? d.forecast.lean : "n/a", horizon: s(d.forecast.horizon, 60), scenarios: (Array.isArray(d.forecast.scenarios) ? d.forecast.scenarios : []).map((x) => s(x, 300)).filter(Boolean).slice(0, 5) } : { lean: "n/a", horizon: "", scenarios: [] },
+      forecast: d.forecast && typeof d.forecast === "object" ? { lean: ["up", "down", "sideways", "n/a"].includes(d.forecast.lean) ? d.forecast.lean : "n/a", horizon: s(d.forecast.horizon, 60), scenarios: (Array.isArray(d.forecast.scenarios) ? d.forecast.scenarios : []).map((/** @type {unknown} */ x) => s(x, 300)).filter(Boolean).slice(0, 5) } : { lean: "n/a", horizon: "", scenarios: [] },
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
-      followups: (Array.isArray(d.followups) ? d.followups : []).map((x) => s(x, 140)).filter(Boolean).slice(0, 4),
+      followups: (Array.isArray(d.followups) ? d.followups : []).map((/** @type {unknown} */ x) => s(x, 140)).filter(Boolean).slice(0, 4),
     };
   }
 
@@ -869,7 +876,7 @@ class TradeAI {
       paidToday: d.paid && d.paid.day === istDay(this.ai.now()) ? d.paid.n : 0,
     };
   }
-  setSettings(/** @type {unknown} */ patch = {}) {
+  setSettings(/** @type {any} */ patch = {}) {
     const d = (this.ai.docs && this.ai.docs.read(SETTINGS_DOC, null)) || {};
     if (typeof patch.usePaid === "boolean") d.usePaid = patch.usePaid;
     if (patch.paidDailyCap !== undefined) {
@@ -906,7 +913,7 @@ class TradeAI {
     return chosen ? [chosen, ...base.filter((m) => m.id !== chosen.id)] : base;
   }
   /** A model the trader picked in the chat, as the Engine wants it — or null when it cannot be asked. */
-  _pick(/** @type {string | null} */ pick) {
+  _pick(/** @type {any} */ pick) {
     if (!pick || typeof pick !== "object") return null;
     const provider = String(pick.provider || "");
     const model = String(pick.model || "");
@@ -919,7 +926,7 @@ class TradeAI {
   }
   /** What the trader may choose in the chat: every model of every company whose key is saved, and the thinking levels. */
   choices() {
-    let models = [];
+    /** @type {{ provider: string, model: string, name: string, company: string, isDefault: boolean }[]} */ let models = [];
     try {
       const st = typeof this.ai.status === "function" ? this.ai.status() : null;
       const def = st && st.defaultModel ? `${st.defaultModel.provider}|${st.defaultModel.model}` : "";
@@ -954,7 +961,7 @@ class TradeAI {
   _speeds() {
     return (this.ai.docs && this.ai.docs.read(SPEED_DOC, null)) || {};
   }
-  _learn(/** @type {unknown[]} */ tried) {
+  _learn(/** @type {any[]} */ tried) {
     if (!this.ai.docs || !Array.isArray(tried) || !tried.length) return;
     const sp = this._speeds();
     for (const t of tried) {
@@ -984,14 +991,14 @@ class TradeAI {
   }
 
   /** One question, answered now (used by the chat's jobs and by WhatsApp's ASK). */
-  async answer(/** @type {string} */ question, /** @type {Opts} */ opts = {}) {
+  async answer(/** @type {string} */ question, /** @type {Opts} */ opts = /** @type {Opts} */ ({})) {
     const reply = await this._answer(question, opts);
     this._log(question, reply, opts);
     return reply;
   }
 
   /** Every question is written down: how it was answered, what was read, by which model, at what cost. */
-  _log(/** @type {string} */ question, /** @type {AnswerOut} */ reply, /** @type {Opts} */ opts = {}) {
+  _log(/** @type {string} */ question, /** @type {AnswerOut} */ reply, /** @type {Opts} */ opts = /** @type {Opts} */ ({})) {
     if (!this.ai.docs || !reply || !reply.meta) return;
     try {
       const m = reply.meta;
@@ -1022,7 +1029,7 @@ class TradeAI {
   /** The log, newest first, with today's totals. */
   activity(/** @type {{ limit?: number }} */ { limit = 50 } = {}) {
     const d = (this.ai.docs && this.ai.docs.read(ACTIVITY_DOC, null)) || { items: [] };
-    const items = Array.isArray(d.items) ? d.items : [];
+    /** @type {any[]} */ const items = Array.isArray(d.items) ? d.items : [];
     const day = istDay(this.ai.now());
     const mine = items.filter((x) => istDay(x.at) === day);
     const count = (/** @type {string} */ how) => mine.filter((x) => x.how === how).length;
@@ -1033,7 +1040,7 @@ class TradeAI {
   }
 
   /** The stocks of every watchlist that are moving most now: for the briefing. */
-  async _movers(/** @type {{ data: Record<string, never>, used: unknown[] }} */ side) {
+  async _movers(/** @type {Side} */ side) {
     const lists = this._watchlists();
     /** @type {Map<string, string>} */ const where = new Map();
     for (const l of lists) for (const s of l.symbols) if (!where.has(s)) where.set(s, l.name);
@@ -1041,8 +1048,8 @@ class TradeAI {
     if (!all.length) return;
     const m = this.ai.market;
     const quotes = await this._memo(`quotes:${all.join(",")}`, 2000, () => this._within(Promise.resolve().then(() => m.quotes(all)), 5000))
-      .then((/** @type {{ quotes: Record<string, { last: number, changePct: number }> }} */ r) => (r && r.quotes) || {})
-      .catch(() => ({}));
+      .then((/** @type {any} */ r) => /** @type {Quotes} */ ((r && r.quotes) || {}))
+      .catch(() => /** @type {Quotes} */ ({}));
     const rows = all.map((s) => ({ symbol: s, list: where.get(s), last: quotes[s] && quotes[s].last, changePct: quotes[s] && quotes[s].changePct })).filter((x) => Number.isFinite(x.last) && Number.isFinite(x.changePct));
     side.data.watch = { lists: lists.map((/** @type {Watchlist} */ l) => ({ name: l.name, count: l.symbols.length })), total: all.length, movers: rows.sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).slice(0, 6) };
     side.used.push("your watchlists");
@@ -1052,7 +1059,7 @@ class TradeAI {
    * "Scan my watchlist": every stock of every list with its live price, and — for the ten moving most and any the question
    * names — the call card's lean for today and the next session and the nearest measured level each side. All read at once.
    */
-  async _scan(/** @type {{ data: Record<string, never>, used: unknown[] }} */ side, /** @type {unknown[]} */ named = []) {
+  async _scan(/** @type {Side} */ side, /** @type {string[]} */ named = []) {
     const lists = this._watchlists();
     /** @type {Map<string, string>} */ const where = new Map();
     for (const l of lists) for (const s of l.symbols) if (!where.has(s)) where.set(s, l.name);
@@ -1063,16 +1070,16 @@ class TradeAI {
     }
     const m = this.ai.market;
     const quotes = await this._memo(`quotes:${all.join(",")}`, 2000, () => this._within(Promise.resolve().then(() => m.quotes(all)), 5000))
-      .then((/** @type {{ quotes: Record<string, { last: number, changePct: number }> }} */ r) => (r && r.quotes) || {})
-      .catch(() => ({}));
-    const rows = all.map((s) => ({ symbol: s, list: where.get(s), last: quotes[s] ? quotes[s].last : null, changePct: quotes[s] ? quotes[s].changePct : null }));
-    const moving = rows.filter((x) => Number.isFinite(x.changePct)).sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).map((x) => x.symbol);
+      .then((/** @type {any} */ r) => /** @type {Quotes} */ ((r && r.quotes) || {}))
+      .catch(() => /** @type {Quotes} */ ({}));
+    /** @type {ScanRow[]} */ const rows = all.map((s) => ({ symbol: s, list: where.get(s), last: quotes[s] ? quotes[s].last : null, changePct: quotes[s] ? quotes[s].changePct : null }));
+    const moving = rows.filter((x) => Number.isFinite(x.changePct)).sort((a, b) => Math.abs(Number(b.changePct)) - Math.abs(Number(a.changePct))).map((x) => x.symbol);
     const pick = [...new Set([...named.filter((s) => where.has(s)), ...moving])].slice(0, 10);
-    /** @type {Partial<NonNullable<typeof this.desk>>} */ const desk = this.desk || {};
+    /** @type {Desk} */ const desk = this.desk || {};
     if (typeof desk.callcard === "function") {
       await Promise.all(
         pick.map(async (s) => {
-          const c = await this._memo(`card:${s}`, 10000, () => this._within(Promise.resolve().then(() => desk.callcard(s)), 8000)).catch(() => null);
+          const c = await this._memo(`card:${s}`, 10000, () => this._within(Promise.resolve().then(() => /** @type {Required<Desk>} */ (desk).callcard(s)), 8000)).catch(() => null);
           const card = c && !c.__timeout && c.card && c.card.available !== false ? c.card : null;
           const row = rows.find((x) => x.symbol === s);
           if (!card || !row) return;
@@ -1084,7 +1091,7 @@ class TradeAI {
           const lv = card.levels && card.levels.available !== false ? card.levels : null;
           row.today = hz("intraday");
           row.next = hz("next");
-          const zone = (/** @type {ListRow} */ l) => (l ? { price: l.price, holdPct: l.holdPct, mirrorPct: l.mirrorPct, tests: l.tests, proven: Boolean(l.proven) } : null);
+          const zone = (/** @type {ListRow | null} */ l) => (l ? { price: l.price, holdPct: l.holdPct, mirrorPct: l.mirrorPct, tests: l.tests, proven: Boolean(l.proven) } : null);
           row.support = lv ? zone(near(lv.supports)) : null;
           row.resistance = lv ? zone(near(lv.resistances)) : null;
         }),
@@ -1112,7 +1119,7 @@ class TradeAI {
     const route = classify(rq, { symbols: plan.symbols, mode: mode || this.settings().mode });
     // the thinking level: this question's, else the saved one, else by the kind of question
     const saved = this.settings().effort;
-    const eff = EFFORTS.includes(effort) && effort !== "auto" ? effort : saved !== "auto" ? saved : null;
+    const eff = EFFORTS.includes(/** @type {string} */ (effort)) && effort !== "auto" ? effort : saved !== "auto" ? saved : null;
     // "when should I exit?" is answered at once from the exit coach — unless the trader asked the model to think
     if (route.tier === "instant" && route.intent === "exit" && (eff === "medium" || eff === "high")) Object.assign(route, { tier: "advice", why: "You asked the model to think about it: the exit coach's reading goes to the model with the tape and the levels." });
 
@@ -1132,38 +1139,38 @@ class TradeAI {
     // 1. instant: the desk's own data answers — no model
     if (route.tier === "instant") {
       onRoute({ ...route, model: null });
-      const need = { goal: ["goal", "positions"], positions: ["positions", "goal"], funds: ["funds", "goal"], orders: ["orders"], alerts: ["alerts"], exit: ["goal"], quote: ["quote"], options: ["options"], plan: ["plan"], global: ["global"], social: ["social"], levels: ["snapshot"], call: ["snapshot"], outlook: ["snapshot", "outlook"], market: ["market"], pnl: ["pnl"], forecast: ["snapshot", "forecast"], daypicks: [], ten: [], session: [], brief: ["market", "positions", "goal"], scan: [], compare: ["snapshot", "forecast"], size: ["snapshot", "funds", "goal"], delivery: ["quote", "delivery"] }[route.intent] || [];
+      const need = /** @type {Record<string, string[]>} */ ({ goal: ["goal", "positions"], positions: ["positions", "goal"], funds: ["funds", "goal"], orders: ["orders"], alerts: ["alerts"], exit: ["goal"], quote: ["quote"], options: ["options"], plan: ["plan"], global: ["global"], social: ["social"], levels: ["snapshot"], call: ["snapshot"], outlook: ["snapshot", "outlook"], market: ["market"], pnl: ["pnl"], forecast: ["snapshot", "forecast"], daypicks: [], ten: [], session: [], brief: ["market", "positions", "goal"], scan: [], compare: ["snapshot", "forecast"], size: ["snapshot", "funds", "goal"], delivery: ["quote", "delivery"] })[/** @type {string} */ (route.intent)] || [];
       const tr = Date.now();
       // Everything this answer needs is read AT THE SAME TIME (6 Dec 2026): the question's own data and the engines the rest of
       // DrishtiAI shows (free, from Kite's prices). They used to be read one after the other, and each stock's snapshot read all
       // of its parts whatever the question; now a forecast waits only for the quote, the verdict, the consensus and the call card.
       const s0i = plan.symbols[0] || "";
-      /** @type {{ data: Data, used: string[] }} */ const side = { data: {}, used: [] };
+      /** @type {Side} */ const side = { data: /** @type {GatherData} */ ({}), used: [] };
       const ctx = { data: side.data, used: side.used, owner, onStep };
       // Zerodha has just kept the positions waiting for five seconds: a question about them is told so now, not after two more waits
-      const none = plan.positionsUnread === LATE && ["positions", "exit"].includes(route.intent) ? missingAnswer(route.intent, { notRead: { positions: LATE } }) : null;
+      const none = plan.positionsUnread === LATE && ["positions", "exit"].includes(/** @type {string} */ (route.intent)) ? missingAnswer(/** @type {string} */ (route.intent), { notRead: { positions: LATE } }) : null;
       if (none) return { ...none, related: [], meta: { used: [], symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: "Your account could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
-      /** @type {Promise<unknown>[]} */ const extra = [];
+      /** @type {unknown[]} */ const extra = [];
       if (route.intent === "exit") extra.push(this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: true }));
-      if (s0i && ["forecast", "levels", "call", "outlook", "size"].includes(route.intent)) extra.push(this.agent.read("callcard", { symbol: s0i }, ctx));
+      if (s0i && ["forecast", "levels", "call", "outlook", "size"].includes(/** @type {string} */ (route.intent))) extra.push(this.agent.read("callcard", { symbol: s0i }, ctx));
       if (route.intent === "compare") for (const s of plan.symbols.slice(0, 3)) extra.push(this.agent.read("callcard", { symbol: s }, ctx));
       if (s0i && route.intent === "forecast") extra.push(this.agent.read("autopilot", { symbol: s0i }, ctx), this.agent.read("morning", { symbol: s0i }, ctx));
-      if (["daypicks", "ten", "session"].includes(route.intent)) extra.push(this.agent.read(route.intent, {}, ctx));
+      if (["daypicks", "ten", "session"].includes(/** @type {string} */ (route.intent))) extra.push(this.agent.read(/** @type {string} */ (route.intent), {}, ctx));
       if (route.intent === "brief") {
         extra.push(this.agent.read("session", {}, ctx), this.agent.read("ten", {}, ctx), this.agent.read("daypicks", {}, ctx), this._movers(side));
         if (owner && plan.positions.length) extra.push(this.agent.read("position", { symbol: "" }, ctx));
       }
       if (route.intent === "scan") extra.push(this._scan(side, plan.symbols));
-      const [got] = await Promise.all([this.gather(plan, { owner, own, onStep, only: need, parts: SNAP_PARTS[route.intent] || null }), ...extra.map((p) => Promise.resolve(p).catch(() => []))]);
+      const [got] = await Promise.all([this.gather(plan, { owner, own, onStep, only: need, parts: SNAP_PARTS[/** @type {string} */ (route.intent)] || null }), ...extra.map((p) => Promise.resolve(p).catch(() => []))]);
       const { data, used } = got;
       for (const [k, v] of Object.entries(side.data)) if (data[k] === undefined) data[k] = v;
       for (const u of side.used) if (!used.includes(u)) used.push(u);
       tm.readMs = Date.now() - tr;
-      const r = instantAnswer(route.intent, data, { symbol: s0i, symbols: plan.symbols.slice(0, 3), question: rq, person: who, now: this.ai.now() });
+      const r = instantAnswer(/** @type {string} */ (route.intent), data, { symbol: s0i, symbols: plan.symbols.slice(0, 3), question: rq, person: who, now: this.ai.now() });
       if (r) return { ...r, related: this.related(q, r, data, plan), meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: route.why, timing: tm, ms: Date.now() - t0 } };
       // a pure data question (the market, a price, a watchlist scan…) whose data could not be read is told so at once (6 Dec 2026):
       // a model has no live prices of its own, so asking one would only spend tokens to say the same
-      const miss = missingAnswer(route.intent, data, { symbol: s0i });
+      const miss = missingAnswer(/** @type {string} */ (route.intent), data, { symbol: s0i });
       if (miss) return { ...miss, related: [], meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: "The data for this could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
       route.tier = route.intent === "exit" ? "advice" : "fast"; // the data was not there: the model answers with what could be read
       route.why = "The data for an instant answer was not available: one quick model answers instead.";
@@ -1176,7 +1183,7 @@ class TradeAI {
     const tr = Date.now();
     // free, and nearly always what matters: the exit coach, the tape and the level map of the positions the question is about and
     // the call card of the stocks it names (agent.js) — read BESIDE the question's own data, not after it
-    /** @type {{ data: Data2, used: string[] }} */ const side = { data: {}, used: [] };
+    /** @type {Side} */ const side = { data: /** @type {GatherData} */ ({}), used: [] };
     const sctx = { data: side.data, used: side.used, owner, onStep };
     const named0 = (plan.named || [])[0] || "";
     const also = [this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: route.intent === "exit" || EXITISH.test(rq), shared: false })];
@@ -1196,17 +1203,17 @@ class TradeAI {
     }
     const level = this._level(route.tier, eff);
     const tier = { ...(TIER[route.tier] || TIER.advice), ...level.tier };
-    const convo = history.slice(-6).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((f) => f.name).join(", ")}]` : ""}`).join("\n");
+    const convo = history.slice(-6).map((/** @type {Stored} */ m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((/** @type {Stored} */ f) => f.name).join(", ")}]` : ""}`).join("\n");
     // the files of the last two earlier questions stay in view for a follow-up; this question's own files come first
-    const earlier = history.filter((m) => m.role === "user" && Array.isArray(m.files) && m.files.length).slice(-2).flatMap((m) => m.files.map((f) => ({ kind: "text", name: f.name, text: String(f.text || ""), truncated: Boolean(f.truncated) })));
+    const earlier = history.filter((/** @type {Stored} */ m) => m.role === "user" && Array.isArray(m.files) && m.files.length).slice(-2).flatMap((/** @type {Stored} */ m) => m.files.map((/** @type {Stored} */ f) => ({ kind: "text", name: f.name, text: String(f.text || ""), truncated: Boolean(f.truncated) })));
     const filesBlock = promptBlock([...files, ...earlier]);
-    const images = files.filter((f) => f.kind === "image");
+    const images = files.filter((/** @type {Stored} */ f) => f.kind === "image");
     const rules = this.ai.playbook ? String(this.ai.playbook.forPrompt() || "").slice(0, Math.min(tier.rules, MAX_RULES)) : "";
     // the same question on the same data (or within three minutes, while prices tick) is answered with
     // the answer already paid for — no new AI call, and no agent step. Retry and edited questions always
     // ask again. (the models and the thinking level are in the key: another model or level asks again)
     const models = this._models(model);
-    const ckey = crypto.createHash("sha256").update(JSON.stringify([q.toLowerCase().replace(/\s+/g, " "), route.tier, level.effort, level.steps, plan.symbols, history.slice(-2).map((m) => String(m.text).slice(0, 400)), owner, own ? this._who() : "", models.map((x) => x.id)])).digest("hex"); // a person's own account never shares an answer with another's
+    const ckey = crypto.createHash("sha256").update(JSON.stringify([q.toLowerCase().replace(/\s+/g, " "), route.tier, level.effort, level.steps, plan.symbols, history.slice(-2).map((/** @type {Stored} */ m) => String(m.text).slice(0, 400)), owner, own ? this._who() : "", models.map((x) => x.id)])).digest("hex"); // a person's own account never shares an answer with another's
     const dkey = crypto.createHash("sha256").update(JSON.stringify(data, (k, v) => (k === "asOf" ? undefined : v))).digest("hex");
     const prev = this._reuse.get(ckey);
     const age = prev ? this.ai.now() - prev.at : Infinity;
@@ -1229,7 +1236,7 @@ class TradeAI {
     const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: [], usage: { input: 0, output: 0 }, tried: [] }));
     // the position, the tape, the levels and the shared research go first: a long answer is cut from the end
     const first = Object.keys(data).filter((k) => /^(position|forecast|card|tape|levels|shared|research)_/.test(k));
-    const ordered = { asOf: data.asOf, plan: data.plan };
+    /** @type {Record<string, unknown>} */ const ordered = { asOf: data.asOf, plan: data.plan };
     for (const k of first) ordered[k] = data[k];
     for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
     // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
@@ -1252,8 +1259,8 @@ class TradeAI {
       if (m && data[k] && data[k].quote && data[k].quote.last > 0) lasts[m[1]] = data[k].quote.last;
     }
     // a price may stand in the picture the trader attached, where it can not be looked up: only the order of the prices is checked then
-    const seen = images.length && !sightNote ? (x) => !/ is not a price in the data$/.test(x) : () => true;
-    const wrong = (/** @type {string} */ d) => G.textPlanProblems([d.answer, ...(d.actions || []).map((/** @type {number} */ a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), one ? ctx : { ...ctx, band: null }, { ordered: one ? !held : !anyHeld, many: !one, lasts }).filter(seen);
+    const seen = images.length && !sightNote ? (/** @type {string} */ x) => !/ is not a price in the data$/.test(x) : () => true;
+    const wrong = (/** @type {Said} */ d) => G.textPlanProblems([d.answer, ...(d.actions || []).map((/** @type {Action} */ a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), one ? ctx : { ...ctx, band: null }, { ordered: one ? !held : !anyHeld, many: !one, lasts }).filter(seen);
     // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
     const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
     const ask = (/** @type {string} */ more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, read: (/** @type {string} */ d) => this._clean(d), subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
@@ -1279,8 +1286,8 @@ class TradeAI {
       ai.answer = `${notRead}\n\n${blind ? G.withoutPlanLines(ai.answer, null, "No entry, stop or target is given without the live price.").text : ai.answer}`;
     }
     // 30 Dec 2026: a lean on one stock is written down and followed after costs every evening (server/ai/opinions.js)
-    const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? { up: "long", down: "short" }[ai.forecast.lean] : null;
-    if (way && !(r.tried || []).some((t) => t.ok && t.cached)) {
+    const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? /** @type {Record<string, string>} */ ({ up: "long", down: "short" })[ai.forecast.lean] : null;
+    if (way && !(r.tried || []).some((/** @type {any} */ t) => t.ok && t.cached)) {
       const m = /(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(min|hour|hr)/i.exec(ai.forecast.horizon);
       const minutes = m ? Number(m[2] || m[1]) * (/^h/i.test(m[3]) ? 60 : 1) : null;
       tell(this.ai, { feature: "tradeai", by: r.spec ? r.spec.id : null, symbol: s0, price: lastOf, side: way, minutes });
@@ -1297,7 +1304,7 @@ class TradeAI {
     const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), ...(r.note ? { answeredBy: r.note } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
-      if (this._reuse.size > 200) this._reuse.delete(this._reuse.keys().next().value);
+      if (this._reuse.size > 200) this._reuse.delete(/** @type {string} */ (this._reuse.keys().next().value));
     }
     return out;
   }
@@ -1323,8 +1330,8 @@ class TradeAI {
       const st = data[`stock_${sym}`] || {};
       const last = st.quote && st.quote.last;
       // the nearest levels at least 0.15% away: a level a tick from the price is no question
-      const below = (st.levels || []).filter((/** @type {SnapshotLevel} */ l) => Number.isFinite(l.price) && last && l.price < last * 0.9985).sort((/** @type {number} */ a, b) => b.price - a.price)[0];
-      const above = (st.levels || []).filter((/** @type {SnapshotLevel} */ l) => Number.isFinite(l.price) && last && l.price > last * 1.0015).sort((/** @type {number} */ a, b) => a.price - b.price)[0];
+      const below = (st.levels || []).filter((/** @type {SnapshotLevel} */ l) => Number.isFinite(l.price) && last && l.price < last * 0.9985).sort((/** @type {SnapshotLevel} */ a, /** @type {SnapshotLevel} */ b) => b.price - a.price)[0];
+      const above = (st.levels || []).filter((/** @type {SnapshotLevel} */ l) => Number.isFinite(l.price) && last && l.price > last * 1.0015).sort((/** @type {SnapshotLevel} */ a, /** @type {SnapshotLevel} */ b) => a.price - b.price)[0];
       const p = pos.get(sym);
       if (p) {
         const side = p.side === "short" ? "short" : "long";
@@ -1355,7 +1362,7 @@ class TradeAI {
    * to the price and the time of day. Deterministic and quick: no AI is asked.
    */
   async suggest(/** @type {{ isOwner?: boolean, own?: unknown }} */ { isOwner = false, own = false } = {}) {
-    const out = [];
+    /** @type {{ text: string, why: string, kind: string, score: number, symbol: string }[]} */ const out = [];
     const add = (/** @type {string} */ text, /** @type {string} */ why, /** @type {string} */ kind, /** @type {number} */ score, /** @type {string} */ symbol = "") => out.push({ text, why, kind, score: Math.round(score), symbol });
     const now = this.ai.now();
     const ist = new Date(now + 5.5 * 3600000);
@@ -1363,10 +1370,10 @@ class TradeAI {
     const weekday = ist.getUTCDay() >= 1 && ist.getUTCDay() <= 5;
     const phase = !weekday ? "weekend" : mins < 555 ? "pre" : mins < 930 ? "live" : "post";
     const m = this.ai.market;
-    const inr = (/** @type {unknown} */ x) => `₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
+    const inr = (/** @type {number} */ x) => `₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
     const a = isOwner || own ? this.account : null; // a person with their own account: their positions and orders
 
-    let positions = [];
+    /** @type {Position[]} */ let positions = [];
     if (a && a.positions) positions = await this._positions().catch(() => []);
     const held = new Set(positions.map((p) => p.symbol));
     for (const p of positions.slice().sort((x, y) => (x.pnl || 0) - (y.pnl || 0)).slice(0, 4)) {
@@ -1400,10 +1407,10 @@ class TradeAI {
 
     // every watchlist you keep (the Watchlist page's tabs), the open one first: its stocks are what you are likeliest to ask about
     const lists = this._watchlists();
-    const listOf = new Map();
+    /** @type {Map<string, string>} */ const listOf = new Map();
     for (const l of lists) for (const s of l.symbols) if (!listOf.has(s)) listOf.set(s, l.name);
     const wl = [...new Set([...(m.watchlist ? m.watchlist() : []), ...listOf.keys()])].slice(0, 60);
-    /** @type {Record<string, unknown>} */ let quotes = {};
+    /** @type {Quotes} */ let quotes = {};
     if (wl.length && m.quotes) quotes = await this._within(m.quotes(wl), 4000).then((r) => (r && !r.__timeout && r.quotes) || {}).catch(() => ({}));
     const movers = Object.entries(quotes)
       .filter(([sym, q]) => q && Number.isFinite(q.changePct) && !held.has(sym))
@@ -1417,7 +1424,7 @@ class TradeAI {
     }
     if (wl.length > 1) add("Scan my watchlist — which stocks do the engines lean on?", `${wl.length} watchlist stocks`, "probable", 64);
     add("Brief me — the market, my positions and my watchlist now", "Your briefing", "time", phase === "pre" ? 90 : 60);
-    const alerts = m.alerts ? (m.alerts().alerts || []).filter((x) => !x.firedAt) : [];
+    const alerts = m.alerts ? (m.alerts().alerts || []).filter((/** @type {Alert} */ x) => !x.firedAt) : [];
     for (const al of alerts) {
       const q = quotes[al.symbol];
       if (!q || !q.last) continue;
@@ -1466,19 +1473,19 @@ class TradeAI {
     const question = String(text || "").trim().slice(0, MAX_Q) || (files.length ? "Read the attached file" + (files.length === 1 ? "" : "s") + " and tell me what matters for my trading." : "");
     if (!question) throw Object.assign(new Error("Ask a question."), { code: "invalid", status: 400 });
     const at = new Date(this.ai.now()).toISOString();
-    let c = conv ? await this.chats.get(String(conv), owner) : null;
+    let c = /** @type {(Chat & { messages: Message[] }) | null} */ (conv ? await this.chats.get(String(conv), owner) : null);
     if (conv && !c) throw Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
-    if (c && [...this.jobs.values()].some((j) => j.conv === c.id && going(j))) throw Object.assign(new Error("This chat is still answering. Wait for it, or press Stop."), { code: "busy", status: 409 });
+    if (c && [...this.jobs.values()].some((j) => j.conv === /** @type {Chat} */ (c).id && going(j))) throw Object.assign(new Error("This chat is still answering. Wait for it, or press Stop."), { code: "busy", status: 409 });
     if (!c) c = { id: crypto.randomBytes(8).toString("hex"), owner, title: question.replace(/\s+/g, " ").slice(0, 60), createdAt: at, updatedAt: at, pinned: false, messages: [], ...(temp ? { temp: true } : {}) };
-    const cut = Number.isInteger(from) && from >= 0 && from < c.messages.length && c.messages[from].role === "user" ? from : null;
+    const cut = Number.isInteger(from) && Number(from) >= 0 && Number(from) < c.messages.length && c.messages[/** @type {number} */ (from)].role === "user" ? from : null;
     // an edit or a retry of a question that had documents keeps them (a picture was not kept)
     if (cut !== null && !files.length && Array.isArray(c.messages[cut].files)) files = c.messages[cut].files.filter((f) => f.kind === "text" && f.text).map((f) => ({ kind: "text", name: f.name, text: f.text, chars: f.chars, truncated: f.truncated }));
     if (cut !== null) c.messages = c.messages.slice(0, cut);
     // the chat keeps the files' names (and the text of the documents, for a follow-up); a picture is not kept
-    c.messages.push({ id: crypto.randomBytes(5).toString("hex"), role: "user", text: question, at, ...(files.length ? { files: files.map((f) => (f.kind === "image" ? { name: f.name, kind: "image" } : { name: f.name, kind: "text", chars: f.chars, truncated: f.truncated, text: f.text.slice(0, 20000) })) } : {}) });
+    c.messages.push({ id: crypto.randomBytes(5).toString("hex"), role: "user", text: question, at, ...(files.length ? { files: files.map((f) => (f.kind === "image" ? { name: f.name, kind: "image" } : { name: f.name, kind: "text", chars: f.chars, truncated: f.truncated, text: /** @type {string} */ (f.text).slice(0, 20000) })) } : {}) });
     c.updatedAt = at;
     // the chat's record is kept beside the answer, not in front of it: with the database away the question is answered all the same
-    const kept = await this._within(this.chats.put(c), 3000).then((r) => !(r && r.__timeout)).catch(() => false);
+    const kept = await this._within(this.chats.put(c), 3000).then((/** @type {any} */ r) => !(r && r.__timeout)).catch(() => false);
     /** @type {Shape8} */ const job = { id: crypto.randomBytes(6).toString("hex"), conv: c.id, owner, steps: [], startedAt: at, finishedAt: null, error: "", reply: null, cancelled: false, route: null, waiters: new Set() };
     // whoever waits on this job (jobWait) is woken by each new step and by the end — the page does not have to ask again and again
     const wake = () => {
@@ -1488,24 +1495,25 @@ class TradeAI {
     };
     job.wake = wake;
     this.jobs.set(job.id, job);
-    if (this.jobs.size > 40) this.jobs.delete(this.jobs.keys().next().value);
+    if (this.jobs.size > 40) this.jobs.delete(/** @type {string} */ (this.jobs.keys().next().value));
     const history = c.messages.slice(0, -1);
     const t0 = Date.now();
     if (!files.length && cut === null) this._notePrompt(owner, question);
     // Retry or an edited question asks for a new answer: never the reused one
-    const done = this.as({ who: owner, account, person }, () => this.answer(question, { owner: isOwner, own: Boolean(own) && !isOwner, person, history, files, fresh: from !== null || files.length > 0, mode: MODES.includes(mode) ? mode : null, model, effort: EFFORTS.includes(effort) ? effort : null, onStep: (/** @type {string} */ s) => { job.steps.push({ at: Date.now(), text: s }); wake(); }, onRoute: (/** @type {Shape7} */ r) => { job.route = r; wake(); } }))
+    const done = this.as({ who: owner, account, person }, () => this.answer(question, { owner: isOwner, own: Boolean(own) && !isOwner, person, history, files, fresh: from !== null || files.length > 0, mode: MODES.includes(/** @type {string} */ (mode)) ? mode : null, model, effort: EFFORTS.includes(/** @type {string} */ (effort)) ? effort : null, onStep: (/** @type {string} */ s) => { job.steps.push({ at: Date.now(), text: s }); wake(); }, onRoute: (/** @type {Shape7} */ r) => { job.route = r; wake(); } }))
       .then(async (reply) => {
         if (job.cancelled) return;
         // 11 Dec 2026: a question the order desk could act on ("should I buy SBIN?") is marked, so the page can offer, under the
         // answer, to prepare it as an order card (the superadmin's own press; nothing is prepared by itself)
-        reply.meta = { ...reply.meta, sec: Math.round((Date.now() - t0) / 100) / 10, steps: job.steps.map((x) => x.text), ...(isOwner && LINGO.actionable(question) ? { actionable: true } : {}) };
+        reply.meta = { .../** @type {Meta} */ (reply.meta), sec: Math.round((Date.now() - t0) / 100) / 10, steps: job.steps.map((x) => x.text), ...(isOwner && LINGO.actionable(question) ? { actionable: true } : {}) };
         job.reply = reply;
         const unsaved = () => {
-          reply.meta.unsaved = true;
+          /** @type {Meta} */ (reply.meta).unsaved = true;
           this.ai.log.error("[tradeai] an answer was shown but its chat could not be saved");
           return "unsaved";
         };
-        const c2 = kept ? await this._within(this.chats.get(c.id, owner), 5000).catch(unsaved) : unsaved();
+        // ("unsaved", a string, has no messages)
+        const c2 = /** @type {Chat & Timed} */ (kept ? await this._within(this.chats.get(c.id, owner), 5000).catch(unsaved) : unsaved());
         if (!c2) return; // deleted while it was answering
         const msg = { id: crypto.randomBytes(5).toString("hex"), role: "assistant", text: reply.answer, at: new Date(this.ai.now()).toISOString(), reply };
         job.message = { id: msg.id, role: msg.role, text: msg.text, at: msg.at }; // the page adds it to the chat without reading the chat again
@@ -1515,7 +1523,7 @@ class TradeAI {
         c2.messages = c2.messages.slice(-MAX_MSGS);
         c2.updatedAt = new Date(this.ai.now()).toISOString();
         c2.preview = String(reply.answer || "").replace(/[#*|_`>-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
-        await this._within(this.chats.put(c2), 8000).then((r) => (r && r.__timeout ? unsaved() : r)).catch(unsaved);
+        await this._within(this.chats.put(c2), 8000).then((/** @type {any} */ r) => (r && r.__timeout ? unsaved() : r)).catch(unsaved);
       })
       .catch((err) => {
         job.error = err && err.message ? err.message : "TradeAI failed.";
@@ -1538,7 +1546,7 @@ class TradeAI {
     // the deadline of this one request (AbortSignal.timeout, as every read here): the wait ends with the job's next step, its end, or this
     const sig = AbortSignal.timeout(Math.max(200, Math.min(15000, ms)));
     while (j && (owner === null || j.owner === owner) && !j.finishedAt && j.steps.length <= seen && j.waiters && !sig.aborted) {
-      await new Promise((resolve) => {
+      await new Promise((/** @type {(v?: unknown) => void} */ resolve) => {
         const woke = () => {
           sig.removeEventListener("abort", woke);
           j.waiters.delete(woke);
@@ -1640,8 +1648,8 @@ module.exports = { TradeAI, SYSTEM, SCHEMA };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {import("../callcard").LiveRow} LiveRow */
-/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
+/** @typedef {ReturnType<InstanceType<typeof import("../callcard").CallCards>["live"]>["rows"][number]} LiveRow */
+/** @typedef {ReturnType<InstanceType<typeof import("../callcard").CallCards>["live"]>["trend"][number]} LiveTrendRow */
 /** @typedef {import("../chattrade/validate").MisPosition} MisPosition */
 /** @typedef {import("../consensus").RecordOut} RecordOut */
 /** @typedef {import("../types/records").Stored} ReadMessage */
@@ -1661,57 +1669,65 @@ module.exports = { TradeAI, SYSTEM, SCHEMA };
 /** @typedef {import("./verdict").PartsOfLiveRow} PartsOfLiveRow */
 /** @typedef {import("./verdict").PartsOfMorning} PartsOfMorning */
 /** @typedef {import("./verdict").PartsOfPlay} PartsOfPlay */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["gather"]>>>["data"]>["plan"]>} GatherDataPlan */
-/** @typedef {NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>} SnapshotOut */
 /** @typedef {NonNullable<Awaited<ReturnType<TradeAI["plan"]>>>} PlanOut */
 /** @typedef {{ symbol: string, version?: string, available: boolean, reason?: string, horizons: Shape[], price?: number, trend?: { available: boolean }, levels?: Levels, range?: RangeT }} Card */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: { price: number }[], tradeable: boolean, proven: boolean, verdict: string }} Shape */
-/** @typedef {{ price: number, names: string[], awayPct: number, proven: boolean, holdPct: number, tests: number }} ListRow */
+/** @typedef {{ price: number, names: string[], awayPct: number, proven: boolean, holdPct: number, tests: number, mirrorPct?: number | null }} ListRow */
 /** @typedef {{ available: boolean, price: number, resistances: ListRow[], supports: ListRow[], forSession?: string }} Levels */
 /** @typedef {{ available: boolean, forSession?: string, fromWhat?: string, high?: PartsOfCardRangeHigh, low?: PartsOfCardRangeLow, proven?: boolean }} RangeT */
 /** @typedef {{ rows: (PartsOfLiveRow | LiveRow)[], trend?: LiveTrendRow[], from?: string | null }} Live */
-/** @typedef {{ available: boolean, symbol: string, lean: { call: string, score?: number }, scenarios: Scenario[] }} Autopilot_SBIN */
 /** @typedef {{ id: string, label: string, kind: string, side: string, plan: { entry: number, stop: number, targets: number[] }, status: { state: string } }} Scenario */
-/** @typedef {{ phase: string, picks: PickT[], callsToday?: { symbol: string, side: string, at: string, result: string, netR: number }[], record?: Record<string, never> }} Daypicks */
-/** @typedef {{ symbol: string, side: string, score?: number, entry?: number, stop?: number, target?: number, reasons?: string[] }} PickT */
-/** @typedef {{ available: boolean, lists: { name: string, count: number }[], total: number, read: number, rows: Row[] }} Scan */
 /** @typedef {{ symbol: string, list: string, last: number, changePct: number, today: Shape, next: Shape, support: ListRow, resistance: ListRow }} Row */
-/** @typedef {{ symbol: string, horizons: Horizon[], firstUp: { price: number, p15: number }, firstDown: { price: number, p15: number } }} Forecast_SBIN */
 /** @typedef {{ key: string, minutesAhead: number, price: number, low: number, high: number, pUp: number, tier?: string, leads?: string, record?: { checks: number, blend?: { dirAcc: number } } }} Horizon */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["gather"]>>>["data"]> & { card_SBIN?: { card: Card, live: Live }, knowledge?: string, autopilot_SBIN?: Autopilot_SBIN, morning_SBIN?: { morning: { available: boolean, reason?: string }, open: null }, ten: { session: string, picks: unknown[] }, daypicks: Daypicks, watch?: { lists: object[], total: number, movers: object[] }, scan: Scan, card_TCS?: { card: Card, live: { rows: (string[] | object)[] } }, card_INFY?: { card: Card, live: { rows: PartsOfLiveRow[] } }, forecast_SBIN?: Forecast_SBIN }} GatherData */
 /** @typedef {NonNullable<ReturnType<TradeAI["_level"]>>} LevelOut */
 /** @typedef {NonNullable<Awaited<ReturnType<TradeAI["_answer"]>>>} AnswerOut */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["quote"]>} SnapshotQuote */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["liveCall"]>} SnapshotLiveCall */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["verdict"]>} SnapshotVerdict */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["levels"]>[number]} SnapshotLevel */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["daily"]>} SnapshotDaily */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_snapshot"]>>>["outlook"]>} SnapshotOutlook */
-/** @typedef {NonNullable<NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["gather"]>>>["data"]>["goal"]>["config"]>} GatherDataGoalConfig */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["gather"]>>>["data"]>["goal"]>} GatherDataGoal */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["gather"]>>>["data"]>["positions"]>[number]} GatherDataPosition */
-/** @typedef {{ positions: () => Promise<(PricedRow | MisPosition)[]>, funds: () => Promise<unknown>, charges: () => Promise<Charges>, history: () => Promise<unknown>, goal: () => Promise<unknown>, orders: () => Promise<unknown>, today: () => Promise<unknown> }} Shape2 */
+/** @typedef {{ positions?: () => Promise<(PricedRow | MisPosition)[]>, funds: () => Promise<unknown>, charges?: () => Promise<Charges>, history: () => Promise<unknown>, goal?: () => Promise<unknown>, orders?: () => Promise<unknown>, today?: () => Promise<unknown> }} Shape2 */
 /** @typedef {{ day: number, orders: ShapeOut, close: ShapeOut, total: number, brokerage: number, taxes: number, net: number, open: number, estimate: boolean }} Charges */
 /** @typedef {{ s?: string, n?: string, t?: number, k?: string, z?: number, symbol?: string }} Shape3 */
 /** @typedef {{ id: string, name: string, symbols: string[], count?: number }} Shape4 */
-/** @typedef {{ available: boolean, reason?: string, session?: SessionAtOut, items?: unknown[], sectors?: (string | { sector: string, bias: string, why: string })[], notes?: Note[], world?: null, streaming?: boolean, tide?: { score: number, label: string, summary: string } }} Shape5 */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
 /** @typedef {NonNullable<Awaited<ReturnType<TradeAI["_positions"]>>>[number]} Position */
 /** @typedef {{ symbol: string, rule?: string, checkRule?: string, record?: RecordOut, asOf?: string, available?: boolean, reason?: string, closed?: boolean, horizons?: Horizon[], firstUp?: PartsOfFcFirstUp, firstDown?: PartsOfFcFirstDown }} Shape6 */
-/** @typedef {{ owner: boolean, own?: boolean, person?: { name?: string, first: string } | null, history?: ReadMessage[], files?: unknown[], fresh?: boolean, mode?: string | null, model?: null, effort?: string | null, onStep?: (s: string) => void, onRoute?: (r: Shape7) => void }} Opts */
-/** @typedef {{ tier: string, intent: string | null, why: string, model: null, effort?: string, steps?: number }} Shape7 */
+/** @typedef {{ owner: boolean, own?: boolean, person?: { name?: string, first: string } | null, history?: ReadMessage[], files?: Stored[], fresh?: boolean, mode?: string | null, model?: string | null, effort?: string | null, onStep?: (s: string) => void, onRoute?: (r: Shape7) => void }} Opts */
+/** @typedef {{ tier: string, intent: string | null, why: string, model: string | null, effort?: string, steps?: number, reused?: boolean }} Shape7 */
 /** @typedef {NonNullable<ReturnType<TradeAI["_watchlists"]>>[number]} Watchlist */
-/** @typedef {{ owner?: boolean, own?: boolean, person?: { name?: string, first: string } | null, history?: ReadMessage[], onStep?: (s: string) => void, onRoute?: (r: Shape7) => void, mode?: string | null, fresh?: boolean, model?: string | null, effort?: string | null, files?: unknown[] }} AnswerArgs */
-/** @typedef {{ answer: string, datapoints: (DeskVerdictDatapoint | ReplyDatapoint)[], actions: { kind: string, text: string }[], forecast: ReplyForecast | DeskVerdictForecast, confidence: string, followups: string[], desk?: DeskVerdictDesk, related?: string[], meta?: Meta }} Reply */
-/** @typedef {{ used: string[], symbols: string[], tools: string[], by: unknown[], mergedBy: string | null, fallback: boolean, models: { id: string, name: string, note: string }[], usage: { input: number, output: number }, engineOnly: boolean, tier: string, intent: string | null, why: string, timing?: { planMs: number, readMs: number, modelMs: number }, ms: number, effort?: string, agent?: { steps: unknown[], allowed: number }, picked?: { n: number } | null }} Meta */
-/** @typedef {{ conv?: string | null, text: string, owner?: string, isOwner?: boolean, from?: string | null, mode?: string | null, model?: string | null, effort?: string | null, attachments?: unknown[], temp?: boolean, person?: { name: string, first: string } | null, account?: null, own?: boolean, waitMs?: number }} StartArgs */
-/** @typedef {{ id: string, conv: string, owner: string, steps: { at: number, text: string }[], startedAt: string, finishedAt: string | null, error: string, reply: AnswerOut | null, cancelled: boolean, route: Shape7 | null, waiters: Set<string>, wake?: () => void, message?: Message }} Shape8 */
+/** @typedef {{ owner?: boolean, own?: boolean, person?: { name?: string, first: string } | null, history?: ReadMessage[], onStep?: (s: string) => void, onRoute?: (r: Shape7) => void, mode?: string | null, fresh?: boolean, model?: string | null, effort?: string | null, files?: Stored[] }} AnswerArgs */
+/** @typedef {{ conv?: string | null, text: string, owner?: string, isOwner?: boolean, from?: number | null, mode?: string | null, model?: string | null, effort?: string | null, attachments?: string[], temp?: boolean, person?: { name: string, first: string } | null, account?: null, own?: boolean, waitMs?: number }} StartArgs */
+/** @typedef {{ id: string, conv: string, owner: string, steps: { at: number, text: string }[], startedAt: string, finishedAt: string | null, error: string, reply: AnswerOut | null, cancelled: boolean, route: Shape7 | null, waiters: Set<() => void>, wake?: () => void, message?: Message }} Shape8 */
 /** @typedef {{ id: string, role: string, text: string, at: string }} Message */
-/** @typedef {{ conv: string, title: string, at: string, symbol: string, price: number, changePct: number, lean: string, agree: { up: number, down: number, of: number } }} By */
-/** @typedef {{ autopilot_SBIN?: PartsOfPlay, morning_SBIN?: PartsOfMorning, card_SBIN?: { card: Card, live: { rows: PartsOfLiveRow[] } }, ten?: { session: string, picks: unknown[] }, daypicks?: Daypicks, watch?: Watch, scan?: Scan }} Data */
-/** @typedef {{ lists: { name: string, count: number }[], total: number, movers: { symbol: string, list: string, last: number, changePct: number }[] }} Watch */
-/** @typedef {{ rows: LiveRow[], trend?: LiveTrendRow[], from?: string | null }} Live2 */
-/** @typedef {{ card_SBIN?: { card: Card, live: Live2 }, autopilot_SBIN?: PartsOfPlay }} Data2 */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_answer"]>>>["meta"]>["usage"]>} AnswerMetaUsage */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_answer"]>>>["meta"]>["timing"]>} AnswerMetaTiming */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<TradeAI["_answer"]>>>["meta"]>["agent"]>} AnswerMetaAgent */
+/** @typedef {{ conv: string, title: string, at: string, symbol: string, price: number | null, changePct: number | null, lean: string, agree: { up: number, down: number, of: number } | null }} By */
+/** A read that did not come in time, or failed. @typedef {{ __timeout?: boolean, error?: string }} Timed */
+/** Everything read for one question: the desk adds a block per thing read, many keyed by symbol ("stock_SBIN"). `plan` becomes the intraday plan when one is built. @typedef {{ asOf: string, plan: GatherDataPlan, [key: string]: any }} GatherData */
+/** @typedef {{ symbols?: string[], tools?: string[], [key: string]: any }} GatherDataPlan */
+/** @typedef {{ target?: number, stop?: number, [key: string]: any }} GatherDataGoalConfig */
+/** @typedef {{ available?: boolean, config?: GatherDataGoalConfig, events?: unknown[], [key: string]: any }} GatherDataGoal */
+/** @typedef {{ symbol: string, exchange: string, product?: string, side: string, quantity: number, average: number, last: number, pnl: number, [key: string]: any }} GatherDataPosition */
+/** One stock as the desk read it. @typedef {{ symbol: string, quote?: SnapshotQuote | null, liveCall?: SnapshotLiveCall, verdict?: SnapshotVerdict, levels?: SnapshotLevel[], liveError?: string, daily?: SnapshotDaily, habits?: unknown[], odds?: { graded: unknown[], note: string }, outlook?: SnapshotOutlook, knowledge?: unknown, deskForecastNext15min?: unknown }} SnapshotOut */
+/** @typedef {{ last: number, prevClose?: number, changePct?: number, open?: number, high?: number, low?: number, volume?: number, vwap?: number, buyersQty?: number, sellersQty?: number, buyersShare?: number | null, upperCircuit?: number, lowerCircuit?: number }} SnapshotQuote */
+/** @typedef {{ available?: boolean, reason?: string, state?: string, headline?: string, score?: number, threshold?: number, plan?: any, triggers?: any, earlyWarnings?: string[], vwap?: number | null, vsVwapPct?: number | null, rsi5?: number | null, last15Pct?: number | null, last30Pct?: number | null, rangeUsedPct?: number | null, volumePace?: number | null, notes?: string[] }} SnapshotLiveCall */
+/** @typedef {{ stance?: string, conviction?: any, convictionLabel?: string, summary?: string, frames?: { frame?: string, trend?: string }[], swing?: any, intraday?: any, against?: any[], circuit?: any, movement?: any, warnings?: any, activeSetups?: any }} SnapshotVerdict */
+/** @typedef {{ name: string, price: number, awayPct?: number | null }} SnapshotLevel */
+/** @typedef {{ score?: { value: number, label: string }, rsi14?: number | null, [key: string]: any }} SnapshotDaily */
+/** @typedef {{ lean?: string, score?: number, agreement?: number, call?: string, headline?: string, range?: any, pivots?: any, scenarios?: any[] }} SnapshotOutlook */
+/** @typedef {NonNullable<Awaited<ReturnType<MarketService["verdict"]>>> & Timed} VerdictRead */
+/** @typedef {NonNullable<Awaited<ReturnType<MarketService["analysis"]>>> & Timed} AnalysisRead */
+/** @typedef {SnapshotQuote & { avgPrice?: number, buyQty?: number, sellQty?: number }} QuoteRead */
+/** @typedef {Record<string, { last: number, changePct: number }>} Quotes */
+/** @typedef {{ symbol: string, dir: string, price: number, note?: string, firedAt?: string | number | null }} Alert */
+/** @typedef {{ data: GatherData, used: string[] }} Side */
+/** What app.js hands in as `desk`. @typedef {{ watchlists?: () => any, callcard?: (symbol: string) => any, [key: string]: any }} Desk */
+/** Readers app.js may add to the service. @typedef {{ deskSetup?: () => unknown, deskSetupFor?: (symbol: string) => any, market: { social?: any } }} Extra */
+/** @typedef {NonNullable<TradeAI["account"]>} Account */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {NonNullable<Awaited<ReturnType<TradeAI["chats"]["get"]>>>} Chat */
+/** @typedef {ReturnType<TradeAI["_clean"]>} Cleaned */
+/** @typedef {{ kind: string, text: string }} Action */
+/** What an answer says, as far as its prices are checked. @typedef {{ answer: string, actions?: Action[], forecast?: { scenarios?: string[] } }} Said */
+/** @typedef {Parameters<typeof G.markText>[1]} Ctx */
+/** @typedef {{ used: string[], symbols: string[], tools: string[], by: string[], mergedBy: string | null, fallback: boolean, models: { id: string, name: string, note: string }[], usage: { input: number, output: number }, engineOnly: boolean, tier: string, intent: string | null, why: string, timing?: { planMs: number, readMs: number, modelMs: number }, ms: number, effort?: string | null, agent?: { steps: { thought?: string, calls: { tool: string, symbol?: string, ok: boolean }[] }[], allowed: number }, picked?: { n: number } | null, reused?: boolean, reusedAt?: string, sameData?: boolean, track?: string, answeredBy?: string, sec?: number, steps?: string[], actionable?: boolean, unsaved?: boolean }} Meta */
+/** @typedef {{ answer: string, datapoints: (DeskVerdictDatapoint | ReplyDatapoint)[], actions: { kind: string, text?: string }[], forecast: ReplyForecast | DeskVerdictForecast, confidence: string, followups: string[], desk?: DeskVerdictDesk, related?: string[], meta?: Meta }} Reply */
+/** @typedef {Meta["usage"]} AnswerMetaUsage */
+/** @typedef {NonNullable<Meta["timing"]>} AnswerMetaTiming */
+/** @typedef {NonNullable<Meta["agent"]>} AnswerMetaAgent */
+/** @typedef {import("../types/records").Stored} Stored */
+/** One stock in a watchlist scan. @typedef {{ symbol: string, list?: string, last: number | null, changePct: number | null, today?: unknown, next?: unknown, support?: unknown, resistance?: unknown }} ScanRow */

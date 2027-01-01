@@ -100,7 +100,7 @@ class TradingError extends Error {
 }
 
 const num = /** @param {string | number | null} [x] */ (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
-const { round2 } = require("../figures");
+const { round2, with2 } = require("../figures");
 // 6 Dec 2026 (the closing rule): an order whose cancel is still being processed can still fill, so it still counts
 const MAY_FILL = new Set([...LIVE, "CANCEL PENDING"]);
 const OVER = new Set(["COMPLETE", "CANCELLED", "REJECTED"]);
@@ -2155,7 +2155,7 @@ class TradingService {
     if (!(Number.isFinite(stop) && stop > 0)) throw new TradingError("Nothing was sent: the stop-loss must be a price above zero.", "bad_stop");
     const at = order.price || order.trigger || num(input.refPrice) || this._lastNow(order);
     if (!at || !(at > 0) || (order.side === "BUY" ? stop < at : stop > at)) return;
-    const rs = (/** @type {number} */ x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const rs = (/** @type {number} */ x) => `₹${with2(x)}`;
     throw new TradingError(`Nothing was sent: a stop-loss for this ${order.side} belongs ${order.side === "BUY" ? "below" : "above"} the price (${rs(at)}), and ${rs(stop)} is not.`, "bad_stop");
   }
 

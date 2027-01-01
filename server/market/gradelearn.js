@@ -55,12 +55,12 @@ const IDS = Object.keys(CHOSEN);
  * One stock's rows. @param bars its 5-minute bars, sessions the same by day (levelmap.js sessionsOf), market(date, minute) → the
  * market's move from its open in %, or null; wild, table: race.js
  */
-function rowsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {Session[]} */ sessions, /** @type {RowsOfArgs} */ { cost, market = () => null, wild = null, table = RACE.TABLE } = {}) {
+function rowsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {Session[]} */ sessions, /** @type {RowsOfArgs} */ { cost, market = () => null, wild = null, table = RACE.TABLE } = /** @type {RowsOfArgs} */ ({})) {
   const at = new Map(sessions.map((d, i) => [d.date, i]));
   /** @type {Shape2[]} */ const out = [];
   /** @type {Map<string, number>} */ const usualVol = new Map(); // "k|j" → the usual volume to that bar
   for (const t of SU.backtest(bars, { symbol, cost })) {
-    const k = at.get(t.date);
+    const k = /** @type {number} */ (at.get(/** @type {string} */ (t.date))); // a day not found gives undefined, which the next line leaves out
     if (!(k >= 20)) continue;
     const d = sessions[k];
     const j = d.bars.findIndex((/** @type {Bar} */ b) => minOf(b.t) === t.min) + 1; // the entry's bar; what is known ends before it
@@ -94,17 +94,17 @@ function rowsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @ty
     }
     const p = d.bars[j - 1].c;
     const u = usualVol.get(key);
-    const m = market(t.date, t.min);
+    const m = market(/** @type {string} */ (t.date), t.min);
     // the race's word on the same trade; a timed set-up is left out, its trades end before the race does
-    const reach = WALL.reachOf(sessions, k, d.o, t.min + 5, { wild: RACE.wildOn(wild, sessions[k - 1].date), date: t.date, high: hi, low: lo });
+    const reach = WALL.reachOf(sessions, k, d.o, /** @type {number} */ (t.min) + 5, { wild: RACE.wildOn(/** @type {Map<string, number[]>} */ (wild), sessions[k - 1].date), date: t.date, high: hi, low: lo });
     const race = reach && t.rr ? RACE.odds({ entry: e, stop: e * (1 - (s * riskPct) / 100), target: e * (1 + (s * t.rr * riskPct) / 100) }, reach, table) : null;
     out.push({
-      date: t.date, id: t.id, side: t.side, min: t.min,
+      date: /** @type {string} */ (t.date), id: t.id, side: t.side, min: t.min,
       net: t.R * riskPct, // the replay already takes the charges and the slippage off (setups.js; until 31 Dec 2026 the slippage came off twice)
       hit: t.how === "target" ? 1 : 0, said: race && !t.hold ? race.exact / 100 : null,
       mkt: num(m) ? s * m : null,
       daily: s * (sessions[k - 1].c / ma - 1) * 100,
-      pace: u > 0 ? vol / u : null,
+      pace: Number(u) > 0 ? vol / /** @type {number} */ (u) : null,
       used: ((hi / lo - 1) * 10000) / adr,
       gap: s * (d.o / sessions[k - 1].c - 1) * 100,
       own: s * (p / d.o - 1) * 100,
@@ -117,7 +117,7 @@ function rowsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @ty
 }
 
 /** The slope of y on x with whole sessions as the unit of error. Returns { slope, t, n, days } or null */
-function slopeOf(/** @type {((string | number)[])[]} */ list) {
+function slopeOf(/** @type {[string, number, number][]} */ list) {
   const n = list.length;
   if (n < 50) return null;
   let mx = 0;
@@ -148,9 +148,9 @@ function slopeOf(/** @type {((string | number)[])[]} */ list) {
 function learnWeights(/** @type {Shape2[]} */ rows) {
   /** @type {Record<string, Out>} */ const out = {};
   for (const id of IDS) {
-    /** @type {((string | number)[])[]} */ const list = [];
+    /** @type {[string, number, number][]} */ const list = [];
     for (const r of rows) {
-      const x = SHARES[id](r);
+      const x = /** @type {Record<string, (r: Shape2) => number | null>} */ (SHARES)[id](r);
       if (x !== null && num(r.net)) list.push([r.date, x, r.net]);
     }
     const s = slopeOf(list);
@@ -162,7 +162,7 @@ const scoreOf = (/** @type {Shape2} */ r, /** @type {LearnWeightsOut | null} */ 
   let got = 0;
   let max = 0;
   for (const id of IDS) {
-    const x = SHARES[id](r);
+    const x = /** @type {Record<string, (r: Shape2) => number | null>} */ (SHARES)[id](r);
     const w = CHOSEN[id] * (mult ? mult[id].mult : 1);
     if (x === null) continue;
     got += w * x;
@@ -172,7 +172,7 @@ const scoreOf = (/** @type {Shape2} */ r, /** @type {LearnWeightsOut | null} */ 
 };
 /** What choosing by a score earned on one day: % a trade, the high scores less the low ones. */
 function pickGain(/** @type {Shape2[]} */ day, /** @type {LearnWeightsOut | null} */ mult) {
-  const list = day.map((r) => [scoreOf(r, mult), r.net]).filter((x) => x[0] !== null);
+  const list = /** @type {[number, number][]} */ (day.map((r) => [scoreOf(r, mult), r.net]).filter((x) => x[0] !== null));
   if (list.length < 10) return null;
   const m = list.reduce((s, x) => s + x[0], 0) / list.length;
   const w = list.reduce((s, x) => s + Math.abs(x[0] - m), 0);
@@ -188,15 +188,15 @@ const meanT = (/** @type {number[]} */ a) => {
 /** Learned against chosen on sessions not learned from. @param used are the learned ones in use now? */
 function trial(/** @type {Shape2[]} */ rows, /** @type {boolean} */ used = false) {
   /** @type {Map<string, Shape2[]>} */ const by = new Map();
-  for (const r of rows) (by.get(r.date) || by.set(r.date, []).get(r.date)).push(r);
+  for (const r of rows) /** @type {Shape2[]} */ (by.get(r.date) || by.set(r.date, []).get(r.date)).push(r);
   const dates = [...by.keys()].sort();
   /** @type {number[]} */ const chosen = [];
   /** @type {number[]} */ const learned = [];
   for (let i = RULE.warm; i < dates.length; i += RULE.block) {
-    const w = learnWeights(dates.slice(0, i).flatMap((d) => by.get(d)));
+    const w = learnWeights(dates.slice(0, i).flatMap((d) => /** @type {Shape2[]} */ (by.get(d))));
     for (const d of dates.slice(i, i + RULE.block)) {
-      const a = pickGain(by.get(d), null);
-      const b = pickGain(by.get(d), w);
+      const a = pickGain(/** @type {Shape2[]} */ (by.get(d)), null);
+      const b = pickGain(/** @type {Shape2[]} */ (by.get(d)), w);
       if (a === null || b === null) continue;
       chosen.push(a);
       learned.push(b);
@@ -204,24 +204,27 @@ function trial(/** @type {Shape2[]} */ rows, /** @type {boolean} */ used = false
   }
   const lead = meanT(learned.map((x, i) => x - chosen[i]));
   const enough = lead.days >= RULE.minDays;
-  const use = enough && num(lead.t) && lead.mean > 0 && lead.t >= (used ? RULE.leaveT : RULE.adoptT);
+  const use = enough && num(lead.t) && Number(lead.mean) > 0 && lead.t >= (used ? RULE.leaveT : RULE.adoptT);
   return { use, days: lead.days, need: RULE.minDays, chosen: meanT(chosen).mean, learned: meanT(learned).mean, lead: lead.mean, t: lead.t };
 }
 
 /* ------------------------------------------------------------------------------------------------ ideas */
-const meets = (/** @type {Shape} */ i, /** @type {Shape2} */ r) => (num(r[i.fact]) && (!i.side || r.side === i.side) ? (i.op === ">=" ? r[i.fact] >= i.value : r[i.fact] <= i.value) : null);
+const meets = (/** @type {Shape} */ i, /** @type {Shape2 | FactsNowOut} */ r) => {
+  const x = /** @type {Record<string, any>} */ (r)[i.fact];
+  return num(x) && (!i.side || r.side === i.side) ? (i.op === ">=" ? x >= i.value : x <= i.value) : null;
+};
 /** An idea as it may be kept, or null. */
 function cleanIdea(/** @type {Shape3} */ x) {
   const f = x && Object.prototype.hasOwnProperty.call(FACTS, x.fact) ? FACTS[x.fact] : null;
   const v = x ? Number(x.value) : NaN;
   if (!f || ![">=", "<="].includes(x.op) || !num(v) || v < f.lo || v > f.hi || !["better", "worse"].includes(x.expect)) return null;
-  const side = ["long", "short"].includes(x.side) ? x.side : null;
+  const side = ["long", "short"].includes(/** @type {string} */ (x.side)) ? x.side : null;
   const value = x.fact === "min" ? Math.round(v / 5) * 5 : r2(v);
   return { id: `${x.fact}${x.op}${value}${side ? `:${side}` : ""}`, fact: x.fact, op: x.op, value, side, expect: x.expect, why: String(x.why || "").replace(/\s+/g, " ").trim().slice(0, 240) };
 }
 /** Trades that meet it against those that do not. @returns slopeOf with `met`, or null */
 function testIdea(/** @type {Shape} */ idea, /** @type {Shape2[]} */ rows, /** @type {{ after?: string, from?: string }} */ { after = "", from = "" } = {}) {
-  /** @type {((string | number)[])[]} */ const list = [];
+  /** @type {[string, number, number][]} */ const list = [];
   let met = 0;
   for (const r of rows) {
     if ((after && r.date <= after) || (from && r.date < from)) continue;
@@ -239,7 +242,7 @@ function testIdea(/** @type {Shape} */ idea, /** @type {Shape2[]} */ rows, /** @
  */
 function judgeIdea(/** @type {Shape} */ idea, /** @type {Shape2[]} */ rows) {
   if (idea.state === "dropped") return idea;
-  const dates = [...new Set(rows.map((r) => r.date))].filter((d) => d > idea.from).sort();
+  const dates = [...new Set(rows.map((r) => r.date))].filter((d) => d > /** @type {string} */ (idea.from)).sort();
   const res = testIdea(idea, rows, { after: idea.from });
   const s = idea.expect === "worse" ? -1 : 1;
   const next = { ...idea, days: dates.length, effect: res ? res.slope : null, t: res ? res.t : null, met: res ? res.met : 0 };
@@ -255,7 +258,7 @@ function judgeIdea(/** @type {Shape} */ idea, /** @type {Shape2[]} */ rows) {
 }
 const CUTS = { pace: [0.7, 1.2, 1.7, 2.5], used: [40, 60, 90, 120], min: [600, 630, 690, 780], gap: [-1, -0.3, 0.3, 1], own: [0, 0.7, 1.5], vwap: [0, 0.15, 0.35], width: [0.08, 0.12, 0.2], range: [1.8, 2.3, 3] };
 /** The desk's own next ideas: the plainest differences in the past that both halves of it share. They still have to prove themselves. */
-async function findIdeas(/** @type {Shape2[]} */ rows, /** @type {JudgeIdeaOut[]} */ taken = [], /** @type {number} */ want = 1, /** @type {() => Promise<unknown>} */ pause = () => null) {
+async function findIdeas(/** @type {Shape2[]} */ rows, /** @type {JudgeIdeaOut[]} */ taken = [], /** @type {number} */ want = 1, /** @type {() => unknown} */ pause = () => null) {
   const dates = [...new Set(rows.map((r) => r.date))].sort();
   if (dates.length < 40 || want < 1) return [];
   const mid = dates[dates.length >> 1];
@@ -292,7 +295,10 @@ function bandsOf(/** @type {Shape2[]} */ rows) {
   for (const [fact, cuts] of Object.entries(CUTS)) {
     const e = [-Infinity, ...cuts, Infinity];
     out[fact] = e.slice(1).map((hi, i) => {
-      const l = rows.filter((r) => num(r[fact]) && r[fact] >= e[i] && r[fact] < hi);
+      const l = rows.filter((r) => {
+        const x = /** @type {Record<string, any>} */ (r)[fact];
+        return num(x) && x >= e[i] && x < hi;
+      });
       return { from: num(e[i]) ? e[i] : null, to: num(hi) ? hi : null, trades: l.length, avgPct: l.length ? r3(l.reduce((s, r) => s + r.net, 0) / l.length) : null };
     });
   }
@@ -303,28 +309,28 @@ function setupsOf(/** @type {Shape2[]} */ rows) {
   /** @type {Map<string, Shape2[]>} */ const by = new Map();
   for (const r of rows) {
     if (r.said === null) continue;
-    const c = by.get(r.id) || by.set(r.id, []).get(r.id);
+    const c = /** @type {Shape2[]} */ (by.get(r.id) || by.set(r.id, []).get(r.id));
     c.push(r);
   }
   return [...by].map(([id, l]) => {
     /** @type {Map<string, number>} */ const days = new Map();
-    for (const r of l) days.set(r.date, (days.get(r.date) || 0) + r.hit - r.said);
+    for (const r of l) days.set(r.date, (days.get(r.date) || 0) + r.hit - Number(r.said));
     const n = l.length;
-    const diff = l.reduce((s, r) => s + r.hit - r.said, 0) / n;
+    const diff = l.reduce((s, r) => s + r.hit - Number(r.said), 0) / n;
     const g = days.size;
     let v = 0;
     /** @type {Map<string, number>} */ const cnt = new Map();
     for (const r of l) cnt.set(r.date, (cnt.get(r.date) || 0) + 1);
-    for (const [d, x] of days) v += (x - diff * cnt.get(d)) ** 2;
+    for (const [d, x] of days) v += (x - diff * /** @type {number} */ (cnt.get(d))) ** 2;
     const se = g > 1 ? Math.sqrt((v * g) / (g - 1)) / n : null;
-    const t = se > 0 ? r2(diff / se) : null;
-    return { id, name: SU.NAMES[id] || id, n, days: g, hitPct: Math.round((l.reduce((s, r) => s + r.hit, 0) / n) * 100), usualPct: Math.round((l.reduce((s, r) => s + r.said, 0) / n) * 100), t, netPct: r3(l.reduce((s, r) => s + r.net, 0) / n), word: g < 20 || n < 100 || t === null ? "too few to say" : t >= 3 ? "more often than chance" : t <= -3 ? "less often than chance" : "as often as chance" };
+    const t = Number(se) > 0 ? r2(diff / Number(se)) : null;
+    return { id, name: SU.NAMES[id] || id, n, days: g, hitPct: Math.round((l.reduce((s, r) => s + r.hit, 0) / n) * 100), usualPct: Math.round((l.reduce((s, r) => s + Number(r.said), 0) / n) * 100), t, netPct: r3(l.reduce((s, r) => s + r.net, 0) / n), word: g < 20 || n < 100 || t === null ? "too few to say" : t >= 3 ? "more often than chance" : t <= -3 ? "less often than chance" : "as often as chance" };
   });
 }
 
 /* ---------------------------------------------------------------------------------------- on the live card */
 /** The live card's readings as an idea's facts. @param c - { side, volumePace, rangeUsedPct, min, gapPct, fromOpenPct, vsVwapPct, usualPct, riskPct } */
-function factsNow(/** @type {Shape4} */ c = {}) {
+function factsNow(/** @type {Shape4} */ c = /** @type {Shape4} */ ({})) {
   const s = c.side === "short" ? -1 : 1;
   const per = /** @param {number | null} [x] */ (x) => (num(x) && c.usualPct > 0 ? x / c.usualPct : null);
   const sg = /** @param {number} [x] */ (x) => (num(x) ? s * x : null);
@@ -349,7 +355,7 @@ module.exports = { VERSION, RULE, FACTS, SHARES, rowsOf, slopeOf, learnWeights, 
 /** @typedef {NonNullable<ReturnType<typeof setupsOf>>[number]} SetupsOfRow */
 /** @typedef {NonNullable<ReturnType<typeof judgeIdea>> & { by?: string }} JudgeIdeaOut */
 /** @typedef {{ id?: string, fact: string, op?: string, value: number, side?: string | null, expect?: string, why?: string, by?: string, state?: string, from?: string, days?: number, effect?: number | null, t?: number | null, met?: number, note?: string, name?: string, text?: string, levels?: number[], plain?: number }} Shape */
-/** @typedef {{ date: string, id: string, side: string, min: number, net: number, hit: number, said: number | null, mkt: number | null, daily: number, pace: number, used: number, gap: number, own: number, vwap: number, width: number, range: number }} Shape2 */
+/** @typedef {{ date: string, id: string, side: string, min: number, net: number, hit: number, said: number | null, mkt: number | null, daily: number, pace: number | null, used: number, gap: number, own: number, vwap: number | null, width: number, range: number }} Shape2 */
 /** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} Session */
 /** @typedef {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, market?: (date: string, min: number) => unknown, wild?: Map<string, number[]> | null, table?: number[][][] }} RowsOfArgs */
 /** @typedef {NonNullable<ReturnType<typeof learnWeights>>} LearnWeightsOut */

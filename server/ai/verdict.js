@@ -15,8 +15,8 @@
 // Each engine speaks only for what it measured; an unproven one is shown as such. The agreement line counts the engines that
 // lean, never more. Measured past, not a promise; never an order.
 
-const { num, r2 } = require("../figures");
-const rs = (/** @type {number} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const { num, r2, with2 } = require("../figures");
+const rs = (/** @type {number} */ x) => (num(x) ? `₹${with2(Number(x))}` : "—");
 const pc = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const pct0 = (/** @type {number} */ p) => (num(p) ? `${Math.round(p * 100)}%` : "—");
 const arrow = (/** @type {string | null} */ d) => (d === "up" ? "▲ up" : d === "down" ? "▼ down" : "◆ no clear lean");
@@ -218,8 +218,8 @@ module.exports = { deskVerdict, canVerdict, agreement, ladderOf, partsOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
-/** @typedef {import("../callcard").LiveRow} LiveRow */
-/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
+/** @typedef {ReturnType<InstanceType<typeof import("../callcard").CallCards>["live"]>["rows"][number]} LiveRow */
+/** @typedef {ReturnType<InstanceType<typeof import("../callcard").CallCards>["live"]>["trend"][number]} LiveTrendRow */
 /** @typedef {import("../evidence").BriefOut} BriefOut */
 /** @typedef {import("../market/analyze").LevelsResistance} LevelsResistance */
 /** @typedef {import("../market/analyze").LevelsSupport} LevelsSupport */

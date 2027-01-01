@@ -27,7 +27,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 function wholeBars(/** @type {Bar[]} */ all) {
   const keep = wholeSessions(all || []);
   /** @type {Bar[]} */ const out = [];
-  for (const d of [...keep.keys()].sort()) out.push(...keep.get(d));
+  for (const d of [...keep.keys()].sort()) out.push(.../** @type {Bar[]} */ (keep.get(d)));
   return out;
 }
 
@@ -55,7 +55,7 @@ async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.R
   }
   const days = [...dates].sort();
   const base = { version: O.VERSION, at: new Date(now).toISOString(), where, stocks: names.length, sessions: days.length, from: days[0] || null, to: days[days.length - 1] || null, slipPct, bar: O.BAR };
-  if (!names.length) return { ...base, available: false, enough: false, reason: "No stored 5-minute history on this computer.", shots: 0 };
+  if (!names.length) return /** @type {MeasureResult} */ ({ ...base, available: false, enough: false, reason: "No stored 5-minute history on this computer.", shots: 0 });
   const cut = B.cutOf(days);
   const acc = X.newAcc();
   /** @type {Shot[]} */ const shots = [];
@@ -64,9 +64,9 @@ async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.R
     const prep = B.prepare(b);
     for (const t of O.shotsOf(s, b, { groups, prep, cost: costOf, slipPct })) {
       // only what the odds read, so a year of a hundred stocks stays small in memory
-      shots.push({ date: t.date, symbol: t.symbol, setup: t.setup, side: t.side, backdrop: t.backdrop, bucket: t.bucket, band: t.band, rr: t.rr, how: t.how, R: t.R, costR: t.costR, mfeR: t.mfeR });
+      shots.push({ date: t.date, symbol: /** @type {string} */ (t.symbol), setup: /** @type {string} */ (t.setup), side: /** @type {string} */ (t.side), backdrop: /** @type {string} */ (t.backdrop), bucket: /** @type {string} */ (t.bucket), band: t.band, rr: t.rr, how: t.how, R: t.R, costR: /** @type {number} */ (t.costR), mfeR: /** @type {number} */ (t.mfeR) });
     }
-    X.addStock(acc, b, { P: prep.P, F: prep.F, signals: prep.su, groups, cut, cost: costOf, slipPct });
+    X.addStock(acc, b, { P: prep.P, F: prep.F, signals: /** @type {NonNullable<Parameters<typeof X.addStock>[2]>["signals"]} */ (prep.su), groups, cut: /** @type {string} */ (cut), cost: costOf, slipPct });
     if (step) step(`shots and exits: ${s}`);
     await pause();
   }
@@ -125,5 +125,5 @@ module.exports = { measure, sayShots, DOC, MIN_STOCKS, MIN_DAYS };
 /** @typedef {{ symbols: string[], bars: (s: string) => Bar[], slipPct?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown> }} MeasureArgs */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof measure>>>} MeasureOut */
 /** @typedef {{ date: string, symbol: string, setup: string, side: string, backdrop: string, bucket: string, band: string, rr: number, how: string, R: number, costR: number, mfeR: number }} Shot */
-/** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string, to: string, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: WalkOut, exits: ReportOut, table: PackOut }} MeasureResult */
-/** @typedef {{ key: string, side: string, setup: string, name: string, backdrop: string, n: number, days: number, hitPct: number, lo: number, hi: number, avgR: number, t: number | null, pass: boolean }} Kind */
+/** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string | null, to: string | null, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: WalkOut, exits: ReportOut, table: PackOut }} MeasureResult */
+/** @typedef {{ key: string, side: string, setup: string, name: string, backdrop: string, n: number, days: number, hitPct: number, lo: number | null, hi: number | null, avgR: number, t: number | null, pass: boolean }} Kind */

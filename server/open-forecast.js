@@ -72,7 +72,7 @@ class OpenForecast {
     this.ai = ai;
     this.playbook = playbook;
     this.world = world;
-    this.dividendOn = null; // (symbol, date) → rupees a share (server/filings.js), set by app.js
+    /** @type {((symbol: string, date: string) => number | null) | null} */ this.dividendOn = null; // (symbol, date) → rupees a share (server/filings.js), set by app.js
     this.now = now;
     this.log = log;
     this.timer = null;
@@ -119,7 +119,7 @@ class OpenForecast {
   /** The index's expected gap this morning, from the desk's market forecast. Shared for three minutes. */
   async _cue(/** @type {number} */ now) {
     if (this._cueAt && now - this._cueAt.at < 180000) return this._cueAt.cue;
-    /** @type {{ gapPct: number | null, source: string, basis: string }} */ let cue = { gapPct: null, source: "none", basis: "No overnight cue for the index (Zerodha not connected, or no GIFT Nifty reading yet)." };
+    /** @type {{ gapPct: number | null, source: string, basis: string, label?: string, lean?: number | null }} */ let cue = { gapPct: null, source: "none", basis: "No overnight cue for the index (Zerodha not connected, or no GIFT Nifty reading yet)." };
     if (typeof this.market.mode === "function" && this.market.mode() === "kite") {
       try {
         const f = await this.market.marketForecast({ world: this.world ? this.world() : null });
@@ -141,12 +141,12 @@ class OpenForecast {
     if (!g || typeof g.history !== "function" || !g.configured() || target !== istDate(now)) return null;
     try {
       const h = await g.history();
-      const closes = h && h.ixic;
+      const closes = /** @type {{ d: string, c: number }[]} */ (h && h.ixic);
       if (!closes || closes.length < 60) return null;
-      const q = await g.quotes();
+      const q = /** @type {{ markets?: { id: string, available?: boolean, last: number }[], stale?: boolean } | null} */ (await g.quotes());
       const live = ((q && q.markets) || []).find((m) => m.id === "ixic" && m.available);
       const from = usBefore(closes, prevDate);
-      const move = live && num(live.last) && from > 0 && !(q && q.stale) ? (live.last / from - 1) * 100 : usMove(closes, prevDate, target);
+      const move = live && num(live.last) && Number(from) > 0 && !(q && q.stale) ? (live.last / Number(from) - 1) * 100 : usMove(closes, prevDate, target);
       return num(move) && Math.abs(move) <= 15 ? { closes: closes.filter((x) => x.d < target), move } : null;
     } catch (_) {
       return null;
@@ -447,9 +447,9 @@ class OpenForecast {
       else if (symbol !== INDEX && cur) {
         const d = await this.market.daily(symbol);
         const ix = await this.market.index();
-        backtest = walkForward((d.candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target), ix ? ix.candles.filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target) : null);
+        backtest = walkForward((d.candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target), /** @type {DayBar[]} */ (ix ? ix.candles.filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target) : null));
         if (this._bt.size > 60) this._bt.clear();
-        this._bt.set(key, backtest);
+        this._bt.set(key, /** @type {WalkForwardOut} */ (backtest));
       }
     } catch (_) {
       backtest = null;

@@ -285,7 +285,7 @@ function suggestFor(/** @type {RollingBookOut | BookOut} */ book, /** @type {str
 }
 
 /** The book's best levels for every stock, ranked across the NIFTY 100. @param lasts - { SYMBOL: { h, l, c, atr5 } } */
-function suggestAll(/** @type {RollingBookOut} */ book, /** @type {Record<string, Prev>} */ lasts, /** @type {{ top?: number, limit?: number }} */ { top = 2, limit = 40 } = {}) {
+function suggestAll(/** @type {RollingBookOut | BookOut} */ book, /** @type {Record<string, Prev>} */ lasts, /** @type {{ top?: number, limit?: number }} */ { top = 2, limit = 40 } = {}) {
   /** @type {Row[]} */ const rows = [];
   for (const [sym, last] of Object.entries(lasts)) rows.push(...suggestFor(book, sym, last, { top }));
   return rows.sort((/** @type {SuggestForRow} */ a, /** @type {SuggestForRow} */ b) => b.ev - a.ev).slice(0, limit);

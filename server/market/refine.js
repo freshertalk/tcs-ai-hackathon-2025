@@ -82,12 +82,13 @@ function solve(/** @type {number[][]} */ A, /** @type {number[]} */ b) {
   return M.map((row, i) => row[n] / row[i]);
 }
 
-const emptyConf = () => ({ scores: [], alpha: 1 - TARGET, n: 0, inC: 0, inO: 0, nC: 0, wC: 0, wO: 0, sC: 0 });
+const emptyConf = () => /** @type {Conf} */ ({ scores: [], alpha: 1 - TARGET, n: 0, inC: 0, inO: 0, nC: 0, wC: 0, wO: 0, sC: 0 });
 /**
  * The interval score of a central band of half-width `half` for a miss `miss` (Gneiting & Raftery 2007, a proper scoring
  * rule): its width, plus 2/α times how far the outcome fell outside it. Lower is better: narrow, but not by missing.
  */
 const intervalScore = (/** @type {number} */ half, /** @type {number} */ miss) => 2 * half + (2 / (1 - TARGET)) * Math.max(0, miss - half);
+/** @returns {Horizon} */
 function emptyHorizon() {
   return {
     A: Array.from({ length: DIM }, (_, i) => Array.from({ length: DIM }, (__, j) => (i === j ? LAMBDA : 0))),
@@ -105,7 +106,7 @@ function emptyModel() {
   return { version: 1, h: { 1: emptyHorizon(), 3: emptyHorizon() } };
 }
 function horizonOf(/** @type {EmptyModelOut} */ model, /** @type {number} */ h) {
-  const m = model && model.h ? model.h[h] || model.h[h <= 2 ? 1 : 3] : null;
+  const m = model && model.h ? /** @type {Record<number, EmptyHorizonOut>} */ (model.h)[h] || /** @type {Record<number, EmptyHorizonOut>} */ (model.h)[h <= 2 ? 1 : 3] : null;
   if (m && !m.conf2) m.conf2 = emptyConf(); // a model saved before the multi-day band
   if (m && Array.isArray(m.A) && m.A.length < DIM) {
     // a model saved before the setup inputs: the new inputs join at the prior (zero weight, the usual pull)
@@ -148,23 +149,23 @@ const scaleOf = (/** @type {number | null} */ ratio) => (num(ratio) ? clamp(Math
  * @param zl     the leading forecast's move, in usual moves
  * @param ratio  today's volatility ratio (volRatio)
  */
-function inputsOf(/** @type {{ q?: ReadQ | null, price: number, s: number, zl: number, ratio?: number | null, buildup?: number, setupLean?: number }} */ { q = null, price, s, zl, ratio = null, buildup = 0, setupLean = 0 }) {
+function inputsOf(/** @type {{ q?: (ReadQ & QuoteTop) | null, price: number, s: number, zl: number, ratio?: number | null, buildup?: number, setupLean?: number }} */ { q = null, price, s, zl, ratio = null, buildup = 0, setupLean = 0 }) {
   if (!num(price) || price <= 0 || !num(s) || s <= 0 || !num(zl)) return null;
   let micro = 0;
   let queue = 0;
   let spread = 0;
   const top = q && num(q.bid) && num(q.ask) && q.bid > 0 && q.ask >= q.bid && num(q.bidQty) && num(q.askQty) && q.bidQty + q.askQty > 0;
   if (top) {
-    const mid = (q.bid + q.ask) / 2;
-    const mp = (q.bid * q.askQty + q.ask * q.bidQty) / (q.bidQty + q.askQty);
+    const mid = (Number(q.bid) + Number(q.ask)) / 2;
+    const mp = (Number(q.bid) * Number(q.askQty) + Number(q.ask) * Number(q.bidQty)) / (Number(q.bidQty) + Number(q.askQty));
     micro = clip(((mp - mid) / price) * 100 / s, 2);
-    queue = clip((q.bidQty - q.askQty) / (q.bidQty + q.askQty), 1);
-    spread = clamp(((q.ask - q.bid) / price) * 100 / s, 0, 2);
+    queue = clip((Number(q.bidQty) - Number(q.askQty)) / (Number(q.bidQty) + Number(q.askQty)), 1);
+    spread = clamp(((Number(q.ask) - Number(q.bid)) / price) * 100 / s, 0, 2);
   }
   const lv = num(ratio) ? clip(Math.log(ratio), 1.5) : 0;
   return {
     x: [1, r4(micro), r4(queue), r4(clip(zl, 4) * spread), r4(clip(zl, 4) * lv), r4(num(buildup) ? clip(buildup, 1) : 0), r4(num(setupLean) ? clip(setupLean, 1) : 0)],
-    top: top ? { bid: q.bid, ask: q.ask, bidQty: q.bidQty, askQty: q.askQty, microprice: Math.round(((q.bid * q.askQty + q.ask * q.bidQty) / (q.bidQty + q.askQty)) * 100) / 100 } : null,
+    top: top ? { bid: q.bid, ask: q.ask, bidQty: q.bidQty, askQty: q.askQty, microprice: Math.round(((Number(q.bid) * Number(q.askQty) + Number(q.ask) * Number(q.bidQty)) / (Number(q.bidQty) + Number(q.askQty))) * 100) / 100 } : null,
   };
 }
 
@@ -187,19 +188,19 @@ function meanProven(/** @type {EmptyHorizonOut} */ m) {
 }
 
 /** Has a conformal band (`c`) earned the lead: closer to its stated 70% than the old band, or as honest and narrower? */
-function confProven(/** @type {EmptyHorizonOut} */ m, /** @type {EmptyHorizonConf | EmptyConfOut} */ c) {
+function confProven(/** @type {EmptyHorizonOut} */ m, /** @type {EmptyHorizonConf} */ c) {
   if (!c || c.nC < MIN_CHECKS || (m.days || []).length < MIN_DAYS) return false;
   const covC = c.inC / c.nC;
   const covO = c.inO / c.nC;
   const errC = Math.abs(covC - TARGET);
   const errO = Math.abs(covO - TARGET);
   // …or as honest, with a clearly better interval score than the old band (an adaptive band can be better without being narrower on average)
-  const scoreBetter = c.sO > 0 && errC <= 0.03 && (c.sC || 0) <= c.sO * 0.98;
+  const scoreBetter = Number(c.sO) > 0 && errC <= 0.03 && (c.sC || 0) <= Number(c.sO) * 0.98;
   // 30 Dec 2026: "more honest" and "as honest and narrower" count only when the interval score (the width, plus the cost of
   // every miss outside it) is not worse. A band that follows its own coverage sits at 70% by construction, and a pooled one is
   // narrower on average while being too narrow exactly where moves are large: both earned the lead over an honest old band in
   // four to six worlds of ten with a WORSE score.
-  const scoreOk = !(c.sO > 0) || (c.sC || 0) <= c.sO * 1.0;
+  const scoreOk = !(Number(c.sO) > 0) || (c.sC || 0) <= Number(c.sO) * 1.0;
   return ((errC + 0.02 <= errO || (errC <= 0.03 && errO <= 0.05 && c.wC < c.wO * 0.97)) && scoreOk) || scoreBetter;
 }
 /** The today-only conformal band. */
@@ -216,7 +217,7 @@ function bandChoice(/** @type {EmptyHorizonOut} */ m) {
   if (b) {
     if (!a) return "multi";
     // compared by the interval score (a band that adapts may be wider on average yet better: narrow where calm, wide where wild)
-    const s1 = (m.conf.sC || 0) / m.conf.nC;
+    const s1 = (/** @type {EmptyHorizonConf} */ (m.conf).sC || 0) / m.conf.nC;
     const s2 = (c2.sC || 0) / c2.nC;
     const e1 = Math.abs(m.conf.inC / m.conf.nC - TARGET);
     const e2 = Math.abs(c2.inC / c2.nC - TARGET);
@@ -247,12 +248,12 @@ function forecastOf(/** @type {EmptyModelOut} */ model, /** @type {number} */ h,
   const halfConformal = num(q) ? r4(q * scale) : null;
   const c2 = m.conf2;
   const q2 = num(scale2) && c2.scores.length >= MIN_SCORES ? conformalQuantile(c2.scores, clamp(1 - c2.alpha, 0.3, 0.97)) : null;
-  const halfMulti = num(q2) ? r4(q2 * scale2) : null;
+  const halfMulti = num(q2) ? r4(q2 * Number(scale2)) : null;
   const choice = bandChoice(m);
   const bandBy = choice === "multi" && num(halfMulti) ? "multi" : choice && num(halfConformal) ? "today" : null;
   const lb = Boolean(bandBy);
   const half = bandBy === "multi" ? halfMulti : bandBy === "today" ? halfConformal : num(ho) ? ho : Z70;
-  const sd = Math.max(half / Z70, 0.2);
+  const sd = Math.max(Number(half) / Z70, 0.2);
   return {
     zr: r4(zr),
     zShown: r4(zShown),
@@ -340,13 +341,13 @@ function learn(/** @type {EmptyModelOut} */ model, /** @type {number} */ h, /** 
   if (d.usual === null) d.usual = miss;
   d.n += 1;
   d.sum += miss;
-  d.S += miss - d.usual - PH_DELTA * d.usual;
+  d.S += miss - Number(d.usual) - PH_DELTA * Number(d.usual);
   d.M = Math.min(d.M, d.S);
-  if (!d.alarm && d.n >= PH_MIN && d.S - d.M > PH_LIMIT * d.usual) {
+  if (!d.alarm && d.n >= PH_MIN && d.S - d.M > PH_LIMIT * Number(d.usual)) {
     d.alarm = true;
     d.at = d.n;
   }
-  d.usual = r4(d.usual + 0.002 * (miss - d.usual)); // the usual miss follows slowly
+  d.usual = r4(Number(d.usual) + 0.002 * (miss - Number(d.usual))); // the usual miss follows slowly
   d.S = r4(d.S);
   d.M = r4(d.M);
   d.sum = r4(d.sum);
@@ -365,12 +366,12 @@ function summaryOf(/** @type {EmptyHorizonOut} */ m, /** @type {string} */ date 
     checks: m.n,
     days: (m.days || []).length,
     mean: { proven: meanProven(m), missLead: r4(L.abs / m.n), missRefined: r4(R.abs / m.n), dirLead: L.dirN ? r4(L.dirOk / L.dirN) : null, dirRefined: R.dirN ? r4(R.dirOk / R.dirN) : null, gain: L.abs > 0 ? r4(1 - R.abs / L.abs) : null },
-    band: { proven: bandProven(m), stated: TARGET, checks: c.nC, coverage: c.nC ? r4(c.inC / c.nC) : null, oldCoverage: c.nC ? r4(c.inO / c.nC) : null, width: c.nC ? r4(c.wC / c.nC) : null, score: c.nC ? r4((c.sC || 0) / c.nC) : null, oldWidth: c.nC ? r4(c.wO / c.nC) : null, level: r4(1 - c.alpha) },
+    band: { proven: bandProven(m), stated: TARGET, checks: c.nC, coverage: c.nC ? r4(c.inC / c.nC) : null, oldCoverage: c.nC ? r4(c.inO / c.nC) : null, width: c.nC ? r4(c.wC / c.nC) : null, score: c.nC ? r4((/** @type {EmptyHorizonConf} */ (c).sC || 0) / c.nC) : null, oldWidth: c.nC ? r4(c.wO / c.nC) : null, level: r4(1 - c.alpha) },
     band2: m.conf2 && m.conf2.nC ? { proven: confProven(m, m.conf2), checks: m.conf2.nC, coverage: r4(m.conf2.inC / m.conf2.nC), width: r4(m.conf2.wC / m.conf2.nC), score: r4((m.conf2.sC || 0) / m.conf2.nC), level: r4(1 - m.conf2.alpha) } : { proven: false, checks: 0 },
     bandBy: bandChoice(m),
     offForm: offFormOf(m, date),
     today: m.drift && m.drift.date === date && m.drift.n ? { checks: m.drift.n, missAvg: r4(m.drift.sum / m.drift.n), usual: m.drift.usual } : null,
-    weights: Object.fromEntries(FEATURES.map((f, i) => [f, m.w[i]])),
+    weights: /** @type {Weights} */ (/** @type {unknown} */ (Object.fromEntries(FEATURES.map((f, i) => [f, m.w[i]])))),
   };
 }
 
@@ -379,17 +380,21 @@ module.exports = { DIM, FEATURES, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, TARGET, GA
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../consensus").ReadQ} ReadQ */
 /** @typedef {import("./horizon").CleanBar} CleanBar */
+/** @typedef {{ bid?: number, ask?: number, bidQty?: number, askQty?: number }} QuoteTop  the best bid and offer, where the quote carries them */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOf>>["leads"]>} ForecastOfLeads */
 /** @typedef {NonNullable<ReturnType<typeof summaryOf>>} SummaryOfOut */
 /** @typedef {NonNullable<ReturnType<typeof emptyModel>>} EmptyModelOut */
 /** @typedef {NonNullable<ReturnType<typeof emptyHorizon>>} EmptyHorizonOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["conf"]> & { sC?: number, sO?: number }} EmptyHorizonConf */
+/** @typedef {Conf} EmptyHorizonConf */
 /** @typedef {NonNullable<ReturnType<typeof emptyConf>>} EmptyConfOut */
-/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number }} Kept */
+/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number, scale2?: number, hc2?: number | null }} Kept */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["mean"]>["lead"]>} EmptyHorizonMeanLead */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["mean"]>["refined"]>} EmptyHorizonMeanRefined */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof inputsOf>>["top"]>} InputsOfTop */
-/** @typedef {{ checks: number, days: number, mean: Mean, band: Band, offForm: boolean, band2?: { proven: boolean, checks: number }, bandBy?: string | null, today?: { checks: number, missAvg: number, usual: number } | null, weights?: Weights }} SummaryOfResult */
-/** @typedef {{ proven: boolean, missLead?: number, missRefined?: number, dirLead?: number | null, dirRefined?: number | null, gain?: number }} Mean */
+/** @typedef {{ checks: number, days: number, mean: Mean, band: Band, offForm: boolean, band2?: { proven: boolean, checks: number, coverage?: number | null, width?: number | null, score?: number | null, level?: number | null }, bandBy?: string | null, today?: { checks: number, missAvg: number | null, usual: number | null } | null, weights?: Weights }} SummaryOfResult */
+/** @typedef {{ proven: boolean, missLead?: number | null, missRefined?: number | null, dirLead?: number | null, dirRefined?: number | null, gain?: number | null }} Mean */
 /** @typedef {{ proven: boolean, stated?: number, checks?: number, coverage?: number | null, oldCoverage?: number | null, width?: number | null, score?: number | null, oldWidth?: number | null, level?: number }} Band */
 /** @typedef {{ bias: number, micro: number, queue: number, spreadXcall: number, volXcall: number, buildup: number, setupLean: number }} Weights */
+/** @typedef {{ scores: number[], alpha: number, n: number, inC: number, inO: number, nC: number, wC: number, wO: number, sC?: number, sO?: number }} Conf  one conformal band's misses and how it has done */
+/** @typedef {{ abs: number, dirN: number, dirOk: number }} Tally */
+/** @typedef {{ A: number[][], b: number[], w: number[], n: number, days: string[], mean: { lead: Tally, refined: Tally }, conf: Conf, conf2: Conf, drift: { usual: number | null, date: string, S: number, M: number, n: number, sum: number, alarm: boolean, at: number | null } }} Horizon  the refiner at one horizon */

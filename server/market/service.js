@@ -1567,11 +1567,11 @@ class MarketService {
       }
     }
     // the NSE forecast from the world: its expected Nifty gap sets this stock's expected open
-    let marketCue = null;
+    /** @type {import("./intraplan").MarketCue | null} */ let marketCue = null;
     if (!marketOpen && symbol !== INDEX_SYMBOL) {
       try {
         const f = await this.marketForecast({ world });
-        if (f && f.available) marketCue = { gapPct: f.open ? f.open.gapPct : null, label: f.open ? f.open.label : null, basis: f.open ? f.open.basis : null, score: f.lean.score, word: f.lean.word, firm: f.lean.firm, agreement: f.lean.agreement, headline: f.headline };
+        if (f && f.available) marketCue = /** @type {import("./intraplan").MarketCue} */ ({ gapPct: f.open ? f.open.gapPct : null, label: f.open ? f.open.label : null, basis: f.open ? f.open.basis : null, score: f.lean.score, word: f.lean.word, firm: f.lean.firm, agreement: f.lean.agreement, headline: f.headline });
       } catch (_) {
         marketCue = null;
       }
@@ -2988,7 +2988,7 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
 /** @typedef {{ key: string, calls: number, open: number, scored: number, wins: number, sum: number, sq: number }} Group */
 /** @typedef {{ kind: string, side: string, stocks: number, trades: number, winPct: number | null, expR: number | null, t: number | null }} Pooled */
-/** @typedef {{ symbol: string, source?: string, stale?: boolean, enoughData: boolean, asOf: string, last: number, changePct?: number, score?: number, label?: string, rsi14?: number, triggered?: unknown[], bearishToday?: unknown[], fromHighPct?: number, error?: string }} Row */
+/** @typedef {{ symbol: string, source?: string, stale?: boolean, enoughData: boolean, asOf: string, last: number, changePct?: number, score?: number, label?: string, rsi14?: number | null, triggered?: unknown[], bearishToday?: unknown[], fromHighPct?: number, error?: string }} Row */
 /** @typedef {{ candles: DayBar[], source: string, fetchedAt: string, stale?: boolean, staleReason?: string }} DailyResult */
 /** @typedef {{ quotes: Record<string, Quote>, live: boolean, at: string | null, streaming?: boolean }} QuotesResult */
 /** @typedef {{ available: boolean, reason?: string, at?: string, step?: number, tape?: TapeOut, fast?: FastReadOut | null }} TapeResult */

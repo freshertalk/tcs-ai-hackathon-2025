@@ -133,8 +133,8 @@ class Kundali {
 
   /* ------------------------------------------------------------------ the chart */
   /** Put the chart in place (a parsed object, or the bytes of its JSON file). The one before it is replaced. */
-  setChart(/** @type {Buffer} */ input, /** @type {string} */ by = "") {
-    let chart = input;
+  setChart(/** @type {Buffer | Shape} */ input, /** @type {string} */ by = "") {
+    let chart = /** @type {Shape} */ (input);
     if (Buffer.isBuffer(input)) {
       if (!input.length) throw new KundaliError("The file is empty.");
       if (input.length > MAX_CHART) throw new KundaliError("The chart file is larger than 600 KB.");
@@ -192,7 +192,7 @@ class Kundali {
     const tmp = path.join(this.dir, `kundali-upload-${id}.part`);
     if (i === 0) {
       if (!sniff(buf)) throw new KundaliError("That file is not a PDF or a picture (JPEG, PNG or WEBP).");
-      if (this._load().documents.filter((x) => this._path(x)).length >= MAX_ITEMS) throw new KundaliError(`At most ${MAX_ITEMS} papers are kept. Remove one first.`);
+      if (this._load().documents.filter((/** @type {ReadDocument} */ x) => this._path(x)).length >= MAX_ITEMS) throw new KundaliError(`At most ${MAX_ITEMS} papers are kept. Remove one first.`);
       this._sweep();
       fs.writeFileSync(tmp, buf, { mode: 0o600 });
     } else {
@@ -309,7 +309,7 @@ function mountKundali(/** @type {Application} */ app, /** @type {MountKundaliArg
     limiter(40, 15 * 60 * 1000),
     wrap(async (req) => {
       /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
-      const id = await people.create(b, by(req));
+      const id = await people.create(/** @type {Parameters<typeof people.create>[0]} */ (b), by(req));
       mark(req, "kundali_made");
       let note = "";
       if (b.read && b.read.provider) {
@@ -389,7 +389,7 @@ function mountKundali(/** @type {Application} */ app, /** @type {MountKundaliArg
     limiter(400, 15 * 60 * 1000),
     express.raw({ type: () => true, limit: "3mb" }),
     wrap(async (req) => {
-      const r = kundali.part({ id: req.query.id, part: req.query.part, of: req.query.of, name: req.query.name, buf: req.body }, by(req));
+      const r = kundali.part(/** @type {Parameters<typeof kundali.part>[0]} */ ({ id: req.query.id, part: req.query.part, of: req.query.of, name: req.query.name, buf: req.body }), by(req));
       if (r.done) mark(req, "kundali_paper_added");
       return r;
     })
@@ -439,7 +439,7 @@ module.exports = { Kundali, KundaliError, mountKundali, sniff, chartProblem, NAM
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {{ version?: number, person?: { name: string }, birth?: { date: string, time: string, place: string }, lagna?: { sign: number, deg: string }, planets?: { id: string, sign: number, deg: string }[], analysis?: { id: string, title: string, paras: string[] }[], hello?: string }} Shape */
-/** @typedef {{ docs: FileDocs, dir: string, ai?: AiService | null, now?: () => number, people?: null }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, dir: string, ai?: AiService | null, now?: () => number, people?: InstanceType<typeof People> | null }} ConstructorArgs */
 /** @typedef {{ id: string, fileName: string, mime: string, size: number, label: string, uploadedAt: string, by: string }} Item */
 /** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */
 /** @typedef {{ kundali: Kundali, requireSuper: Guard, limiter: Limiter, audit?: (req: Req, type: string, email: string, extra?: Extra) => void }} MountKundaliArgs */

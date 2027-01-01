@@ -40,7 +40,7 @@ class Notifier {
     const d = this._load();
     if (!d.tokenEnc) return "";
     try {
-      return this.secrets.decrypt(d.tokenEnc) || "";
+      return /** @type {string} */ (this.secrets.decrypt(d.tokenEnc) || "");
     } catch (_) {
       return "";
     }
@@ -87,7 +87,7 @@ class Notifier {
       d.chatId = c;
     }
     // only what the page sent: a page from before a kind existed says nothing about it
-    if (kinds && typeof kinds === "object") d.kinds = { ...(d.kinds || {}), ...Object.fromEntries(KINDS.filter((k) => typeof kinds[k] === "boolean").map((k) => [k, kinds[k]])) };
+    if (kinds && typeof kinds === "object") d.kinds = { ...(d.kinds || {}), ...Object.fromEntries(KINDS.filter((k) => typeof kinds[/** @type {keyof Kinds} */ (k)] === "boolean").map((k) => [k, kinds[/** @type {keyof Kinds} */ (k)]])) };
     this.docs.write(NAME, d);
     return this.status();
   }
@@ -100,7 +100,7 @@ class Notifier {
   async send(/** @type {string} */ text, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean }} */ { again = false } = {}) {
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
-    if (typeof this.also === "function" && kind !== "test" && !again) Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
+    if (typeof (/** @type {Also} */ (this).also) === "function" && kind !== "test" && !again) Promise.resolve().then(() => /** @type {Required<Also>} */ (/** @type {unknown} */ (this)).also(text, kind)).catch(() => {});
     const d = this._load();
     const token = this._token();
     if (!token || !d.chatId) return { sent: false, reason: "not_configured" };
@@ -135,8 +135,8 @@ class Notifier {
   }
 }
 
-function mountNotify(/** @type {Application} */ app, /** @type {{ notifier: { send: (text: string, kind: string) => Promise<number> } | Notifier, requireSuper: Guard, limiter: Limiter }} */ { notifier, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+function mountNotify(/** @type {Application} */ app, /** @type {{ notifier: Notifier, requireSuper: Guard, limiter: Limiter }} */ { notifier, requireSuper, limiter }) {
+  const wrap = (/** @type {(req: Req) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -154,10 +154,10 @@ module.exports = { Notifier, mountNotify };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./types/http").Guard} Guard */
-/** @typedef {import("./types/http").Handler} Handler */
 /** @typedef {import("./types/http").Limiter} Limiter */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/http").Req} Req */
+/** @typedef {Notifier & { also?: (text: string, kind: string) => unknown }} Also  app.js adds the WhatsApp copy */
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */

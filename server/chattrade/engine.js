@@ -20,6 +20,7 @@
 //   · Every step is written to an append-only audit log, each line chained to the one before by its hash.
 
 const crypto = require("node:crypto");
+const { upTo2 } = require("../figures");
 const { InstrumentMaster } = require("./master");
 const { clockFor } = require("./clock");
 const V = require("./validate");
@@ -63,7 +64,7 @@ class ChatTradeError extends Error {
  * @returns {T}
  */
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const rs = (/** @type {number} */ x) => `₹${upTo2(Math.round(Number(x) * 100) / 100)}`;
 const id8 = () => crypto.randomBytes(6).toString("hex");
 const sha = (/** @type {string} */ s) => crypto.createHash("sha256").update(s).digest("hex");
 const median = (/** @type {number[]} */ xs) => {
@@ -1061,7 +1062,7 @@ class ChatTrade {
     }
     if (c.type === "alert") {
       await this.market.addAlert({ symbol: String(c.symbol), price: Number(c.price), dir: String(c.dir) }, who);
-      return `Alert set: you are told when ${c.symbol} is ${c.dir === "above" ? "at or above" : "at or below"} ₹${Number(c.price).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`;
+      return `Alert set: you are told when ${c.symbol} is ${c.dir === "above" ? "at or above" : "at or below"} ₹${upTo2(Number(c.price))}.`;
     }
     if (c.type === "watchlist") {
       const list = this.market.watchlist();

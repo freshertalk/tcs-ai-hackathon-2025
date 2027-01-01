@@ -97,7 +97,7 @@ class MemoryGovernor {
 
   /** One look. @returns the level */
   check() {
-    const m = this.read() || {};
+    /** @type {{ heapUsed?: number, rss?: number }} */ const m = this.read() || {};
     const heap = Number(m.heapUsed) || 0;
     const rss = Number(m.rss) || 0;
     this.heapMB = Math.round(heap / 1048576);

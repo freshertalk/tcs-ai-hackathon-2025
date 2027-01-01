@@ -168,11 +168,11 @@ module.exports = { StockResearch, stockEvents, phaseOf, sig: (/** @type {unknown
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<StockResearch["_figures"]>>>["yourRecord"]>} FiguresYourRecord */
 /** @typedef {NonNullable<Awaited<ReturnType<StockResearch["_figures"]>>>} FiguresOut */
 /** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
-/** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** @typedef {{ date: string, kind: string, title: string, symbols?: string[], time?: string, impact?: string | null }} CustomRow */
 /** @typedef {{ date: string, kind: string, label: string, daysAway: number, impact?: string | null }} Shape */
-/** @typedef {{ ready: boolean, free: { id: string, name?: string, model?: string }, companies: Company[], setup?: string }} Choices */
-/** @typedef {{ id: string, free: boolean, name?: string, model?: string, models?: { id: string, name: string }[] }} Company */
-/** @typedef {{ docs: FileDocs, ai: AiService, dossier: (symbol: string) => unknown, events: () => unknown, history?: ((symbol: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ symbol: string, at: string, review: { summary: string, yourRecord?: string }, by: By }} Value */
+/** @typedef {ReturnType<InstanceType<typeof StockDesk>["choices"]>} Choices */
+/** @typedef {{ totals: { trades: number, wins: number, capture: number | null, repeats: number }, habits: unknown, outcomes: Shape2[] }} History  your record on one stock */
+/** @typedef {{ docs: FileDocs, ai: AiService, dossier: (symbol: string) => unknown, events: () => { expiries: Expiry[], custom: CustomRow[] } | null, history?: ((symbol: string) => History | null) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ symbol: string, at: string, review?: { summary: string, yourRecord?: string }, by?: By, error?: string }} Value */
 /** @typedef {{ company: string, model: string, free: boolean, auto: boolean, id: string }} By */
 /** @typedef {{ id: string, name: string, tone: string, count: number, net: number }} Shape2 */

@@ -100,7 +100,7 @@ class MorningAI {
   }
 
   _paidCompanies() {
-    return COMPANY_ORDER.filter((pid) => !isFree(pid) && this._has(pid)).map((pid) => ({ id: pid, name: providerOf(pid).name }));
+    return COMPANY_ORDER.filter((pid) => !isFree(pid) && this._has(pid)).map((pid) => ({ id: pid, name: /** @type {Provider} */ (providerOf(pid)).name }));
   }
 
   /** The paid company to ask: the owner's choice here, else the AI page's company when it is a paid one, else the first with a key. */
@@ -165,7 +165,7 @@ class MorningAI {
       // 1. NVIDIA's free models (no credit)
       try {
         const x = await desk.review("home", figures);
-        rec.free = { review: x.data, by: { company: x.company, model: x.model, free: true } };
+        rec.free = { review: /** @type {Answer} */ (x).data, by: { company: /** @type {Answer} */ (x).company, model: /** @type {Answer} */ (x).model, free: true } };
       } catch (err) {
         rec.free = { error: msg(err) };
       }
@@ -182,9 +182,9 @@ class MorningAI {
             this._paidLeft = true;
             x = await this.ai.guard.run({ morning: true, route: "the 7:30 AM analysis" }, ask);
           }
-          rec.paid = { review: x.data, by: { company: x.company, model: x.model, free: false } };
+          rec.paid = { review: /** @type {Answer} */ (x).data, by: { company: /** @type {Answer} */ (x).company, model: /** @type {Answer} */ (x).model, free: false } };
         } catch (err) {
-          rec.paid = { error: msg(err), company: providerOf(pid).name };
+          rec.paid = { error: msg(err), company: /** @type {Provider} */ (providerOf(pid)).name };
         } finally {
           this._paidLeft = false;
         }
@@ -200,7 +200,7 @@ class MorningAI {
 
   _keep(/** @type {DocOut} */ d, /** @type {Run} */ rec) {
     const fresh = this._doc(); // the owner may have changed the switch meanwhile
-    fresh.runs = fresh.runs.filter((r) => !(r.date === rec.date && r.trigger === rec.trigger && rec.trigger !== "you asked")).concat(rec);
+    fresh.runs = fresh.runs.filter((/** @type {ReadRun} */ r) => !(r.date === rec.date && r.trigger === rec.trigger && rec.trigger !== "you asked")).concat(rec);
     this._save({ ...fresh, mode: fresh.mode, provider: fresh.provider || d.provider || "" });
   }
 
@@ -257,8 +257,10 @@ module.exports = { MorningAI, DOC, FROM, UNTIL, MODES };
 /** @typedef {InstanceType<typeof import("./page-review").PageReview>} PageReview */
 /** @typedef {import("./types/records").Stored} ReadRun */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, review: PageReview, ai: AiService, ten?: (() => unknown) | null, kiteOn?: () => unknown, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ date: string, at: string, trigger: string, zerodha: boolean, free: Free | null, paid: Paid | null }} Run */
+/** @typedef {NonNullable<ReturnType<typeof providerOf>>} Provider */
+/** @typedef {{ data: { summary: string }, company: string, model: string }} Answer  what the desk's review gives */
+/** @typedef {{ docs: FileDocs, review: PageReview, ai: AiService, ten?: (() => ({ picks?: unknown[] } | null)) | null, kiteOn?: () => boolean, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ date: string, at: string, trigger: string, zerodha: boolean, free: Free | null, paid: Paid | null, error?: string }} Run */
 /** @typedef {{ review?: { summary: string }, by?: { company: string, model: string, free: boolean }, error?: string }} Free */
 /** @typedef {{ review?: { summary: string }, by?: { company: string, model: string, free: boolean }, error?: string, company?: string }} Paid */
 /** @typedef {NonNullable<ReturnType<MorningAI["_doc"]>>} DocOut */

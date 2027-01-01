@@ -93,7 +93,7 @@ function shotsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @t
     const backdrop = backdropOf(s.side, groups ? moveAt(groups.market, date, slot) : null, moveAt(sectorMap, date, slot));
     return { ...s, tag: { setup: s.id, backdrop, bucket: bucketOf(F.min[s.i] + 5), band: bandOf(s.quality), rr: s.rr, i: s.i, stop: s.stop, hold: s.hold || null } };
   });
-  return B.simulate(F, /** @type {Parameters<typeof B.simulate>[1]} */ (/** @type {unknown} */ (signals)), { symbol, engine: "shots", cost, slipPct }).trades.map((t) => ({ date: t.date, min: t.min, symbol, side: t.side, how: t.how, R: t.R, costR: t.costR, mfeR: t.mfeR, ...t.tag }));
+  return B.simulate(F, /** @type {Parameters<typeof B.simulate>[1]} */ (/** @type {unknown} */ (signals)), { symbol, engine: "shots", cost, slipPct }).trades.map((t) => ({ date: t.date, min: t.min, symbol, side: t.side, how: t.how, R: t.R, costR: t.costR, mfeR: t.mfeR, ... /** @type {import("./bench").Tag} */ (t.tag) }));
 }
 
 /* ------------------------------------------------------------------------------------------- counting */

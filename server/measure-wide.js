@@ -12,7 +12,7 @@ const fs = require("fs");
 const path = require("path");
 const { openHistory } = require("./measure-shots");
 
-async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Promise<Open>, print?: (x: string) => number, now?: number, flips?: number }} */ { open = openHistory, print = console.log, now = Date.now(), flips } = {}) {
+async function main(/** @type {string[]} */ argv, /** @type {{ open?: (o?: { deep?: boolean }) => Promise<Open>, print?: (x: string) => unknown, now?: number, flips?: number }} */ { open = openHistory, print = console.log, now = Date.now(), flips } = {}) {
   const outArg = argv.find((a) => a.startsWith("--out="));
   const out = path.resolve(outArg ? outArg.slice(6) : "drishtiai-wide.json");
   const { heavyHold } = require("./market/hours");
@@ -31,7 +31,7 @@ async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Prom
   let last = 0;
   const rec = await measureWide({
     symbols: [...h.rows.keys()].sort(),
-    bars: (/** @type {string} */ s) => h.unpack(h.rows.get(s)),
+    bars: (/** @type {string} */ s) => h.unpack(/** @type {Parameters<Open["unpack"]>[0]} */ (h.rows.get(s))),
     cost: costOf,
     slipPct: h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined,
     flips,
@@ -45,7 +45,7 @@ async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Prom
       }
     },
   });
-  for (const line of sayWide(rec)) print(line);
+  for (const line of sayWide(rec)) print(/** @type {string} */ (line));
   fs.writeFileSync(out, JSON.stringify(rec));
   print(`Written: ${out} (${Math.max(1, Math.round(fs.statSync(out).size / 1024))} kB).`);
   return 0;
@@ -66,4 +66,4 @@ module.exports = { main };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ rows: Map<string, string>, unpack: (s: string) => Bar[], slip: number | null, kind: string }} Open */
+/** @typedef {import("./measure-shots").Open} Open */

@@ -134,7 +134,7 @@ function core(/** @type {NewAccOut} */ acc, /** @type {{ from?: string | null, t
   /** @type {number[]} */ const nets = [];
   for (const date of dates) {
     const d = acc.days.get(date);
-    for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq", "net", "paid"]) T[k] += d[k] || 0;
+    for (const k of /** @type {Exclude<keyof ReturnType<typeof emptyDay>, "bins">[]} */ (["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq", "net", "paid"])) T[k] += d[k] || 0;
     d.bins.forEach((/** @type {number[]} */ b, /** @type {number} */ i) => {
       T.bins[i][0] += b[0];
       T.bins[i][1] += b[1];
@@ -142,7 +142,7 @@ function core(/** @type {NewAccOut} */ acc, /** @type {{ from?: string | null, t
     if (d.judged) perDay.push(d.hits - d.judged / 2);
     if (d.leaning) nets.push(d.net / d.leaning);
   }
-  if (!T.n) return { n: 0 };
+  if (!T.n) return /** @type {CoreResult} */ ({ n: 0 });
   const D = perDay.length;
   const mean = D ? perDay.reduce((a, x) => a + x, 0) / D : 0;
   const sd = D > 1 ? Math.sqrt(perDay.reduce((a, x) => a + (x - mean) ** 2, 0) / (D - 1)) : 0;
@@ -166,7 +166,7 @@ function core(/** @type {NewAccOut} */ acc, /** @type {{ from?: string | null, t
     netT: r2(tOf(nets)),
     paidPct: T.leaning ? r1((T.paid / T.leaning) * 100) : null,
     brier: r3(brier),
-    brierSkill: num(brier) && base > 0 ? r3(1 - brier / base) : null,
+    brierSkill: num(brier) && Number(base) > 0 ? r3(1 - brier / Number(base)) : null,
     brierN: T.pN,
     bandN: T.bN,
     bandPct: T.bN ? r1((T.bIn / T.bN) * 100) : null,
@@ -198,9 +198,9 @@ function cutOf(/** @type {string[]} */ dates, /** @type {number} */ split = RULE
 /** One engine: its figures, its two parts, and the verdict in words. */
 function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }} */ { cut = null } = {}) {
   const all = core(acc);
-  const strip = (/** @type {CoreOut} */ x) => (x && x.n ? { n: x.n, sessions: x.sessions, judged: x.judged, hitPct: x.hitPct, t: x.t, brierSkill: x.brierSkill, bandPct: x.bandPct } : { n: 0 });
-  const earlier = cut ? core(acc, { to: cut }) : { n: 0 };
-  const latest = cut ? core(acc, { from: cut }) : { n: 0 };
+  const strip = (/** @type {CoreOut} */ x) => (x && x.n ? { n: x.n, sessions: x.sessions, judged: x.judged, hitPct: x.hitPct, t: x.t, brierSkill: x.brierSkill, bandPct: x.bandPct } : /** @type {CoreResult} */ ({ n: 0 }));
+  const earlier = cut ? core(acc, { to: cut }) : /** @type {CoreResult} */ ({ n: 0 });
+  const latest = cut ? core(acc, { from: cut }) : /** @type {CoreResult} */ ({ n: 0 });
   const P = RULES.pass;
   let verdict = "not proven";
   let why;
@@ -209,14 +209,14 @@ function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }}
   else if (num(all.t) && all.t <= -P.t) {
     verdict = "worse than a coin";
     why = `${all.hitPct}% right on ${all.judged} judged calls, t ${all.t}: wrong more often than chance explains.`;
-  } else if (!(all.hitPct > 50 && num(all.t) && all.t >= P.t)) why = `${all.hitPct}% right on ${all.judged} judged calls, t ${all.t ?? "—"}: chance explains it.`;
-  else if (!(earlier.hitPct > 50 && latest.hitPct > 50)) why = "Above half overall, but not in both the earlier and the latest part.";
+  } else if (!(Number(all.hitPct) > 50 && num(all.t) && all.t >= P.t)) why = `${all.hitPct}% right on ${all.judged} judged calls, t ${all.t ?? "—"}: chance explains it.`;
+  else if (!(Number(earlier.hitPct) > 50 && Number(latest.hitPct) > 50)) why = "Above half overall, but not in both the earlier and the latest part.";
   else {
     verdict = "beats a coin";
-    why = `${all.hitPct}% right on ${all.judged} judged calls over ${all.sessions} sessions (95% range ${all.hitRange[0]}–${all.hitRange[1]}%), t ${all.t}, above half in both parts. A measured past, not a promise.${all.netPct > 0 && all.netT >= P.t ? ` After charges such a call made ${all.netPct}%.` : ` It still does not pay: after charges such a call made ${all.netPct}% on average.`}`;
+    why = `${all.hitPct}% right on ${all.judged} judged calls over ${all.sessions} sessions (95% range ${all.hitRange[0]}–${all.hitRange[1]}%), t ${all.t}, above half in both parts. A measured past, not a promise.${Number(all.netPct) > 0 && Number(all.netT) >= P.t ? ` After charges such a call made ${all.netPct}%.` : ` It still does not pay: after charges such a call made ${all.netPct}% on average.`}`;
   }
   let band = null;
-  if (all.bandN >= 200) band = all.bandPct < 60 ? "too narrow: fewer outcomes inside than the 70% it promises" : all.bandPct > 80 ? "too wide: more outcomes inside than the 70% it promises" : "about as wide as it promises";
+  if (all.bandN >= 200) band = Number(all.bandPct) < 60 ? "too narrow: fewer outcomes inside than the 70% it promises" : Number(all.bandPct) > 80 ? "too wide: more outcomes inside than the 70% it promises" : "about as wide as it promises";
   return { verdict, why, band, stocks: acc.stocks.size, ...all, earlier: strip(earlier), latest: strip(latest) };
 }
 
@@ -225,6 +225,7 @@ function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }}
 // A record that was never checked (or was set aside as void) gives none.
 
 const leanOfP = (/** @type {number} */ p, /** @type {number} */ edge) => (num(p) && Math.max(p, 1 - p) >= edge ? (p >= 0.5 ? "up" : "down") : null);
+/** @type {[number, string][]} */
 const H_KEYS = [[1, "5"], [3, "15"]];
 
 /**
@@ -232,8 +233,8 @@ const H_KEYS = [[1, "5"], [3, "15"]];
  * null (then the side is not judged) @param end the price it is checked on
  */
 function fromNow(/** @type {{ close: number, now: number | null, end: number, pred?: number | null }} */ { close, now, end, pred = null }) {
-  if (!(now > 0)) return { judged: false, movePct: (end / close - 1) * 100, predPct: pred > 0 ? (pred / close - 1) * 100 : null };
-  return { judged: true, movePct: (end / now - 1) * 100, predPct: pred > 0 ? (pred / now - 1) * 100 : null };
+  if (!(Number(now) > 0)) return { judged: false, movePct: (end / close - 1) * 100, predPct: Number(pred) > 0 ? (Number(pred) / close - 1) * 100 : null };
+  return { judged: true, movePct: (end / Number(now) - 1) * 100, predPct: Number(pred) > 0 ? (Number(pred) / Number(now) - 1) * 100 : null };
 }
 const NEAR_MS = 20000;
 const noPrice = () => null;
@@ -262,7 +263,7 @@ function fromEvidence(/** @type {Rec} */ rec) {
     const y = rec.actual[h];
     if (!Array.isArray(c) || !num(y)) continue;
     const [pu, pd, side, , on] = c;
-    const yPct = y * rec.sigma * Math.sqrt(h) * 100;
+    const yPct = /** @type {number} */ (y) * /** @type {number} */ (rec.sigma) * Math.sqrt(h) * 100;
     const k = rec.price > 0 ? fromNow({ close: rec.price, now: rec.lp, end: rec.price * (1 + yPct / 100) }) : { judged: false, movePct: yPct };
     // its chances are of a move of 0.3 usual moves either way; the share of "up" among the two stands for P(up)
     const pUp = k.judged && num(pu) && num(pd) && pu + pd > 0 ? pu / (pu + pd) : null;
@@ -296,9 +297,9 @@ function fromConsensus(/** @type {Rec} */ rec, /** @type {(symbol: string, t: nu
 /** The Desk's own forecast (bestcast_calls), as the screen stated it, from the price on the screen. */
 function fromBestcast(/** @type {Rec2} */ rec) {
   const s = rec && rec.shown;
-  if (!s || !rec.settled || rec.void || !(rec.actual > 0) || !(rec.nowPrice > 0) || !["5", "15"].includes(String(rec.key))) return [];
+  if (!s || !rec.settled || rec.void || !(Number(rec.actual) > 0) || !(rec.nowPrice > 0) || !["5", "15"].includes(String(rec.key))) return [];
   const k = fromNow({ close: rec.nowPrice, now: rec.nowPrice, end: rec.actual, pred: s.price });
-  const inBand = num(s.low) && num(s.high) ? rec.actual >= s.low - 1e-9 && rec.actual <= s.high + 1e-9 : null;
+  const inBand = num(s.low) && num(s.high) ? Number(rec.actual) >= s.low - 1e-9 && Number(rec.actual) <= s.high + 1e-9 : null;
   return [{ engine: `best:${rec.key}`, date: rec.date, symbol: rec.symbol, lean: s.lean === "up" || s.lean === "down" ? s.lean : null, pUp: num(s.pUp) ? s.pUp : null, movePct: k.movePct, predPct: k.predPct, inBand }];
 }
 
@@ -308,9 +309,9 @@ function pricesKept(/** @type {(name: string) => object[]} */ items) {
   const put = (/** @type {string} */ symbol, /** @type {number} */ t, /** @type {number} */ p) => {
     if (!(p > 0) || !num(t)) return;
     const k = `${symbol}|${Math.floor(t / NEAR_MS)}`;
-    (by.get(k) || by.set(k, []).get(k)).push([t, p]);
+    /** @type {number[][]} */ (by.get(k) || by.set(k, []).get(k)).push([t, p]);
   };
-  const each = (/** @type {string} */ name, /** @type {(r: { symbol: string, madeAt: string, lp: number }) => unknown} */ fn) => {
+  const each = (/** @type {string} */ name, /** @type {(r: import("../types/records").Stored) => unknown} */ fn) => {
     try {
       for (const r of items(name) || []) fn(r);
     } catch (_) {
@@ -365,6 +366,7 @@ function fromCallcard(/** @type {Rec6} */ rec) {
 }
 
 /** The stored collections and how each is read. */
+/** @type {{ collection: string, read: (rec: import("../types/records").Stored, near: (symbol: string, t: number) => number | null) => Shape[] }[]} */
 const SOURCES = [
   { collection: "bestcast_calls", read: fromBestcast },
   { collection: "horizon_forecasts", read: fromHorizon },
@@ -406,7 +408,7 @@ function collect(/** @type {(name: string) => object[]} */ items) {
   /** @type {Record<string, NewAccOut>} */ const accs = {};
   const near = pricesKept(items);
   for (const src of SOURCES) {
-    let list = [];
+    /** @type {object[]} */ let list = [];
     try {
       list = items(src.collection) || [];
     } catch (_) {
@@ -434,15 +436,15 @@ module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addC
 /** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */
 /** @typedef {{ engine: string, date: string, symbol: string, lean: string | null, pUp: number | null, movePct: number, inBand: boolean | null, predPct?: number | null }} Shape */
 /** @typedef {NonNullable<ReturnType<typeof core>>} CoreOut */
-/** @typedef {{ id?: string, at: string | number, symbol: string, p0?: number, pUp?: number, h?: number, settled?: boolean, date?: string, price: number, lp?: number | null, horizons?: Record<string, { pUp: number }>, actual?: Record<string, number | { pct: number, inBand: boolean }>, sigma?: number, c?: Record<string, number[]>, anchorEnd?: number, x?: Record<string, number[]>, z?: Record<string, number[]>, rf?: Record<string, Rf>, s?: Record<string, Shape2> }} Rec */
+/** @typedef {import("../types/records").Stored} Rec */
 /** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number }} Rf */
 /** @typedef {{ pUp?: number, lean?: string, tier?: string, low?: number, high?: number, price: number }} Shape2 */
-/** @typedef {{ settled: boolean, key: number, date?: string, symbol?: string, nowPrice: number, actual: number | null, shown: Shape2 }} Rec2 */
-/** @typedef {{ date: string, symbol: string, stage: string, side: string, p45: number, L: number, atr: number, y45: { c45: number }, inBand45: boolean }} Rec3 */
-/** @typedef {{ date?: string, symbol?: string, side: number, forecast: { h5?: { lean: string, pUp: number }, h15?: { lean: string } }, outcome: { result: string, ret5?: number, ret15?: number } }} Rec4 */
-/** @typedef {{ date?: string, symbol?: string, gapPct: number, actual: { gapPct: number }, inBand?: boolean, isIndex?: boolean }} Rec5 */
+/** @typedef {import("../types/records").Stored} Rec2 */
+/** @typedef {import("../types/records").Stored} Rec3 */
+/** @typedef {import("../types/records").Stored} Rec4 */
+/** @typedef {import("../types/records").Stored} Rec5 */
 /** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, from: number, direction: string | null, pUp: number, predPct: number, low68: number, high68: number, low90: number, high90: number, stop: number | null, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} Rec6 */
 /** @typedef {{ date?: string, close?: number, movePct: number, in68?: boolean, in90?: boolean, hitStop?: null, hitT1?: null }} Actual */
 /** @typedef {NonNullable<ReturnType<typeof collect>>} CollectOut */
 /** @typedef {{ n: number, sessions: number, leaning: number, leaningPct: number, flat: number, judged: number, hitPct: number | null, hitRange: (number | null)[], t: number | null, netPct: number | null, netT: number | null, paidPct: number | null, brier: number | null, brierSkill: number | null, brierN: number, bandN: number, bandPct: number | null, errN: number, maePct: number | null, rmsePct: number | null, rwMaePct: number | null, rwRmsePct: number | null, rmseSkill: number | null, calibration: CalibrationRow[] }} CoreResult */
-/** @typedef {{ from: number, to: number, n: number, hitPct: number }} CalibrationRow */
+/** @typedef {{ from: number, to: number, n: number, hitPct: number | null }} CalibrationRow */

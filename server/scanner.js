@@ -83,17 +83,17 @@ class Scanner extends EventEmitter {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this.fixedUniverse = universe; // tests
+    /** @type {(() => string[]) | string[] | null} */ this.fixedUniverse = universe; // tests
     /** @type {Map<string, State>} */ this.states = new Map(); // symbol → buffer state
     /** @type {Map<number, string>} */ this.byToken = new Map(); // token → symbol
-    this.nifty = S.newState(NIFTY.symbol, NIFTY.token);
+    /** @type {State} */ this.nifty = S.newState(NIFTY.symbol, NIFTY.token);
     /** @type {Map<string, Shape2>} */ this.rows = new Map(); // symbol → the latest reading
-    this.niftyRow = null;
-    this.lean = null;
-    this.rec = null;
+    /** @type {ReturnType<typeof S.read> | null} */ this.niftyRow = null;
+    /** @type {ReturnType<typeof S.marketLean> | null} */ this.lean = null;
+    /** @type {import("./market/scan").NewRecordOut | null} */ this.rec = null;
     this.state = "off";
     this.reason = "Waiting for Zerodha.";
-    /** @type {Set<string>} */ this.held = new Set();
+    /** @type {Set<number>} */ this.held = new Set();
     /** @type {NodeJS.Timeout[]} */ this.timers = [];
     this.seeding = false;
     this.lastSeedAt = 0;
@@ -101,14 +101,14 @@ class Scanner extends EventEmitter {
     this.lastSaveAt = 0;
     this.lastBar = 0;
     this.readAt = 0;
-    this.aiNote = null; // the AI's latest review
+    /** @type {AiNote | null} */ this.aiNote = null; // the AI's latest review
     this._aiBusy = false;
     this._shared = "";
     this._view = null;
     this._onTick = (/** @type {Shape} */ t) => this._tick(t);
     this._downAt = 0;
     this._onState = (/** @type {{ state: string, reason: string }} */ s) => this._stream(s && s.state);
-    this.edges = null; // () => each set-up's measured record (server/setuplab.js), set by the app
+    /** @type {(() => Record<string, unknown> | null) | null} */ this.edges = null; // () => each set-up's measured record (server/setuplab.js), set by the app
   }
 
   _edges() {
@@ -118,7 +118,7 @@ class Scanner extends EventEmitter {
     } catch (_) {
       map = null;
     }
-    return { ...map, knowledge: this._knowledge() };
+    return /** @type {Record<`${string}:${string}`, import("./market/scan").EdgeRecord | undefined> & { knowledge: ReturnType<Scanner["_knowledge"]> }} */ ({ ...map, knowledge: this._knowledge() });
   }
 
   /** What the knowledge base's own vote has made on this desk (market/scan.js knowledgeTrust); it counts in the score only once proven. */
@@ -126,6 +126,7 @@ class Scanner extends EventEmitter {
     const day = this.rec ? this.rec.date : "";
     if (!this._kb || this._kb.day !== day) {
       const d = this.docs ? this.docs.read(KB_DOC, null) : null;
+      /** @type {{ day: string, v: KnowledgeTrustOut } | undefined} */
       this._kb = { day, v: S.knowledgeTrust(((d && d.days) || []).filter((/** @type {{ date: string, n: number, net: number }} */ x) => x.date !== day)) }; // finished sessions only
     }
     return this._kb.v;
@@ -133,7 +134,7 @@ class Scanner extends EventEmitter {
 
   /** One set-up with what it has measured on this desk (or null when not measured yet). */
   _withEdge(/** @type {Su} */ su, /** @type {EdgesOut} */ edges) {
-    const e = edges ? edges[`${su.id}:${su.side}`] : null;
+    const e = edges ? /** @type {Record<string, Measured | undefined>} */ (/** @type {unknown} */ (edges))[`${su.id}:${su.side}`] : null;
     return { ...su, edge: e && e.n ? { n: e.n, days: e.days || null, winPct: e.winPct, avgR: e.avgR, proof: e.proof || "not proven", words: LP.words(e) } : null };
   }
 
@@ -295,12 +296,12 @@ class Scanner extends EventEmitter {
       this.byToken.set(tok, s);
     }
     for (const s of [...this.states.keys()]) if (!uni.includes(s)) {
-      this.byToken.delete(this.states.get(s).token);
+      this.byToken.delete(/** @type {number} */ (/** @type {State} */ (this.states.get(s)).token));
       this.states.delete(s);
       this.rows.delete(s);
     }
     this.byToken.set(NIFTY.token, NIFTY.symbol);
-    this._hold([NIFTY.token, ...[...this.states.values()].map((x) => x.token)]);
+    this._hold([NIFTY.token, ...[...this.states.values()].map((x) => /** @type {number} */ (x.token))]);
   }
 
   _tick(/** @type {Shape} */ t) {
@@ -310,8 +311,8 @@ class Scanner extends EventEmitter {
     const st = sym === NIFTY.symbol ? this.nifty : this.states.get(sym);
     if (!st) return;
     const was = st.tick;
-    S.addTick(st, t, this.now());
-    this._extreme(st, was);
+    S.addTick(st, /** @type {Parameters<typeof S.addTick>[1]} */ (/** @type {unknown} */ (t)), this.now());
+    this._extreme(st, /** @type {Shape | null} */ (was));
   }
 
   /**
@@ -319,20 +320,20 @@ class Scanner extends EventEmitter {
    * or low, which every tick carries (30 Dec 2026). When both ticks are in one bar the extreme is that bar's. When a bar ended between
    * them nobody can say whose it was: the stock's bars are read from history next, instead of at the twenty-minute re-read.
    */
-  _extreme(/** @type {NewStateOut} */ st, /** @type {Shape | null} */ was) {
+  _extreme(/** @type {State} */ st, /** @type {Shape | null} */ was) {
     const bar = st.forming;
     const t = st.tick;
     if (!bar || !was || !t || t === was || S.istDate(was.at) !== S.istDate(t.at)) return;
-    const high = num(t.high) && num(was.high) && t.high > was.high && t.high > bar.h;
-    const low = num(t.low) && num(was.low) && t.low < was.low && t.low < bar.l;
+    const high = num(t.high) && num(was.high) && Number(t.high) > Number(was.high) && Number(t.high) > bar.h;
+    const low = num(t.low) && num(was.low) && Number(t.low) < Number(was.low) && Number(t.low) < bar.l;
     if (!high && !low) return;
     // before the session's first bar there is no other bar it could belong to
     if (S.bucket(was.at) !== bar.t && S.istMin(bar.t) !== S.OPEN_MIN) {
       if (!st.holeAt) st.holeAt = this.now();
       return;
     }
-    if (high) bar.h = t.high;
-    if (low) bar.l = t.low;
+    if (high) bar.h = /** @type {number} */ (t.high);
+    if (low) bar.l = /** @type {number} */ (t.low);
   }
 
   /** The stocks whose bars matter most: followed by the owner, with a call open, or eligible now. */
@@ -343,7 +344,7 @@ class Scanner extends EventEmitter {
     } catch (_) {
       /* no list: the others in their order */
     }
-    for (const c of (this.rec && this.rec.calls) || []) if (!c.outcome) out.add(c.symbol);
+    for (const c of (this.rec && this.rec.calls) || []) if (!c.outcome) out.add(/** @type {string} */ (c.symbol));
     for (const [s, r] of this.rows) if (r && r.eligible) out.add(s);
     return out;
   }
@@ -375,10 +376,10 @@ class Scanner extends EventEmitter {
     if (this.seeding) return; // one history read at a time, whoever asks
     const now = this.now();
     let all = [this.nifty, ...this.states.values()];
-    const wants = (/** @type {NewStateOut} */ x) => !x.seededAt || (x.holeAt && now - x.holeAt >= HOLE_MS);
+    const wants = (/** @type {State} */ x) => !x.seededAt || (x.holeAt && now - x.holeAt >= HOLE_MS);
     if (all.some(wants)) {
       const first = this._first();
-      all = [this.nifty, ...[...this.states.values()].sort((a, b) => first.has(b.symbol) - first.has(a.symbol))];
+      all = [this.nifty, ...[...this.states.values()].sort((a, b) => Number(first.has(b.symbol)) - Number(first.has(a.symbol)))];
     }
     let st = all.find(wants);
     if (!st) {
@@ -393,7 +394,7 @@ class Scanner extends EventEmitter {
     try {
       const to = new Date(now);
       const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)
-      const bars = await this.market._call((/** @type {KiteClient} */ k) => k.historical(st.token, "5minute", from, to));
+      const bars = await this.market._call((/** @type {KiteClient} */ k) => k.historical(/** @type {number} */ (/** @type {State} */ (st).token), "5minute", from, to));
       S.seed(st, bars, this.now(), now);
       // 30 Dec 2026: "yesterday" is read again on every new day. It was read once for the life of the process, so from the second
       // session the server stayed up, every row's previous high, low and close, its pivots, its 20-day volume and its daily trend
@@ -432,7 +433,7 @@ class Scanner extends EventEmitter {
         x.h = Math.max(x.h, b.h);
         x.l = Math.min(x.l, b.l);
         x.c = b.c;
-        x.v += b.v || 0;
+        /** @type {{ v: number }} */ (x).v += b.v || 0;
       }
     }
     return [...by.values()];
@@ -483,7 +484,7 @@ class Scanner extends EventEmitter {
     return { now, nifty: nf, market: this.lean, edges: this._edges(), changed: false };
   }
 
-  _readOne(/** @type {string} */ sym, /** @type {NewStateOut} */ st, /** @type {ReadStartOut} */ ctx) {
+  _readOne(/** @type {string} */ sym, /** @type {State} */ st, /** @type {ReadStartOut} */ ctx) {
     const now = this.now(); // its own moment: in a reading taken in slices the ticks have moved on since the first stock
     // 30 Dec 2026: a stock whose ticks have stopped is read once more, so its row says "no tick for N s" and stops being
     // eligible. A row was read only on a tick: one that went silent kept its last call, eligible, with the tick age of that moment.
@@ -493,29 +494,29 @@ class Scanner extends EventEmitter {
     st.dirty = false;
     const r = S.read(st, { ...ctx, now });
     // 31 Dec 2026: under the exchange's surveillance, or not on Zerodha's intraday list: no order would be taken, so no call either
-    const bar = r.ready && r.eligible && typeof this.barOf === "function" ? this.barOf(sym) : null;
-    if (bar) Object.assign(r, { eligible: false, blocks: [...r.blocks, bar.text] });
-    this.rows.set(sym, r);
+    const bar = r.ready && r.eligible && typeof /** @type {Added} */ (/** @type {unknown} */ (this)).barOf === "function" ? /** @type {{ barOf: (symbol: string) => { text: string } | null }} */ (/** @type {unknown} */ (this)).barOf(sym) : null;
+    if (bar) Object.assign(r, { eligible: false, blocks: [.../** @type {string[]} */ (r.blocks), bar.text] });
+    this.rows.set(sym, /** @type {Shape2} */ (/** @type {unknown} */ (r)));
     ctx.changed = true;
     // a stock that has just turned eligible (or changed side) opens a call that is followed — but not
     // again while its last call on that side is open or was opened in the last fifteen minutes (a stock
     // hovering at a rule's edge must not count as many calls)
     if (r.ready && r.eligible && (!prev || !prev.eligible || prev.side !== r.side)) {
-      const recent = this.rec.calls.some((/** @type {OpenCallOut} */ c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
-      if (!recent) S.openCall(this.rec, r, now, this.lean);
+      const recent = /** @type {Record2} */ (this.rec).calls.some((/** @type {OpenCallOut} */ c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
+      if (!recent) S.openCall(/** @type {Record2} */ (this.rec), r, now, this.lean);
     }
   }
 
   _readEnd(/** @type {{ now: number, changed: boolean }} */ { now, changed }) {
     const rows = [...this.rows.values()];
-    this.lean = S.marketLean(this.niftyRow, rows);
-    const priceOf = (/** @type {unknown} */ s) => {
+    this.lean = S.marketLean(/** @type {Parameters<typeof S.marketLean>[0]} */ (this.niftyRow), /** @type {Parameters<typeof S.marketLean>[1]} */ (/** @type {unknown} */ (rows)));
+    const priceOf = (/** @type {string} */ s) => {
       const st = this.states.get(s);
       return st && st.tick ? st.tick.last : null;
     };
     // 31 Dec 2026: by its own plan (target, stop or the square-off), and only on a price that is fresh
     const at = this.now();
-    S.followCalls(this.rec, (s) => {
+    S.followCalls(/** @type {Record2} */ (this.rec), (s) => {
       const st = this.states.get(s);
       return st && st.tick && at - st.tick.at <= FRESH_MS ? st.tick.last : null;
     }, at);
@@ -525,13 +526,13 @@ class Scanner extends EventEmitter {
       // only at the close of a bar of today, and only when its fifteen minutes end inside the session (31 Dec 2026): a server up over
       // night wrote yesterday's last leans down at 9:00 and marked them on the opening gap
       if (this.lastBar && S.istDate(this.lastBar) === S.istDate(now) && S.istMin(bar) > S.OPEN_MIN && S.istMin(bar) + 15 <= S.CLOSE_MIN) {
-        S.addLeans(this.rec, rows, now);
-        S.addKnowledge(this.rec, rows, now);
+        S.addLeans(/** @type {Record2} */ (this.rec), /** @type {Parameters<typeof S.addLeans>[1]} */ (/** @type {unknown} */ (rows)), now);
+        S.addKnowledge(/** @type {Record2} */ (this.rec), /** @type {Parameters<typeof S.addKnowledge>[1]} */ (/** @type {unknown} */ (rows)), now);
       }
       this.lastBar = bar;
     }
-    S.settleLeans(this.rec, priceOf, now);
-    S.settleKnowledge(this.rec, priceOf, now);
+    S.settleLeans(/** @type {Record2} */ (this.rec), /** @type {(s: unknown) => unknown} */ (priceOf), now);
+    S.settleKnowledge(/** @type {Record2} */ (this.rec), /** @type {(s: unknown) => unknown} */ (priceOf), now);
     const ready = rows.filter((r) => r.ready).length;
     if (ready >= Math.min(20, this.states.size) && this.state !== "live") this._set("live", "");
     if (changed || !this._view) {
@@ -551,10 +552,10 @@ class Scanner extends EventEmitter {
     // 31 Dec 2026: for half an hour, and only while a name stands on the side the AI read. A name it liked at 10:32 stayed first all day,
     // even after turning round, and into the next morning
     const at = new Map(picks.map((r) => [r.symbol, r]));
-    const order = this.aiNote && !this.aiNote.failed && this.now() - Date.parse(this.aiNote.at) < AI_ORDER_MS ? (this.aiNote.order || []).filter((s) => at.has(s) && this._noteOf(at.get(s))) : [];
+    const order = this.aiNote && !this.aiNote.failed && this.now() - Date.parse(this.aiNote.at) < AI_ORDER_MS ? (this.aiNote.order || []).filter((s) => at.has(s) && this._noteOf(/** @type {Shape2} */ (at.get(s)))) : [];
     if (order.length) {
       const pos = new Map(order.map((s, i) => [s, i]));
-      picks.sort((a, b) => (pos.has(a.symbol) ? pos.get(a.symbol) : 99) - (pos.has(b.symbol) ? pos.get(b.symbol) : 99) || key(b) - key(a));
+      picks.sort((a, b) => (pos.has(/** @type {string} */ (a.symbol)) ? /** @type {number} */ (pos.get(/** @type {string} */ (a.symbol))) : 99) - (pos.has(/** @type {string} */ (b.symbol)) ? /** @type {number} */ (pos.get(/** @type {string} */ (b.symbol))) : 99) || key(b) - key(a));
     }
     return { picks, watch, rows };
   }
@@ -570,8 +571,8 @@ class Scanner extends EventEmitter {
 
   /** What the AI said of a name: today, and of the side the name is on now. */
   _noteOf(/** @type {Shape2} */ r) {
-    const n = this.aiNote && this.aiNote.notes ? this.aiNote.notes[r.symbol] : null;
-    return n && n.side === r.side && S.istDate(Date.parse(this.aiNote.at)) === S.istDate(this.now()) ? n : null;
+    const n = this.aiNote && this.aiNote.notes ? this.aiNote.notes[/** @type {string} */ (r.symbol)] : null;
+    return n && n.side === r.side && S.istDate(Date.parse(/** @type {AiNote} */ (this.aiNote).at)) === S.istDate(this.now()) ? n : null;
   }
 
   _afterRead() {
@@ -593,7 +594,7 @@ class Scanner extends EventEmitter {
     if (!last || S.istDate(Date.parse(last.at)) !== today) return "the first eligible list of the day";
     if (this.now() - Date.parse(last.at) < AI_GAP_MS) return "";
     const seen = new Set(last.symbols || []);
-    const fresh = top.filter((s) => !seen.has(s));
+    const fresh = top.filter((s) => !seen.has(/** @type {string} */ (s)));
     if (fresh.length) return `${fresh.join(", ")} came to the top`;
     return "";
   }
@@ -611,7 +612,7 @@ class Scanner extends EventEmitter {
       reasons: r.reasons.slice(0, 6).map((/** @type {{ id: string, text: string, weight: number }} */ x) => x.text),
       against: r.against.slice(0, 4).map((/** @type {{ id: string, text: string, weight: number }} */ x) => x.text),
       blocks: r.blocks,
-      setups: (r.f.setups || []).map((/** @type {Su} */ su) => this._withEdge(su, this._edges())).map((/** @type {WithEdgeOut} */ su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(su.edge) })),
+      setups: (r.f.setups || []).map((/** @type {Su} */ su) => this._withEdge(su, this._edges())).map((/** @type {WithEdgeOut} */ su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(/** @type {Parameters<typeof LP.words>[0]} */ (su.edge)) })),
       data: { last: f.last, chgPct: f.chgPct, vwap: f.vwap, vsVwapAtr: f.vsVwapAtr, rsi: f.rsi, adx: f.adx, macdHist: f.macdHist, supertrend: f.supertrend, orb: f.orb, relVol: f.relVol, rsNifty: f.rsNifty, bookBuyPct: f.bookBuyPct, atrPct: f.atrPct, pdh: f.pdh, pdl: f.pdl, dailyTrend: f.dailyTrend, turnoverCr: f.turnoverCr },
       // the knowledge base's checks on this stock now (market/situation.js): which rules agree, which argue against
       knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, voteRecord: this._knowledge().proof, checks: f.knowledge.notes.slice(0, 7).map((/** @type {Note} */ n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,
@@ -634,7 +635,7 @@ class Scanner extends EventEmitter {
     try {
       const input = {
         timeIST: clock(at).slice(0, 5),
-        market: this.lean ? { score: this.lean.score, dir: this.lean.dir, nifty: this._market().nifty, breadth: this.lean.breadth } : null,
+        market: this.lean ? { score: this.lean.score, dir: this.lean.dir, nifty: /** @type {NonNullable<ReturnType<Scanner["_market"]>>} */ (this._market()).nifty, breadth: /** @type {NonNullable<ReturnType<typeof S.marketLean>>} */ (this.lean).breadth } : null,
         standing: this._standingWords(),
         record: S.recordSummary(this.rec || S.newRecord(S.istDate(at))),
         history: this._history().summary,
@@ -674,14 +675,14 @@ class Scanner extends EventEmitter {
     top.forEach((r, i) => {
       try {
         const note = this.aiNote && !this.aiNote.failed ? this._noteOf(r) : null;
-        this.ai.shared.publish({
+        /** @type {AiService} */ (this.ai).shared.publish({
           feature: "scanner",
           symbol: r.symbol,
-          by: note ? `Desk + ${this.aiNote.by}` : "Desk scanner",
+          by: note ? `Desk + ${/** @type {AiNote} */ (this.aiNote).by}` : "Desk scanner",
           last: r.f.last,
-          summary: `Live scanner #${i + 1}: ${callWord(r.side, this._standing(r.side))}, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${this._lean(r.next).text} Plan: entry ${r.plan.entry}, stop ${r.plan.stop}, T1 ${r.plan.t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
-          tags: { side: r.side, rank: i + 1, lean: this._lean(r.next).dir, strength: this._lean(r.next).strength },
-          facts: { entry: r.plan.entry, stop: r.plan.stop, target: r.plan.t1, target2: r.plan.t2 },
+          summary: `Live scanner #${i + 1}: ${callWord(/** @type {string} */ (r.side), this._standing(r.side))}, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${this._lean(r.next).text} Plan: entry ${/** @type {PlanOut} */ (r.plan).entry}, stop ${/** @type {PlanOut} */ (r.plan).stop}, T1 ${/** @type {PlanOut} */ (r.plan).t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
+          tags: { side: /** @type {string} */ (r.side), rank: i + 1, lean: this._lean(r.next).dir, strength: this._lean(r.next).strength },
+          facts: { entry: /** @type {PlanOut} */ (r.plan).entry, stop: /** @type {PlanOut} */ (r.plan).stop, target: /** @type {PlanOut} */ (r.plan).t1, target2: /** @type {PlanOut} */ (r.plan).t2 },
           ttlMin: 15,
         });
       } catch (_) {
@@ -701,6 +702,7 @@ class Scanner extends EventEmitter {
   /** Once a day: the day records older than 45 days are deleted (they were kept for ever, and all loaded at each start). */
   _pruneDays(/** @type {string} */ today) {
     if (this._prunedOn === today || !this.docs || typeof this.docs.remove !== "function") return;
+    /** @type {string | undefined} */
     this._prunedOn = today;
     const t = Date.parse(`${today}T00:00:00Z`);
     for (let k = 46; k <= 500; k += 1) {
@@ -717,11 +719,11 @@ class Scanner extends EventEmitter {
       this.docs.write(dayDoc(this.rec.date), { date: this.rec.date, savedAt: new Date(this.now()).toISOString(), record: light, summary: S.recordSummary(this.rec), last: this._view ? { at: this._view.at, market: this._view.market, picks: this._view.picks.slice(0, 5) } : null });
       const h = this.docs.read(RECORD, null) || { sessions: [] };
       const sum = S.recordSummary(this.rec);
-      h.sessions = [...h.sessions.filter((/** @type {Shape4} */ x) => x.date !== this.rec.date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
+      h.sessions = [...h.sessions.filter((/** @type {Shape4} */ x) => x.date !== /** @type {Record2} */ (this.rec).date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
       this.docs.write(RECORD, h);
       if (sum.knowledge) {
         const kb = this.docs.read(KB_DOC, null) || { days: [] };
-        kb.days = [...kb.days.filter((x) => x.date !== this.rec.date), { date: this.rec.date, ...sum.knowledge }].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-120);
+        kb.days = [...kb.days.filter((/** @type {{ date: string }} */ x) => x.date !== /** @type {Record2} */ (this.rec).date), { date: /** @type {Record2} */ (this.rec).date, ...sum.knowledge }].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-120);
         this.docs.write(KB_DOC, kb);
       }
       this._hist = null;
@@ -740,7 +742,7 @@ class Scanner extends EventEmitter {
     // minutes) stay on file and are said beside the new count until it has sessions of its own; they are never added to it
     const cur = s.filter((/** @type {Shape4} */ x) => x.rule === S.FOLLOW);
     const old = s.filter((/** @type {Shape4} */ x) => x.rule !== S.FOLLOW);
-    const add = (/** @type {string} */ k) => cur.reduce((/** @type {number} */ a, /** @type {Shape4} */ x) => a + (x[k] || 0), 0);
+    const add = (/** @type {string} */ k) => cur.reduce((/** @type {number} */ a, /** @type {Shape4} */ x) => a + (/** @type {Record<string, number>} */ (/** @type {unknown} */ (x))[k] || 0), 0);
     const tg = add("targets");
     const sp = add("stops");
     /** @type {Record<string, Strong>} */ const lean = {};
@@ -755,7 +757,7 @@ class Scanner extends EventEmitter {
     for (const v of Object.values(lean)) v.rightPct = v.right + v.wrong ? Math.round((v.right / (v.right + v.wrong)) * 100) : null;
     // what the followed calls made after charges, whole sessions as the unit of error; finished sessions only, so that no word turns
     // in the middle of a day. `by`: the same by side, hour, score and the market's lean
-    const finished = (/** @type {Shape4[]} */ list) => list.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
+    const finished = (/** @type {Shape4[]} */ list) => /** @type {Netted[]} */ (list).filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
     const done = finished(cur);
     const earlier = S.knowledgeTrust(finished(old).map((x) => x.net));
     const groups = [...new Set(done.flatMap((x) => Object.keys(x.net.by || {})))].sort();
@@ -763,12 +765,12 @@ class Scanner extends EventEmitter {
     const by = Object.fromEntries(groups.map((g) => [g, S.knowledgeTrust(done.map((x) => (x.net.by || {})[g]))]));
     // does a higher score do better (31 Dec 2026)? each session's calls of 75 and more against its others, after charges
     const score = sortsOf(
-      done.map((x) => {
+      /** @type {Parameters<typeof sortsOf>[0]} */ (/** @type {unknown} */ (done.map((x) => {
         /** @type {Partial<NonNullable<typeof x.net.by>>} */ const b = x.net.by || {};
-        const rest = [b["score:60-74"], b["score:under 60"]].filter((g) => g && g.n > 0);
+        const rest = /** @type {{ n: number, net: number }[]} */ ([b["score:60-74"], b["score:under 60"]].filter((g) => g && g.n > 0));
         const n = rest.reduce((a, g) => a + g.n, 0);
         return { hi: b["score:75+"], lo: n ? { n, net: rest.reduce((a, g) => a + g.n * g.net, 0) / n } : null };
-      }),
+      }))),
     );
     const v = { sessions: s.slice(-10), summary: { sessions: s.length, callSessions: cur.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by, score, ...(earlier.calls ? { earlier } : {}) } };
     this._hist = { at: this.now(), v };
@@ -892,7 +894,7 @@ class Scanner extends EventEmitter {
 
   /**
    * Everything about one stock in the buffer.
-   * @returns {Shape2}
+   * @returns {Detail}
    */
   detail(/** @type {string} */ symbol) {
     const s = String(symbol || "").toUpperCase();
@@ -900,7 +902,7 @@ class Scanner extends EventEmitter {
     if (!st) throw new ScannerError(`${s || "That stock"} is not in the NIFTY 100 scanner.`, "not_found", 404);
     const r = this.rows.get(s) || S.read(st, { now: this.now(), nifty: this.niftyRow && this.niftyRow.ready ? this.niftyRow.f : null, market: this.lean });
     if (!r.ready) return { symbol: s, ready: false, reason: r.reason };
-    return { ...this._row(r), knowledge: KC.brief(r.f.knowledge, { limit: 14 }), ready: true, f: r.f, votes: r.votes, reasons: r.reasons, against: r.against, calls: (this.rec ? this.rec.calls : []).filter((/** @type {OpenCallOut} */ c) => c.symbol === s).slice(-10) };
+    return { ...this._row(/** @type {Shape2} */ (r)), knowledge: KC.brief(/** @type {Parameters<typeof KC.brief>[0]} */ (r.f.knowledge), { limit: 14 }), ready: true, f: r.f, votes: r.votes, reasons: r.reasons, against: r.against, calls: (this.rec ? this.rec.calls : []).filter((/** @type {OpenCallOut} */ c) => c.symbol === s).slice(-10) };
   }
 
   /** A short form for TradeAI's agent. */
@@ -912,7 +914,7 @@ class Scanner extends EventEmitter {
       at: v.clock,
       market: v.market,
       standing: this._standingWords(),
-      eligible: v.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, side: p.side, call: callWord(p.side, p.stand), score: p.score, agreePct: Math.round(p.agree * 100), next: p.next.text, plan: p.plan, reasons: p.reasons.map((x) => x.text).slice(0, 3), ai: p.ai })),
+      eligible: v.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, side: p.side, call: callWord(/** @type {string} */ (p.side), /** @type {StandingOut} */ (p.stand)), score: p.score, agreePct: Math.round(p.agree * 100), next: p.next.text, plan: p.plan, reasons: p.reasons.map((x) => x.text).slice(0, 3), ai: p.ai })),
       nearMisses: v.watch.map((p) => ({ symbol: p.symbol, lean: p.next.dir, score: p.score, blockedBy: p.blocks.slice(0, 2) })),
       record: v.record,
       history: v.history,
@@ -924,7 +926,7 @@ class Scanner extends EventEmitter {
   _push(/** @type {boolean} */ now = false) {
     if (!this.listenerCount("update")) return;
     if (now) {
-      clearTimeout(this._pushTimer);
+      clearTimeout(/** @type {NodeJS.Timeout} */ (this._pushTimer));
       this._pushTimer = null;
       this.emit("update", this.view());
       return;
@@ -973,24 +975,30 @@ module.exports = { Scanner, ScannerError, NIFTY };
 /** @typedef {NonNullable<ReturnType<Scanner["_edges"]>>} EdgesOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<Scanner["view"]>>["rules"]>} ViewRules */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight: number, counts: boolean }} Note */
-/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: null, isTradingDay?: (date: string) => boolean }} ConstructorArgs */
-/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number | null, buyQty?: number | null, sellQty?: number | null, open: number | null, high: number, low: number, prevClose: number | null, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: BookOfDepth | null, at: number, polled?: boolean, index?: boolean, vwap: number | null }} Shape */
+/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: (() => string[]) | string[] | null, isTradingDay?: (date: string) => boolean }} ConstructorArgs */
+/** @typedef {import("./market/scan").LastTick & { token: number }} Shape */
 /** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, risk: number, rr: number, quality: number, why: string, again: boolean }} Su */
 /** @typedef {NonNullable<ReturnType<Scanner["_readStart"]>>} ReadStartOut */
 /** @typedef {{ symbol?: string, ready: boolean, f: Shape3, score: number, agree: number, reasons: { id: string, text: string, weight: number }[], against: { id: string, text: string, weight: number }[], votes?: Votes, next: Next, eligible?: boolean, side: string | null, blocks: string[], plan: PlanOut | null, reason?: string, rank?: number | null, stand?: StandingOut, setups?: WithEdgeOut[], knowledge: BriefOut, ai?: ReviewNotesUPCO, calls?: OpenCallOut[] }} Shape2 */
 /** @typedef {{ ready?: boolean, symbol: string, at?: number, last: number, prevClose?: number, chgPct: number, gapPct?: number, dayOpen: number, dayHigh: number, dayLow: number, rangePos?: number, vwap: number, vsVwapPct: number, vsVwapAtr: number, ema9: number, ema21: number, ema9Slope?: number, rsi: number, macdHist: number, macdHistPrev?: number, supertrend: number, supertrendLine?: number, adx: number, plusDI: number, minusDI: number, atr5: number, dayAtr?: number, atrPct: number, bbPctB: number, bbWidth?: number, squeeze: boolean, orh: number, orl: number, orb: string, pdh: number, pdl: number, pdc?: number, pivots?: DailyContextPivots, relVol: number, dayVol?: number, rsNifty: number, rs30?: number, ret30?: number, roc3: number, bookBuyPct: number, swingLow?: number, swingHigh?: number, turnoverCr: number, dailyTrend: number, dailyRsi?: number, bars?: number, todayBars?: number, minsIn?: number, tickAge?: number, setups: Su[], knowledge: Knowledge }} Shape3 */
 /** @typedef {{ notes: Note[], vote: number | null, long: number, short: number, cautions: number, voteWhy: string }} Knowledge */
 /** @typedef {{ vwap: number, ema: number, supertrend: number, macd: number, rsi: number, adx: number, orb: number, prevday: number, pivots: number, rs: number, volume: number, book: number, momentum: number, bollinger: number, daily?: number, market?: number }} Votes */
-/** @typedef {{ dir: string, strength: string, horizon: string, rangeLow: number, rangeHigh: number, text: string }} Next */
+/** @typedef {import("./market/scan").Next} Next */
 /** @typedef {NonNullable<ReturnType<Scanner["_withEdge"]>>} WithEdgeOut */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Scanner["review"]>>>["notes"]>["UPCO"]>} ReviewNotesUPCO */
 /** @typedef {{ date: string, rule?: string, calls: number, settled?: number, open?: number, targets: number, stops: number, timedOut: number, hitPct?: number | null, avgR?: number | null, lean: { strong?: Strong, moderate?: Strong, weak?: Strong }, bySetup?: Record<string, never>, net: { n: number, net: number, by: Record<string, { n: number, net: number }> } | null, knowledge: Knowledge2 | null }} Shape4 */
-/** @typedef {{ n: number, right: number, wrong: number, rightPct?: null }} Strong */
+/** @typedef {{ n: number, right: number, wrong: number, rightPct?: number | null }} Strong */
 /** @typedef {{ vote?: number | null, cautions?: number, notes?: Note[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge2 */
 /** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
 /** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
 /** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
 /** @typedef {NonNullable<ReturnType<Scanner["view"]>>} ViewOut */
-/** @typedef {{ symbol: string, token: number, bars: Bar[], forming?: Forming | null, tick: Shape | null, prevVol?: number | null, daily?: DailyContextOut | null, seededAt: number, ticks?: number, dirty?: boolean, holeAt?: number, dailyDay?: string, prevVolDay?: string, _su?: { key: string, list: Su[] } }} State */
+/** @typedef {NewStateOut & { dailyDay?: string, seedError?: string }} State */
 /** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, v0: number }} Forming */
-/** @typedef {{ side: string, keep: boolean, thesis: string, risk: string, confidence: string }} Note2 */
+/** @typedef {{ side: string | null, keep: boolean, thesis: string, risk: string, confidence: string }} Note2 */
+/** @typedef {{ at: string, clock: string, by?: string, why: string, summary?: string, marketView?: string, notes?: Record<string, Note2>, order?: string[], symbols?: (string | undefined)[], failed?: boolean, error?: string }} AiNote the AI's latest review */
+/** @typedef {{ barOf?: (symbol: string) => { text: string } | null | undefined }} Added what app.js adds */
+/** @typedef {import("./market/scan").NewRecordOut} Record2 the day's record of calls and leans */
+/** @typedef {Shape4 & { net: NonNullable<Shape4["net"]> }} Netted a session that has its figures after charges */
+/** @typedef {NonNullable<Parameters<typeof LP.words>[0]> & { days?: number, winPct?: number }} Measured one set-up's measured record */
+/** @typedef {{ symbol?: string, ready?: boolean, reason?: string } & Record<string, unknown>} Detail everything about one stock */

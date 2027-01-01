@@ -40,7 +40,7 @@ function rc4(/** @type {Buffer} */ key, /** @type {Buffer} */ data) {
 }
 
 /** A PDF string as it stands in the file — (literal with escapes) or <hex> — as bytes. */
-function pdfBytes(/** @type {string} */ v) {
+function pdfBytes(/** @type {string | null} */ v) {
   const s = String(v || "").trim();
   if (s.startsWith("<") && !s.startsWith("<<")) {
     const hex = s.slice(1, s.indexOf(">")).replace(/\s+/g, "");
@@ -77,7 +77,7 @@ function pdfBytes(/** @type {string} */ v) {
 /* ---------------------------------------------------------------- revisions 2–4 */
 const padPassword = (/** @type {Buffer} */ pw) => Buffer.concat([pw.subarray(0, 32), PAD]).subarray(0, 32);
 
-function fileKey(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
+function fileKey(/** @type {Buffer} */ pw, /** @type {Params} */ p) {
   const perms = Buffer.alloc(4);
   perms.writeInt32LE(p.P | 0);
   const parts = [padPassword(pw), p.O.subarray(0, 32), perms, p.id];
@@ -89,7 +89,7 @@ function fileKey(/** @type {Buffer} */ pw, /** @type {Record<string, number | bo
 const xorKey = (/** @type {Buffer} */ key, /** @type {number} */ i) => Buffer.from(key.map((b) => b ^ i));
 
 /** The file key when `pw` is the user password, else null. */
-function tryUser(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
+function tryUser(/** @type {Buffer} */ pw, /** @type {Params} */ p) {
   const key = fileKey(pw, p);
   if (p.R === 2) return rc4(key, PAD).equals(p.U.subarray(0, 32)) ? key : null;
   let x = rc4(key, md5(PAD, p.id));
@@ -97,7 +97,7 @@ function tryUser(/** @type {Buffer} */ pw, /** @type {Record<string, number | bo
   return x.subarray(0, 16).equals(p.U.subarray(0, 16)) ? key : null;
 }
 /** …or when it is the owner password: it unlocks the user password kept inside /O. */
-function tryOwner(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
+function tryOwner(/** @type {Buffer} */ pw, /** @type {Params} */ p) {
   let h = md5(padPassword(pw));
   if (p.R >= 3) for (let i = 0; i < 50; i += 1) h = md5(h);
   const okey = h.subarray(0, p.n);
@@ -128,17 +128,17 @@ function hash256(/** @type {Buffer} */ pw, /** @type {Buffer} */ salt, /** @type
   }
   return k.subarray(0, 32);
 }
-function key256(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer>} */ p) {
+function key256(/** @type {Buffer} */ pw, /** @type {Params} */ p) {
   const word = pw.subarray(0, 127);
   const zero = Buffer.alloc(16);
   const U48 = p.U.subarray(0, 48);
-  if (hash256(word, p.U.subarray(32, 40), Buffer.alloc(0), p.R).subarray(0, 32).equals(p.U.subarray(0, 32))) return aesCbc(false, 256, hash256(word, p.U.subarray(40, 48), Buffer.alloc(0), p.R).subarray(0, 32), zero, p.UE.subarray(0, 32));
-  if (hash256(word, p.O.subarray(32, 40), U48, p.R).subarray(0, 32).equals(p.O.subarray(0, 32))) return aesCbc(false, 256, hash256(word, p.O.subarray(40, 48), U48, p.R).subarray(0, 32), zero, p.OE.subarray(0, 32));
+  if (hash256(word, p.U.subarray(32, 40), Buffer.alloc(0), p.R).subarray(0, 32).equals(p.U.subarray(0, 32))) return aesCbc(false, 256, hash256(word, p.U.subarray(40, 48), Buffer.alloc(0), p.R).subarray(0, 32), zero, /** @type {Buffer} */ (p.UE).subarray(0, 32));
+  if (hash256(word, p.O.subarray(32, 40), U48, p.R).subarray(0, 32).equals(p.O.subarray(0, 32))) return aesCbc(false, 256, hash256(word, p.O.subarray(40, 48), U48, p.R).subarray(0, 32), zero, /** @type {Buffer} */ (p.OE).subarray(0, 32));
   return null;
 }
 
 /* ---------------------------------------------------------------- the handler */
-const num = (/** @type {string} */ v) => (v === null || v === undefined ? NaN : Number(String(v).trim()));
+const num = (/** @type {string | null} */ v) => (v === null || v === undefined ? NaN : Number(String(v).trim()));
 
 /**
  * Is the file encrypted, and with this password, how is a stream opened?
@@ -148,7 +148,7 @@ const num = (/** @type {string} */ v) => (v === null || v === undefined ? NaN : 
  * @returns null when not encrypted, else (num, gen, bytes) → bytes
  * @throws PdfPasswordError with code "password" (needed or wrong) or "unsupported"
  */
-function decryptorFor(/** @type {string} */ file, /** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {(dict: string, key: string) => string | null} */ entry, /** @type {string} */ password = "") {
+function decryptorFor(/** @type {string} */ file, /** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {(dict: string, key: string) => string | null} */ entry, /** @type {string} */ password = "") {
   const found = [...file.matchAll(/\/Encrypt\s+(\d+)\s+\d+\s+R/g)].pop();
   let dict = null;
   if (found) {
@@ -212,3 +212,6 @@ function decryptorFor(/** @type {string} */ file, /** @type {Map<number, { dict:
 }
 
 module.exports = { decryptorFor, rc4 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ R: number, V: number, P: number, O: Buffer, U: Buffer, OE: Buffer | null, UE: Buffer | null, id: Buffer, n: number, encryptMetadata: boolean }} Params  what the file says about its lock */

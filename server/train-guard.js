@@ -44,7 +44,7 @@ class TrainGuard {
    * @param graceMs    how long after a start automatic training waits (5 minutes)
    * @param stoppedPlainly  (since ms) => true when the process that was running then was asked to stop with memory to spare
    */
-  constructor(/** @type {ConstructorArgs} */ { docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS, stoppedPlainly = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS, stoppedPlainly = null } = /** @type {ConstructorArgs} */ ({})) {
     // 8 Dec 2026 (additive): the owner's hours (market/hours.js). hold(now) → why heavy work waits now ("" = it may run);
     // downloadHold(now) the same for the jobs in downloadIds, which download history first. None by default (tests, tools).
     this.hold = hold;
@@ -52,7 +52,7 @@ class TrainGuard {
     this.downloadIds = new Set(downloadIds || []);
     this.docs = docs;
     this.now = now;
-    this.startedAt = Number.isFinite(startedAt) ? startedAt : now();
+    /** @type {number} */ this.startedAt = Number.isFinite(startedAt) ? /** @type {number} */ (startedAt) : now();
     this.graceMs = graceMs;
     this.baseMs = baseMs;
     this.maxMs = maxMs;
@@ -63,7 +63,7 @@ class TrainGuard {
   }
 
   /** At the start: a run the last process left unended because of a plain restart is closed as cut short, not taken for dead. */
-  _excuse(/** @type {unknown} */ stoppedPlainly) {
+  _excuse(/** @type {Stopped} */ stoppedPlainly) {
     try {
       for (const [id, r] of Object.entries(this._all())) {
         if (!r || !r.startedAt || ended(r) || (Number(r.cut) || 0) >= MAX_CUTS || !stoppedPlainly(Date.parse(r.startedAt))) continue;
@@ -108,7 +108,7 @@ class TrainGuard {
     if (h) return h;
     const up = now - this.startedAt;
     // memory is tight (server/memory.js): a heavy job now would push the process into pm2's limit
-    if (this.memory && typeof this.memory.pressure === "function" && this.memory.pressure()) return "memory is tight right now (the server is dropping its caches); automatic training waits until it is back to normal";
+    if (/** @type {Watched} */ (this).memory && typeof /** @type {Pressed} */ (/** @type {unknown} */ (this)).memory.pressure === "function" && /** @type {Pressed} */ (/** @type {unknown} */ (this)).memory.pressure()) return "memory is tight right now (the server is dropping its caches); automatic training waits until it is back to normal";
     if (up < this.graceMs) return `the server started ${Math.max(0, Math.round(up / 1000))} s ago, and automatic training waits ${Math.round(this.graceMs / 60000)} minutes after a start`;
     const r = this.record(id);
     if (!r || !r.startedAt || ended(r) || this._live.has(id)) return "";
@@ -205,5 +205,8 @@ module.exports = { TrainGuard, NAME, BASE_MS, HEAVY, guardHeavyDuties };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ startedAt: string, endedAt: string | null, trigger?: string, ok?: boolean | null, error?: string, died?: number, cut?: number }} Shape */
-/** @typedef {{ docs: FileDocs, now?: () => number, startedAt?: number | null, graceMs?: number, baseMs?: number, maxMs?: number, log?: Log, hold?: ((now?: number) => string) | null, downloadHold?: ((now?: number) => string) | null, downloadIds?: string[], stoppedPlainly?: null }} ConstructorArgs */
-/** @typedef {{ id: string, run: () => Promise<string>, waitFor?: () => string, guarded?: string, name?: string, due?: () => unknown }} Duty */
+/** @typedef {{ docs: FileDocs, now?: () => number, startedAt?: number | null, graceMs?: number, baseMs?: number, maxMs?: number, log?: Log, hold?: ((now?: number) => string) | null, downloadHold?: ((now?: number) => string) | null, downloadIds?: string[], stoppedPlainly?: Stopped | null }} ConstructorArgs */
+/** @typedef {(since: number) => boolean} Stopped */
+/** @typedef {TrainGuard & { memory?: { pressure?: () => boolean } }} Watched  app.js adds memory */
+/** @typedef {{ id: string, run: () => Promise<unknown>, waitFor?: () => string, guarded?: string, name?: string, due?: () => unknown }} Duty */
+/** @typedef {TrainGuard & { memory: { pressure: () => unknown } }} Pressed  the same, once memory is known to be there */

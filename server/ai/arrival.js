@@ -51,4 +51,4 @@ module.exports = { onArrival, gone, goneNote, SLOW_MS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {{ side: string, entry?: number | null, stop?: number | null, targets?: number[], source?: string, n?: number, horizon?: string, action?: string, entryType?: string, target?: number, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */
+/** @typedef {{ side?: string | null, entry?: number | null, stop?: number | null, targets?: number[], source?: string, n?: number, horizon?: string, action?: string, entryType?: string, target?: number | null, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */

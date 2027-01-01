@@ -122,7 +122,7 @@ class Consensus {
     /** @type {Record<string, SummarizeStockOut>} */ const sums = {};
     for (const sym of h.storedSymbols() || []) {
       try {
-        const days = (h.storedSessions(sym) || []).slice(-260).map(([date, raw]) => [date, H.cleanBars(raw)]);
+        const days = (h.storedSessions(sym) || []).slice(-260).map(([date, raw]) => /** @type {[string, ReturnType<typeof H.cleanBars>]} */ ([date, H.cleanBars(raw)]));
         if (days.length >= 30) sums[sym] = V.summarizeStock(days);
       } catch (_) {
         /* the next stock */
@@ -321,7 +321,7 @@ class Consensus {
                 return num(hc) ? { low: round05(price * (1 + ((rf.zShown - hc) * sH) / 100)), high: round05(price * (1 + ((rf.zShown + hc) * sH) / 100)), by: rf.leads.bandBy || (num(rf.halfMulti) ? "multi" : "today") } : null;
               })(),
               contributions: rf.contributions.map((c) => ({ ...c, adds: r4(c.adds * sH) })), // `adds`: percent of price
-              record: R.summaryOf(R.horizonOf(model.refine, mh), today),
+              record: R.summaryOf(/** @type {Parameters<typeof R.summaryOf>[0]} */ (R.horizonOf(model.refine, mh)), today),
             }
           : null,
       });
@@ -530,7 +530,7 @@ class Consensus {
     const line = (/** @type {string} */ key) => {
       const x = /** @type {Required<NonNullable<(typeof r)[string]>>} */ (r[key]);
       if (!x || !x.checks) return `- ${key} minutes: no forecast checked yet.`;
-      const pct = (/** @type {number} */ v) => (num(v) ? `${Math.round(v * 100)}%` : "—");
+      const pct = (/** @type {number | null} */ v) => (num(v) ? `${Math.round(v * 100)}%` : "—");
       return `- ${key} minutes: ${x.checks} checks over ${x.days} sessions — direction right ${pct(x.blend.dirAcc)} for the blend, ${pct(x.forecaster.dirAcc)} for the forecaster alone; average miss ${x.blend.missAvg} against ${x.forecaster.missAvg} usual moves; ${x.proven ? "the blend LEADS (proven better)" : "the forecaster leads while the blend proves itself"}${x.vsNoChange && num(x.vsNoChange.gain) ? `; against "no change" the blend misses ${missWords(x.vsNoChange.gain)}, the forecaster ${missWords(x.forecasterVsNoChange.gain)}` : ""}. Weights now: forecaster ${x.weights.forecaster}, evidence desk ${x.weights.evidence}, early calls ${x.weights.early}, order book ${x.weights.book}.`;
     };
     const refineLine = (/** @type {string} */ key) => {
@@ -564,7 +564,7 @@ class Consensus {
   record() {
     const m = this.model();
     const today = istDate(this.now());
-    return Object.fromEntries(C.HZ.map((h) => [C.KEYS[h], { ...C.summaryOf(m.h[h].stats), weights: Object.fromEntries(C.FEATURES.map((f, i) => [f, m.h[h].w[i]])), refine: R.summaryOf(R.horizonOf(m.refine, h), today) }]));
+    return Object.fromEntries(C.HZ.map((h) => [C.KEYS[h], { ...C.summaryOf(m.h[h].stats), weights: Object.fromEntries(C.FEATURES.map((f, i) => [f, m.h[h].w[i]])), refine: R.summaryOf(/** @type {Parameters<typeof R.summaryOf>[0]} */ (R.horizonOf(m.refine, h)), today) }]));
   }
 
   board() {

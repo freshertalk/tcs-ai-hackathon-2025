@@ -16,7 +16,7 @@ const COSTS = require("./market/costs");
 const { num, r2, r3 } = require("./figures");
 
 // the reasons of records written before each carried its code
-const WORDS = [
+/** @type {[string, RegExp][]} */ const WORDS = [
   ["capital", /^Set your trading capital/],
   ["lock", /risk guard has locked/],
   ["event", /announcement window/i],
@@ -77,8 +77,8 @@ function apart(/** @type {Shape[]} */ list) {
   return [...list].sort(byTime).filter((r) => {
     const key = `${r.date}|${r.symbol}|${r.side}`;
     const at = Date.parse(r.createdAt);
-    if (until.has(key) && until.get(key) >= at) return false;
-    until.set(key, num(resultOf(r).end) ? resultOf(r).end : at);
+    if (until.has(key) && Number(until.get(key)) >= at) return false;
+    until.set(key, num(/** @type {Outcome} */ (resultOf(r)).end) ? /** @type {Outcome} */ (resultOf(r)).end : at);
     return true;
   });
 }
@@ -86,18 +86,18 @@ function apart(/** @type {Shape[]} */ list) {
 /** The figures of a list of results. `net`, `sessions` and `t` count whole days, and `proof` is the desk's one rule (market/standing.js). */
 function stats(/** @type {Shape[]} */ list) {
   if (!list.length) return null;
-  const res = list.map(resultOf);
-  const rs = res.map((x) => x.r);
+  const res = /** @type {Outcome[]} */ (list.map(resultOf)); // only records with a result come here
+  const rs = res.map((x) => /** @type {number} */ (x.r));
   const sum = (/** @type {number[]} */ xs) => xs.reduce((a, b) => a + b, 0);
   const wins = rs.filter((x) => x > 0).length;
   const loss = -sum(rs.filter((x) => x < 0));
   /** @type {Map<string, number[]>} */ const day = new Map();
-  list.forEach((r, i) => num(res[i].net) && (day.get(r.date) || day.set(r.date, []).get(r.date)).push(res[i].net));
+  list.forEach((r, i) => num(res[i].net) && /** @type {number[]} */ (day.get(r.date) || day.set(r.date, []).get(r.date)).push(/** @type {number} */ (res[i].net)));
   const days = [...day.values()].map((xs) => sum(xs) / xs.length);
   const net = days.length ? sum(days) / days.length : null;
-  const sd = days.length > 1 ? Math.sqrt(sum(days.map((x) => (x - net) ** 2)) / (days.length - 1)) : 0;
+  const sd = days.length > 1 ? Math.sqrt(sum(days.map((x) => (x - Number(net)) ** 2)) / (days.length - 1)) : 0;
   const how = (/** @type {string} */ id) => res.filter((x) => x.how === id).length;
-  const out = { n: list.length, wins, winRate: Math.round((wins / list.length) * 100), avgR: r2(sum(rs) / rs.length), totalR: r2(sum(rs)), profitFactor: loss > 0 ? r2(sum(rs.filter((x) => x > 0)) / loss) : null, how: { target: how("target"), stop: how("stop"), time: how("time") }, sessions: days.length, net: r3(net), t: sd > 1e-9 ? r2((net / sd) * Math.sqrt(days.length)) : null };
+  const out = { n: list.length, wins, winRate: Math.round((wins / list.length) * 100), avgR: r2(sum(rs) / rs.length), totalR: r2(sum(rs)), profitFactor: loss > 0 ? r2(sum(rs.filter((x) => x > 0)) / loss) : null, how: { target: how("target"), stop: how("stop"), time: how("time") }, sessions: days.length, net: r3(net), t: sd > 1e-9 ? r2((Number(net) / sd) * Math.sqrt(days.length)) : null };
   return { ...out, proof: standOf(out) };
 }
 
@@ -112,7 +112,7 @@ function practise(/** @type {Shape[]} */ records, /** @type {Settings} */ settin
   const rows = records.filter((r) => resultOf(r) && counts(r)).sort(byTime);
   if (!rows.length || !(settings.capital > 0)) return null;
   let date = "";
-  let open = [];
+  /** @type {Open[]} */ let open = [];
   let made = 0;
   /** @type {{ date: string, rs: number }[]} */ const taken = [];
   /** @type {Record<string, number>} */ const left = {};
@@ -121,11 +121,11 @@ function practise(/** @type {Shape[]} */ records, /** @type {Settings} */ settin
     const now = Date.parse(r.createdAt);
     open = open.filter((o) => o.end >= now);
     if (open.some((o) => o.symbol === r.symbol && o.side === r.side)) continue; // the same move
-    const x = resultOf(r);
+    const x = /** @type {Outcome} */ (resultOf(r));
     const { entry } = enterOf(r);
     const g = gate({ symbol: r.symbol, side: r.side, entry, stop: r.stop, targets: r.targets, sizeFactor: factorOf(r), settings, positions: open, proposalsToday: made });
     if (!g.allowed) {
-      const why = codeOf(g.reasons.find((/** @type {{ level: string, code?: string, text: string }} */ q) => q.level === "block") || {});
+      const why = codeOf(g.reasons.find((/** @type {{ level: string, code?: string, text: string }} */ q) => q.level === "block") || /** @type {{ level: string, text: string }} */ ({}));
       left[why] = (left[why] || 0) + 1;
       continue;
     }
@@ -154,15 +154,16 @@ const FRESH = 3 * 60000; // a call older than this is not entered at its price
  * @param bench  the bench's engine rows   @param sides - { long, short } day-pick records (avgR, n)   @param calls today's day-pick calls
  * @param rows   the scanner's readings { symbol, f: { last, setups } }   Returns [{ id, label, symbol, side, entry, stop, target, price, why }]
  */
-function nearIdeas(/** @type {NearIdeasArgs} */ { bench = [], sides = {}, calls = [], rows = [], now, bar = () => null }) {
+function nearIdeas(/** @type {NearIdeasArgs} */ { bench = [], sides = {}, calls = [], rows = [], now, bar = /** @type {(symbol?: string) => unknown} */ (() => null) }) {
   const pays = new Map(bench.filter((e) => String(e.id).startsWith("setup:") && num(e.avgR) && e.avgR > 0 && e.n >= 40).map((e) => [e.id.slice(6), e]));
   /** @type {OutRow[]} */ const out = [];
   if (pays.size) {
     for (const r of rows) {
       for (const s of (r && r.f && r.f.setups) || []) {
         const e = pays.get(s.id);
-        if (!e || s.again || !num(r.f.last)) continue;
-        out.push({ id: `near-${s.id}`, label: `${s.name || s.id} (near an edge)`, symbol: r.symbol, side: s.side, entry: s.entry, stop: s.stop, target: s.target, price: r.f.last, why: `${s.name || s.id}: ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} replayed trades, ${e.verdict}.` });
+        const f = /** @type {{ last: number }} */ (r.f);
+        if (!e || s.again || !num(f.last)) continue;
+        out.push({ id: `near-${s.id}`, label: `${s.name || s.id} (near an edge)`, symbol: r.symbol, side: s.side, entry: s.entry, stop: s.stop, target: s.target, price: f.last, why: `${s.name || s.id}: ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} replayed trades, ${e.verdict}.` });
       }
     }
   }
@@ -201,5 +202,7 @@ module.exports = { nearIdeas, kindSaid, codeOf, refusals, counts, follow, result
 /** @typedef {{ capital: number, practice: number, riskPct: number, maxPositionPct: number, maxSectorPct: number, maxGrossPct: number, minRR: number, maxProposals: number, on: boolean, notify: boolean, exclude: string[], by: string, at: string }} Settings */
 /** @typedef {{ id: string, avgR: number, n: number, verdict: string, sessions?: number }} BenchRow */
 /** @typedef {{ symbol: string, side: number, at: number, entry: number, stop: number, target: number, outcome: null, live: { last: number, hit: string | null } }} Call */
-/** @typedef {{ bench?: BenchRow[], sides?: { long?: { avgR: number, n: number }, short?: { avgR: number, n: number } }, calls?: Call[], rows?: ({ symbol: string, f: { last: number, setups: object[] } | null })[], now: number, bar?: () => unknown }} NearIdeasArgs */
+/** @typedef {{ bench?: BenchRow[], sides?: { long?: { avgR: number, n: number }, short?: { avgR: number, n: number } }, calls?: Call[], rows?: ({ symbol: string, f: { last: number, setups: Found[] } | null })[], now: number, bar?: (symbol?: string) => unknown }} NearIdeasArgs */
 /** @typedef {{ id: string, label: string, symbol: string, side: string, entry: number, stop: number, target: number, price: number, why: string }} OutRow */
+/** @typedef {{ symbol: string, side: string, qty: number, avg: number, last: number, end: number }} Open a practice position */
+/** @typedef {{ id: string, name?: string, side: string, entry: number, stop: number, target: number, again?: boolean }} Found a set-up the scanner reads on a stock */

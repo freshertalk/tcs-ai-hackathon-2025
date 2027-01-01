@@ -27,7 +27,7 @@ const { num, r2 } = require("./figures");
 /** The count over the kept days. @param days - [{ date, score, dayPct }] */
 function recordOf(/** @type {Day[]} */ days) {
   const led = days.filter((d) => Math.abs(d.score) >= LEAN && num(d.dayPct));
-  const right = led.filter((d) => d.dayPct !== 0 && d.score > 0 === d.dayPct > 0).length;
+  const right = led.filter((d) => d.dayPct !== 0 && d.score > 0 === Number(d.dayPct) > 0).length;
   const n = led.length;
   const z = n ? (right - n / 2) / Math.sqrt(n / 4) : 0;
   const proven = n >= NEED.days && z >= NEED.z;
@@ -53,6 +53,7 @@ class WorldLean {
     this._rec = null;
   }
 
+  /** @returns {Day2[]} */
   _days() {
     const d = this.docs.read(DOC, null);
     return d && Array.isArray(d.days) ? d.days : [];
@@ -105,6 +106,7 @@ module.exports = { WorldLean, recordOf, DOC, NEED, LEAN };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").DayBar} DayBar */
-/** @typedef {NonNullable<ReturnType<WorldLean["_days"]>>[number] & { dayPct?: number }} Day */
-/** @typedef {{ forecast: () => unknown, daily: (id: string, o: unknown) => unknown, docs: FileDocs, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ date: string, at: string, score: number, agreement: number, gapPct: number, dayPct?: number }} Day2 */
+/** @typedef {Day2} Day */
+/** @typedef {{ forecast: () => Forecast | null | Promise<Forecast | null>, daily: (id: string, o: { fromMs: number }) => DayBar[] | null | Promise<DayBar[] | null>, docs: FileDocs, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ date: string, at: string, score: number, agreement: number | null, gapPct: number | null, dayPct?: number | null }} Day2 */
+/** @typedef {{ available?: boolean, lean?: { score: number, agreement?: number | null } | null, open?: { gapPct: number } | null }} Forecast what of the market forecast is read here */

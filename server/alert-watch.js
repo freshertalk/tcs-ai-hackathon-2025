@@ -21,12 +21,12 @@ const EVERY_MS = 15000;
 const TRIES = 5; // then the message is given up; the bell in the app has shown the alert from the first moment
 const UNSENT = "market/alerts-unsent.json";
 const STREAM = { mode: "quote", priority: "watchlist" };
-const { istDate } = require("./figures");
+const { istDate, upTo2 } = require("./figures");
 
 /** 9:15 AM to 3:30 PM IST on a trading day of NSE's calendar; a special session's own hours. */
 const nseOpen = isOpenAt;
 
-const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const rs = (/** @type {number} */ x) => `₹${upTo2(Number(x))}`;
 const reached = (/** @type {PriceAlert} */ a, /** @type {number} */ price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
 
 class AlertWatch {

@@ -19,7 +19,7 @@ async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = 
   const { unpack, merge } = require("./robot/history");
   const { onScaleOf } = require("./robot/rescale");
   // the older bars (deephistory.js), read beside the one-year store's and joined when a stock is asked for
-  const joined = (/** @type {unknown} */ old) => (r) => {
+  const joined = (/** @type {Map<string, Rec>} */ old) => (/** @type {Rec} */ r) => {
     const o = old.get(String(r.symbol || r.id || r._id));
     const recent = unpack(r);
     return o ? merge(onScaleOf(unpack(o), recent), recent, { keepDays: 0 }) : recent; // onScaleOf: a split since the older bars were saved (30 Dec 2026)
@@ -30,7 +30,7 @@ async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = 
     await client.connect();
     const db = client.db(process.env.MONGO_DB || "stock-trading");
     const rows = await db.collection("robot_history").find({}).toArray();
-    const slip = await db.collection("docs").findOne({ _id: "trading/slippage.json" });
+    const slip = await /** @type {import("mongodb").Collection<{ _id: string, v?: { slipPct?: number } }>} */ (/** @type {unknown} */ (db.collection("docs"))).findOne({ _id: "trading/slippage.json" });
     const old = new Map();
     if (deep) for (const r of await db.collection("cold_deep_history").find({}).toArray()) if (r.v && r.v.symbol) old.set(r.v.symbol, r.v);
     await client.close();
@@ -46,7 +46,7 @@ async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = 
   return { rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack: joined(old), slip: docs.read("trading/slippage.json", null), kind: "files" };
 }
 
-async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Promise<Open>, print?: (s: string) => number, now?: number }} */ { open = openHistory, print = console.log, now = Date.now() } = {}) {
+async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Promise<Open>, print?: (s: string) => unknown, now?: number }} */ { open = openHistory, print = console.log, now = Date.now() } = {}) {
   const outArg = argv.find((a) => a.startsWith("--out="));
   const out = path.resolve(outArg ? outArg.slice(6) : "drishtiai-shots.json");
   const { heavyHold } = require("./market/hours");
@@ -64,7 +64,7 @@ async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Prom
   let last = 0;
   const rec = await measure({
     symbols: [...h.rows.keys()].sort(),
-    bars: (/** @type {string} */ s) => h.unpack(h.rows.get(s)),
+    bars: (/** @type {string} */ s) => h.unpack(/** @type {Rec} */ (h.rows.get(s))),
     slipPct: h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined,
     now,
     where: process.platform === "win32" ? "the owner's PC" : "the VPS",
@@ -97,5 +97,5 @@ module.exports = { main, openHistory };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./robot/history").PackOut} PackOut */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ rows: Map<string, PackOut>, unpack: (rec: Rec) => Bar[], slip: number | null, kind: string }} Open */
-/** @typedef {{ symbol?: string, n: number, from: string, to: string, z: string, sessions?: number, asOf?: string, shallow?: boolean, at?: string, jumps?: object[], fullOn?: string, id?: string, again?: string, adjusted?: object }} Rec */
+/** @typedef {{ rows: Map<string, Rec>, unpack: (rec: Rec) => Bar[], slip: { slipPct?: number } | null, kind: string }} Open */
+/** @typedef {Parameters<typeof import("./robot/history").unpack>[0] & { symbol?: string, id?: string, _id?: unknown }} Rec  one stock's packed bars */

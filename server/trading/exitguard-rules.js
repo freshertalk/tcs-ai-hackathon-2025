@@ -18,13 +18,13 @@ const { chargeParts } = require("./journal");
 
 const TICK = 0.05;
 const EPS = 1e-9;
-const { num, r2 } = require("../figures");
+const { num, r2, with2 } = require("../figures");
 const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
 /** To the exchange's tick: nearest, up, down (in whole ticks, so 1,218.90 never becomes 1,218.8999). */
 const onTick = (/** @type {number} */ x) => r2(Math.round(x / TICK + EPS) * TICK);
 const upTick = (/** @type {number} */ x) => r2(Math.ceil(x / TICK - 1e-6) * TICK);
 const downTick = (/** @type {number} */ x) => r2(Math.floor(x / TICK + 1e-6) * TICK);
-const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const rs = (/** @type {number} */ x) => `₹${with2(Number(x))}`;
 const clock = (/** @type {number} */ ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" }).toUpperCase();
 
 /** The three sensitivities. Only figures differ; the rules are the same. */

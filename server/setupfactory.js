@@ -46,7 +46,7 @@ const JUMP_SLOTS = 3; // opening trades on trial at once
 const JUMP_KEEP = 1500; // sessions kept of each
 /** One form of the opening trade in words. */
 const jumpName = (/** @type {string} */ id) => {
-  const f = OJ.formOf(id);
+  const f = /** @type {OjForm} */ (OJ.formOf(id));
   return `${f.side === "short" ? "Sell short what opened" : "Buy what opened"} ${f.over}% or more ${f.side === "short" ? "above" : "below"} the middle stock${f.five ? ", the first five minutes counted in" : ""}, out at ${clockOf(f.exit)}`;
 };
 const { onBand: tick } = require("./market/ticks"); // the step of the stock's price band
@@ -59,7 +59,7 @@ function runJob(/** @type {unknown} */ input) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, path.join(__dirname, "factory-job.js"), `--in=${files.in}`, `--out=${files.out}`], { stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true });
     let said = "";
-    p.stderr.on("data", (x) => {
+    /** @type {NonNullable<typeof p.stderr>} */ (p.stderr).on("data", (x) => {
       said = (said + x).slice(-600);
     });
     const late = setTimeout(() => p.kill("SIGKILL"), JOB_MS);
@@ -73,7 +73,7 @@ function runJob(/** @type {unknown} */ input) {
           return reject(err);
         }
       }
-      return reject(new Error(`the evening search ended early (${code === null ? "stopped" : `code ${code}`})${said ? `: ${said.trim().split("\n").pop().slice(0, 160)}` : ""}`));
+      return reject(new Error(`the evening search ended early (${code === null ? "stopped" : `code ${code}`})${said ? `: ${/** @type {string} */ (said.trim().split("\n").pop()).slice(0, 160)}` : ""}`));
     });
   }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
 }
@@ -101,8 +101,8 @@ class SetupFactory {
     this.job = job;
     this.now = now;
     this.log = log;
-    this.members = null; // server/members.js, set by the app
-    this._run = null;
+    /** @type {{ refresh: () => Promise<unknown>, plain: () => unknown } | null} */ this.members = null; // server/members.js, set by the app
+    /** @type {Promise<{ searched: boolean, entries: number }> | null} */ this._run = null;
     this.lastError = "";
   }
 
@@ -141,7 +141,7 @@ class SetupFactory {
   /** The newest session that at least 8 in 10 stocks of the wide shelf hold, or "". */
   _wideTo() {
     if (!this.wide) return "";
-    const to = this.wide.own().map((/** @type {string} */ s) => this.wide.entry(s)?.to || "").sort().reverse();
+    const to = this.wide.own().map((/** @type {string} */ s) => /** @type {WideHistory} */ (this.wide).entry(s)?.to || "").sort().reverse();
     return to.length >= OJ.RULE.minStocks ? to[Math.floor(to.length * 0.8)] : "";
   }
 
@@ -158,15 +158,15 @@ class SetupFactory {
   async _night(/** @type {boolean | null} */ force) {
     const s = this.state();
     const search = force === null ? Boolean(this.searchDue(s)) : Boolean(force);
-    const alive = (s.entries || []).filter((e) => e.stage === "trial" || e.stage === "proven");
+    const alive = (s.entries || []).filter((/** @type {ReadOut} */ e) => e.stage === "trial" || e.stage === "proven");
     try {
-      const r = await this.job({ entries: alive.map((/** @type {{ id: string, c: unknown, since: unknown }} */ { id, c, since }) => ({ id, c, since })), search, to: this.newest() || "", ex: this._exDates(this.newest()), who: await this._who(), rank: this._rankAsk() });
+      const r = /** @type {JobOut} */ (await this.job({ entries: alive.map((/** @type {{ id: string, c: unknown, since: unknown }} */ { id, c, since }) => ({ id, c, since })), search, to: this.newest() || "", ex: this._exDates(/** @type {string} */ (this.newest())), who: await this._who(), rank: this._rankAsk() }));
       if (!r || r.empty || !r.newest) throw new Error("there is no stored 5-minute history yet");
       const at = new Date(this.now()).toISOString();
       const old = this.state(); // the live half may have written while the job ran
       let next = P.settle(old, r.fresh || {});
       for (const e of next.entries) {
-        const was = old.entries.find((x) => x.id === e.id);
+        const was = old.entries.find((/** @type {ReadOut} */ x) => x.id === e.id);
         if (was && was.stage !== e.stage) {
           e.changed = r.newest;
           this.log.log(`[factory] ${e.name}: ${was.stage} → ${e.stage}. ${e.why}`);
@@ -180,8 +180,8 @@ class SetupFactory {
         next.search = { ...r.search, rows: (r.search.rows || []).slice(0, 40) };
         if (r.search.available) next = P.enrol(next, r.search, r.newest, at);
       }
-      this._pairNight(r);
-      this._rankNight(r);
+      this._pairNight(/** @type {Parameters<SetupFactory["_pairNight"]>[0]} */ (r));
+      this._rankNight(/** @type {Parameters<SetupFactory["_rankNight"]>[0]} */ (r));
       await this._jumpNight();
       this.docs.write(TAIL, { to: r.newest, stocks: r.tails || {} });
       this.lastError = "";
@@ -210,7 +210,7 @@ class SetupFactory {
   _exDates(/** @type {string} */ date) {
     const s = this.docs.read(PAIR, null) || {};
     const ex = { ...(s.ex || {}) };
-    let list = [];
+    /** @type {string[]} */ let list = [];
     try {
       list = date ? this.exOn(date) || [] : [];
     } catch (_) {
@@ -226,7 +226,7 @@ class SetupFactory {
   _pairNight(/** @type {{ newest: string, pair: WorkPair }} */ { newest, pair }) {
     const old = this.docs.read(PAIR, null) || {};
     const since = old.since || newest;
-    const all = (pair && pair.days) || [];
+    /** @type {ReadDay[]} */ const all = (pair && pair.days) || [];
     const have = new Set((old.days || []).map((/** @type {ReadDay} */ d) => d.date));
     const days = [...(old.days || []), ...all.filter((d) => d.date > since && !have.has(d.date))].sort((a, z) => (a.date < z.date ? -1 : 1));
     // dropped is final; everything else is judged from its days alone, as one that had not passed (its costs were never cleared for sure)
@@ -261,8 +261,8 @@ class SetupFactory {
       // on trial from the evening it first learned; how hard its proof is was settled that evening, and stays
       const f = was || { id: `rank-${T}`, at: clockOf(T), group: past && DR.passed(past) ? "passed" : "watch", k: q + 1, since: newest, days: [] };
       if (f.stage === "dropped" || f.stage === "retired") return { ...f, past };
-      const have = new Set(f.days.map((/** @type {string} */ d) => d.date));
-      const days = [...f.days, ...((r.fresh && r.fresh[q]) || []).filter((/** @type {string} */ d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
+      const have = new Set(f.days.map((/** @type {ReadDay} */ d) => d.date));
+      const days = [...f.days, ...((r.fresh && r.fresh[q]) || []).filter((/** @type {ReadDay} */ d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
       const v = P.judge({ ...f, days });
       if (f.stage && f.stage !== v.stage) this.tell({ id: `rank:${f.id}:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The learned ranking has proved itself" : `The learned ranking is ${v.stage}`, text: `Read at ${f.at}. ${v.why}`, paper: true });
       return { ...f, past, days, stage: v.stage, why: v.why, next: v.next };
@@ -280,15 +280,15 @@ class SetupFactory {
     const to = this._wideTo();
     const old = this.docs.read(JUMP, null) || {};
     if (!to || (old.to || "") >= to) return;
-    /** @type {Map<string, ByRow[]>} */ const by = new Map();
-    /** @type {Record<string, { c: number, range: number, cr: number }>} */ const tail = {};
-    for (const symbol of this.wide.own()) {
-      const rows = OJ.rowsOf(sound(await this.wide.bars(symbol)), costOf).filter((x) => x.date <= to);
+    /** @type {Parameters<typeof OJ.add>[0]} */ const by = new Map();
+    /** @type {Record<string, unknown>} */ const tail = {};
+    for (const symbol of /** @type {WideHistory} */ (this.wide).own()) {
+      const rows = OJ.rowsOf(sound(await /** @type {WideHistory} */ (this.wide).bars(symbol)), costOf).filter((x) => x.date <= to);
       await new Promise((r) => setImmediate(r));
       if (!rows.length) continue;
-      OJ.add(by, symbol, rows);
+      OJ.add(by, symbol, /** @type {Parameters<typeof OJ.add>[2]} */ (/** @type {unknown} */ (rows)));
       if (rows[rows.length - 1].date === to) {
-        const p = OJ.before(rows, rows.length);
+        const p = OJ.before(/** @type {Parameters<typeof OJ.before>[0]} */ (/** @type {unknown} */ (rows)), rows.length);
         if (p) tail[symbol] = p;
       }
     }
@@ -296,18 +296,18 @@ class SetupFactory {
     const at = new Date(this.now()).toISOString();
     const forms = [...(old.forms || [])];
     const enrol = (/** @type {string} */ id, /** @type {boolean} */ passed) => {
-      const all = OJ.replay(by, OJ.formOf(id));
+      const all = OJ.replay(by, /** @type {OjForm} */ (OJ.formOf(id)));
       const past = { ...NP.sum(all), stress: mean(all.map((d) => d.stress)) };
       // it "passed" only when this server's own bars, at prices one could have had, say so; else the harder proof
-      const group = passed || (past.days >= OJ.SEARCH.minDays && past.net > 0 && past.stress > 0 && past.t >= 2) ? "passed" : "watch";
+      const group = passed || (past.days >= OJ.SEARCH.minDays && /** @type {number} */ (past.net) > 0 && /** @type {number} */ (past.stress) > 0 && /** @type {number} */ (past.t) >= 2) ? "passed" : "watch";
       forms.push({ id, group, k: 2, since: to, days: [], past });
     };
     if (!forms.length) enrol(OJ.BASE, false);
     // the newest days, on paper, for every form on trial
     for (const f of forms) {
       if (f.stage === "dropped" || f.stage === "retired") continue;
-      const have = new Set(f.days.map((/** @type {string} */ d) => d.date));
-      f.days = [...f.days, ...OJ.replay(by, OJ.formOf(f.id)).filter((d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
+      const have = new Set(f.days.map((/** @type {ReadDay} */ d) => d.date));
+      f.days = [...f.days, ...OJ.replay(by, /** @type {OjForm} */ (OJ.formOf(f.id))).filter((d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
       const was = f.stage;
       Object.assign(f, P.judge(f));
       if (was && was !== f.stage) this.tell({ id: `jump:${f.id}:${f.stage}`, kind: "factory", level: "info", title: f.stage === "proven" ? "An opening trade has proved itself" : `An opening trade is ${f.stage}`, text: `${jumpName(f.id)}. ${f.why}`, paper: true });
@@ -323,7 +323,7 @@ class SetupFactory {
         const f = OJ.formOf(r.id);
         const alive = forms.filter((x) => x.stage !== "dropped" && x.stage !== "retired");
         // another size of a form already on trial is the same bet twice
-        const twin = alive.some((x) => ["side", "five", "exit"].every((k) => OJ.formOf(x.id)[k] === f[k]));
+        const twin = alive.some((x) => ["side", "five", "exit"].every((k) => /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (OJ.formOf(x.id)))[k] === /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (f))[k]));
         if (alive.length >= JUMP_SLOTS || twin || forms.some((x) => x.id === r.id)) continue;
         enrol(r.id, true);
         Object.assign(forms[forms.length - 1], P.judge(forms[forms.length - 1]));
@@ -343,14 +343,14 @@ class SetupFactory {
     const live = s && s.live && s.live.date === today ? s.live : null;
     const entry = min >= OJ.RULE.entryMin;
     if (!alive.length || (live && (live.done || !entry))) return;
-    const put = (/** @type {{ picks: PickT[], note: string, done: boolean }} */ x) => {
+    const put = (/** @type {{ picks?: PickT[], note?: string, done?: boolean }} */ x) => {
       this.docs.write(JUMP, { ...this.docs.read(JUMP, null), live: { date: today, picks: [], note: "", done: false, ...x } });
       this.publish();
     };
     if (!s.tail || s.tail.to !== this.before(today)) return put({ note: "Yesterday's session of the NIFTY 500 is not on record yet, so there is no list today.", done: true });
     this._jumping = true;
     try {
-      const q = await this.quotes(Object.keys(s.tail.stocks));
+      const q = /** @type {Record<string, Opening>} */ (await this.quotes(Object.keys(s.tail.stocks)));
       /** @type {ByRow[]} */ const seen = [];
       for (const [symbol, past] of Object.entries(s.tail.stocks)) {
         const z = q[symbol];
@@ -360,9 +360,9 @@ class SetupFactory {
       /** @type {PickT[]} */ const picks = [];
       let read = false;
       for (const e of alive) {
-        const f = OJ.formOf(e.id);
+        const f = /** @type {OjForm} */ (OJ.formOf(e.id));
         if (f.five && !entry) continue; // its signal ends at 9:20
-        const list = OJ.pick(seen, f);
+        const list = OJ.pick(/** @type {Parameters<typeof OJ.pick>[0]} */ (/** @type {unknown} */ (seen)), f);
         if (!list) continue;
         read = true;
         for (const x of list) {
@@ -372,7 +372,7 @@ class SetupFactory {
           picks.push({ form: e.id, stage: e.stage, symbol: x.symbol, side: f.side, over: Math.round(x.over * 10) / 10, entry: tick(z.last), stop: tick(z.last * (1 + ((f.side === "short" ? 1 : -1) * OJ.RULE.stop) / 100)), out: clockOf(f.exit), at });
         }
       }
-      if (!read && alive.some((e) => entry || !OJ.formOf(e.id).five)) return min > OJ.RULE.entryMin ? put({ note: "Too few stocks had an opening price, so there is no list today.", done: true }) : undefined;
+      if (!read && alive.some((/** @type {Shape2} */ e) => entry || !/** @type {OjForm} */ (OJ.formOf(e.id)).five)) return min > OJ.RULE.entryMin ? put({ note: "Too few stocks had an opening price, so there is no list today.", done: true }) : undefined;
       put({ picks, note: picks.length || !entry ? "" : "Nothing opened far enough from the others today.", done: entry });
       const ready = picks.filter((x) => x.stage === "proven");
       if (ready.length) this.tell({ id: `jump:${today}`, kind: "factory", level: "action", title: `Opening trades: ${ready.length} for 9:20`, text: `${ready.map((x) => `${x.side === "short" ? "Sell" : "Buy"} ${x.symbol} near ₹${x.entry}, stop ₹${x.stop}, out ${x.out}`).join("; ")}. The same rupees each.`, phone: true });
@@ -389,7 +389,7 @@ class SetupFactory {
     const s = this.docs.read(PAIR, null);
     const alive = (/** @type {ReadOut} */ f) => Boolean(f && (f.stage === "trial" || f.stage === "proven"));
     if (!s || !(alive(s) || alive(s.wide)) || (s.live && s.live.date === today && s.live.done)) return;
-    const put = (/** @type {{ picks: PickT[], wide: number }} */ live) => {
+    const put = (/** @type {{ picks?: PickT[], wide?: number | null, note?: string }} */ live) => {
       this.docs.write(PAIR, { ...s, live: { date: today, picks: [], note: "", done: true, ...live } });
       this.publish();
     };
@@ -404,14 +404,14 @@ class SetupFactory {
       if (min === NP.RULE.entryMin + 4) put({ note: "Too few stocks had their first bar by 9:24, so there is no pair today." });
       return;
     }
-    const wide = NP.wideOf(NP.spreadOf(seen.map((x) => x.gap)), s.tail.spreads || []);
+    const wide = NP.wideOf(/** @type {number} */ (NP.spreadOf(/** @type {number[]} */ (seen.map((x) => x.gap)))), s.tail.spreads || []);
     const isWide = wide !== null && wide >= NP.RULE.wide;
     if (!alive(s) && !isWide) return put({ wide, note: "No pair today: it is taken only on mornings when the gaps lie further apart than usual, and today they do not." });
-    const p = NP.pick(seen.filter((x) => !out.includes(x.symbol)));
+    const p = NP.pick(/** @type {Parameters<typeof NP.pick>[0]} */ (/** @type {unknown} */ (seen.filter((x) => !out.includes(x.symbol)))));
     if (!p) return put({ wide, note: "No pair today: no stock on one of the two sides did it again this morning." });
     const at = new Date(now).toISOString();
-    const legOf = (/** @type {PickLong | PickShort} */ x, /** @type {string} */ side) => ({ symbol: x.symbol, side, entry: tick(x.last), stop: tick(x.last * (1 + ((side === "long" ? -1 : 1) * NP.RULE.stop) / 100)), habit: x.habit, gap: Math.round(x.gap * 100) / 100, at });
-    const picks = [legOf(p.long, "long"), legOf(p.short, "short")];
+    const legOf = (/** @type {NonNullable<typeof p>["long"] & { last: number }} */ x, /** @type {string} */ side) => ({ symbol: x.symbol, side, entry: tick(x.last), stop: tick(x.last * (1 + ((side === "long" ? -1 : 1) * NP.RULE.stop) / 100)), habit: x.habit, gap: Math.round(x.gap * 100) / 100, at });
+    const picks = [legOf(/** @type {Parameters<typeof legOf>[0]} */ (p.long), "long"), legOf(/** @type {Parameters<typeof legOf>[0]} */ (p.short), "short")];
     put({ picks, wide });
     if (s.stage === "proven" || (isWide && s.wide && s.wide.stage === "proven")) this.tell({ id: `pair:${today}`, kind: "factory", level: "action", title: `Overnight pair: buy ${picks[0].symbol}, sell ${picks[1].symbol}`, text: `Both or neither, the same rupees each. Stops ₹${picks[0].stop} and ₹${picks[1].stop}, out before the square-off. Nothing is sent until you send it.`, symbol: picks[0].symbol, paper: false, phone: true });
   }
@@ -425,7 +425,7 @@ class SetupFactory {
     if (!f || !(f.stage === "trial" || f.stage === "proven")) return;
     const live = s.live && s.live.date === today ? s.live : { date: today, done: [], picks: [], note: "" };
     if (live.done.includes(q)) return;
-    const put = (/** @type {unknown} */ x) => {
+    const put = (/** @type {Record<string, unknown>} */ x) => {
       this.docs.write(RANK, { ...s, live: { ...live, done: [...live.done, q], ...x } });
       this.publish();
     };
@@ -441,8 +441,8 @@ class SetupFactory {
     const all = list.length >= Object.keys(m.stocks).length * 0.8 ? DR.rankNow(m.models[q], list, q) : null;
     if (!all) return min === T + 4 ? put({ note: `Too few stocks had their bars at ${f.at}, so nothing was ranked.` }) : undefined;
     const at = new Date(now).toISOString();
-    const pick = (/** @type {unknown} */ x, /** @type {string} */ side) => {
-      const st = this.scanner.states.get(x.symbol);
+    const pick = (/** @type {NonNullable<typeof all>[number]} */ x, /** @type {string} */ side) => {
+      const st = /** @type {NonNullable<ReturnType<Scanner["states"]["get"]>>} */ (/** @type {Scanner} */ (this.scanner).states.get(x.symbol));
       const last = st.tick && st.tick.last > 0 ? st.tick.last : st.bars[st.bars.length - 1].c;
       return { form: f.id, when: f.at, stage: f.stage, symbol: x.symbol, side, expected: x.expected, entry: tick(last), stop: tick(last * (1 + ((side === "long" ? -1 : 1) * x.stop) / 100)), stopPct: Math.round(x.stop * 10) / 10, at };
     };
@@ -464,8 +464,8 @@ class SetupFactory {
     const s = this.state();
     const live = s.live && s.live.date === today ? s.live : { date: today, done: [], picks: [], note: "" };
     if (live.done.includes(ti)) return null;
-    const due = (s.entries || []).filter((e) => (e.stage === "trial" || e.stage === "proven") && e.c.ti === ti);
-    const put = (/** @type {string} */ more) => this._save({ ...this.state(), live: { ...live, ...more } });
+    const due = (s.entries || []).filter((/** @type {ReadOut} */ e) => (e.stage === "trial" || e.stage === "proven") && e.c.ti === ti);
+    const put = (/** @type {Record<string, unknown>} */ more) => this._save({ ...this.state(), live: { ...live, ...more } });
     if (!due.length) {
       put({ done: [...live.done, ti] });
       return 0;
@@ -486,15 +486,15 @@ class SetupFactory {
     }
     // most stocks must have their bar, or "against the average stock" would mean nothing; asked again next minute
     if (seen.length < Math.max(10, Object.keys(tail.stocks).length * 0.6)) return null;
-    W.relate(seen);
+    W.relate(/** @type {Parameters<typeof W.relate>[0]} */ (/** @type {unknown} */ (seen)));
     const at = new Date(now).toISOString();
     const picks = [];
     for (const e of due) {
-      const lists = new Map([[`${e.c.idea}|${e.c.level}|${ti}|0`, W.candidates(W.IDEAS.find((i) => i.id === e.c.idea), e.c.level, seen)]]);
+      const lists = new Map([[`${e.c.idea}|${e.c.level}|${ti}|0`, W.candidates(/** @type {Parameters<typeof W.candidates>[0]} */ (W.IDEAS.find((i) => i.id === e.c.idea)), e.c.level, /** @type {Parameters<typeof W.candidates>[2]} */ (/** @type {unknown} */ (seen)))]]);
       for (const p of W.picksOf(e.c, lists, 0, 1)) {
-        const st = this.scanner.states.get(p.x.symbol);
+        const st = /** @type {NonNullable<ReturnType<Scanner["states"]["get"]>>} */ (this.scanner.states.get(p.x.symbol));
         const last = st.tick && st.tick.last > 0 ? st.tick.last : p.x.c;
-        const z = W.STOPS.find((q) => q.id === e.c.stop);
+        const z = /** @type {(typeof W.STOPS)[number]} */ (W.STOPS.find((q) => q.id === e.c.stop));
         const risk = (last * Math.min(z.max, Math.max(z.min, z.atr * p.x.atr))) / 100;
         picks.push({ setup: e.id, name: e.name, stage: e.stage, symbol: p.x.symbol, side: p.s > 0 ? "long" : "short", entry: tick(last), stop: tick(last - p.s * risk), target: e.c.exit === "target" ? tick(last + p.s * 2 * risk) : null, exit: e.c.exit, at });
       }
@@ -523,7 +523,7 @@ class SetupFactory {
     const live = s.live && s.live.date === today ? s.live : null;
     const q = s.search;
     return {
-      forms: s.forms.map((/** @type {Shape2} */ f) => ({ id: f.id, name: jumpName(f.id), stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: NP.sum(f.days) })),
+      forms: s.forms.map((/** @type {Shape2} */ f) => ({ id: f.id, name: jumpName(f.id), stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: NP.sum(/** @type {Parameters<typeof NP.sum>[0]} */ (f.days)) })),
       search: q ? { days: q.days, tried: q.tried, passed: q.passed, to: q.to } : null,
       picks: live ? live.picks : [],
       note: live ? live.note : "",
@@ -536,7 +536,7 @@ class SetupFactory {
     const live = s.live && s.live.date === today ? s.live : null;
     return {
       learned: s.learned,
-      forms: s.forms.map((f) => ({ id: f.id, at: f.at, stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: DR.sum(f.days) })),
+      forms: s.forms.map((/** @type {Shape2} */ f) => ({ id: f.id, at: f.at, stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: DR.sum(/** @type {Parameters<typeof DR.sum>[0]} */ (f.days)) })),
       leans: s.leans ? s.leans[s.leans.length - 1] : null,
       picks: live ? live.picks : [],
       note: live ? live.note : "",
@@ -562,8 +562,8 @@ class SetupFactory {
       pair: this.pairView(today),
       jump: this.jumpView(today),
       rank: this.rankView(today),
-      proven: (s.entries || []).filter((e) => e.stage === "proven").length,
-      trial: (s.entries || []).filter((e) => e.stage === "trial").length,
+      proven: (s.entries || []).filter((/** @type {ReadOut} */ e) => e.stage === "proven").length,
+      trial: (s.entries || []).filter((/** @type {ReadOut} */ e) => e.stage === "trial").length,
     };
   }
 }
@@ -591,10 +591,14 @@ module.exports = { SetupFactory, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };
 /** @typedef {NonNullable<ReturnType<SetupFactory["_rankAsk"]>>} RankAskOut */
 /** @typedef {NonNullable<ReturnType<SetupFactory["state"]>>} StateOut */
 /** @typedef {NonNullable<ReturnType<SetupFactory["view"]>>} ViewOut */
-/** @typedef {{ docs: FileDocs, scanner?: Scanner | null, newest: () => unknown, deep?: () => StatusOut, before: () => unknown, isTradingDay?: (d: string) => boolean, exOn?: (d: string) => unknown, wide?: WideHistory | null, quotes?: ((list: unknown) => Promise<unknown>) | null, tell?: (a: number) => void, publish?: () => unknown, job?: (input: unknown) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, scanner?: Scanner | null, newest: () => string | null, deep?: () => StatusOut | null, before: (d: string) => unknown, isTradingDay?: (d: string) => boolean, exOn?: (d: string) => string[] | null, wide?: WideHistory | null, quotes?: ((list: string[]) => Promise<object>) | null, tell?: (a: Told) => void, publish?: () => unknown, job?: (input: unknown) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ id: string, days: number, older: number, newer: number, t: number, pass: boolean }} Shape */
 /** @typedef {{ id: string, group: string, k: number, since: string, days: unknown[], past: Past, stage: string, why: string, at: number, next: number }} Shape2 */
 /** @typedef {{ days: number, from: string, to: string, gross: number, net: number, t: number, won: number, worst: number, stress: number }} Past */
-/** @typedef {{ form?: string, stage?: string, symbol: string, side: string, over?: number, entry: number, stop: number, out?: string, at: string, habit?: number, gap?: number }} PickT */
+/** @typedef {{ form?: string, stage?: string, symbol: string, side: string, over?: number, entry: number | null, stop: number, out?: string, at: string, habit?: number, gap?: number }} PickT */
 /** @typedef {{ symbol: string, gap: number, range: number, cr: number, first: number, legs?: Float32Array, c?: number }} ByRow */
-/** @typedef {{ symbol: string, habit: number, gap: number, last: number }} SeenRow */
+/** @typedef {{ symbol: string, habit: number, gap: number | null, last: number }} SeenRow */
+/** @typedef {NonNullable<ReturnType<typeof OJ.formOf>>} OjForm */
+/** @typedef {{ empty?: boolean, newest?: string, fresh?: import("./types/records").Stored, search?: import("./types/records").Stored, tails?: unknown }} JobOut what factory-job.js answers */
+/** @typedef {{ open: number, last: number, upperCircuit: number, lowerCircuit: number }} Opening */
+/** @typedef {{ id: string, kind: string, level: string, title: string, text?: string, symbol?: string, paper?: boolean, phone?: boolean }} Told */

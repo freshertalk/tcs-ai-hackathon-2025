@@ -36,7 +36,7 @@ function wordsOf(/** @type {{ name: string, url: string, line: number }[]} */ fr
 function nameStalls(/** @type {{ afterMs?: number, gapMs?: number, most?: number, log?: Log }} */ { afterMs = 1200, gapMs = 120000, most = 60, log = console } = {}) {
   const pulse = new Int32Array(new SharedArrayBuffer(4));
   let found = "";
-  /** @type {object | null} */ let w = null;
+  /** @type {Worker | null} */ let w = null;
   try {
     w = new Worker(__filename, { workerData: { stallWatch: pulse, afterMs, gapMs, most }, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 48 } });
     w.unref();
@@ -63,7 +63,7 @@ function nameStalls(/** @type {{ afterMs?: number, gapMs?: number, most?: number
 }
 
 /** The second thread: sleep until a beat is late, then one look. */
-async function watch(/** @type {{ stallWatch: unknown, afterMs: unknown, gapMs: unknown, most: number }} */ { stallWatch: pulse, afterMs, gapMs, most }) {
+async function watch(/** @type {{ stallWatch: Int32Array<SharedArrayBuffer>, afterMs: number, gapMs: number, most: number }} */ { stallWatch: pulse, afterMs, gapMs, most }) {
   const { Session } = require("inspector");
   let looks = 0;
   let notBefore = 0;
@@ -92,13 +92,13 @@ async function watch(/** @type {{ stallWatch: unknown, afterMs: unknown, gapMs: 
       s.post("Debugger.pause", () => {});
     });
     s.disconnect();
-    if (frames && frames.length) parentPort.postMessage(frames);
+    if (frames && frames.length) /** @type {NonNullable<typeof parentPort>} */ (parentPort).postMessage(frames);
     notBefore = Date.now() + (frames ? gapMs : gapMs / 10);
   }
 }
 
 if (!isMainThread && workerData && workerData.stallWatch) {
-  parentPort.on("message", () => {}); // a listener keeps this thread alive while it waits for the inspector's answer
+  /** @type {NonNullable<typeof parentPort>} */ (parentPort).on("message", () => {}); // a listener keeps this thread alive while it waits for the inspector's answer
   watch(workerData);
 }
 

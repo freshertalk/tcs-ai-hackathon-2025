@@ -221,7 +221,6 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
     // every timer that would act by itself is off: this file moves the clock and asks
     alertWatch: false,
     tradeCoreWatch: false,
-    warmup: false,
     ...extra,
   });
   const server = /** @type {import("http").Server} */ (await new Promise((res) => {

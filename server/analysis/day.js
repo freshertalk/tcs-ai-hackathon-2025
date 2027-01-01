@@ -495,7 +495,7 @@ module.exports = { buildDay, analytics, totalsOf, practices, chargeSet, PARTS, W
 /** The equity margin segment. @typedef {{ available?: { opening?: number | null, live?: number | null, cash?: number | null }, used?: { debits?: number | null }, net?: number | null }} Funds */
 /** @typedef {{ date: string, trips: ARow[], funds?: Funds | null, market?: { niftyChangePct?: number | null } | null, history?: { date: string, summary: Summary }[], openPositions?: Ctx["openPositions"] }} BuildDayArgs */
 /** @typedef {{ text: string, rating: number | null, lessons: string[], mood: string }} Notes */
-/** A stored day report. @typedef {NonNullable<ReturnType<typeof buildDay>> & { source?: string, capturedAt?: string, editedAt?: string | null, overrides?: { grossProfit: number, grossLoss: number } | null, formerOverrides?: null, notes?: Notes, ai?: null, readNotes?: unknown[] }} DayOut */
+/** A stored day report. @typedef {NonNullable<ReturnType<typeof buildDay>> & { source?: string, capturedAt?: string, editedAt?: string | null, overrides?: { grossProfit: number, grossLoss: number } | null, formerOverrides?: null, notes?: Notes, ai?: any, aiError?: string, src?: string, skipped?: string, readNotes?: unknown[] }} DayOut */
 /** @typedef {DayOut} Day */
 /** @typedef {{ hour: string, trades: number, wins: number, net: number }} Hour */
 /** @typedef {{ symbol: string, trades: number, wins: number, net: number, days: number }} SymbolT */

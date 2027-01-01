@@ -304,7 +304,7 @@ function forecastNow(/** @type {Day[]} */ days, /** @type {CompactOut} */ model)
     const f = forecastAt(days, S, i, model, h);
     if (!f) return null;
     return { id, h, name, from: r2(f.from), mid: r2(f.mid), low68: r2(f.low68), high68: r2(f.high68), low90: r2(f.low90), high90: r2(f.high90), pUp: r3(f.pUp), regime: f.regime };
-  }).filter(Boolean);
+  }).filter((x) => x !== null);
 }
 
 // quant, cdf, normQ, emptyBox, add, figures and verdictOf are shared with daily-v2 (market/dailyfc2.js)

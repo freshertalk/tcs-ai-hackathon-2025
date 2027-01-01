@@ -66,8 +66,9 @@ function previewFor(/** @type {string} */ pathname, /** @type {{ view?: string }
     const sym = decodeURIComponent(chart[1]).toUpperCase();
     if (SYMBOL.test(sym)) extra = sym;
   }
-  if (!key || !PAGES[key]) key = "dashboard";
-  const p = PAGES[key];
+  const pages = /** @type {Record<string, { name: string, title?: string, description: string, card: string[], image: string }>} */ (PAGES);
+  if (!key || !pages[key]) key = "dashboard";
+  const p = pages[key];
   const name = extra ? `${extra} — ${p.name}` : p.name;
   // the address previewed: the path, plus the workspace for the desk (nothing else from the query)
   const known = key === "dashboard" ? ADMIN_BASE : `${ADMIN_BASE}${rest}`;

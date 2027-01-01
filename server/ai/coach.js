@@ -18,7 +18,7 @@ const KC = require("../market/situation");
 /** The knowledge base's checks on a stock from its verdict, as short lines (null when none speaks). */
 function knowledgeLines(/** @type {unknown} */ v) {
   try {
-    const r = KC.check(KC.fromVerdict(v));
+    const r = KC.check(KC.fromVerdict(/** @type {Parameters<typeof KC.fromVerdict>[0]} */ (v)));
     return r.notes.length ? r.notes.slice(0, 6).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) : null;
   } catch (_) {
     return null;
@@ -29,9 +29,9 @@ const KEEP = 20;
 const MAX_POS = 10;
 const MAX_HOLD = 10;
 const CASH = new Set(["NSE", "BSE"]);
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
 const numOr = (/** @type {unknown} */ x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : null);
-const r2 = (/** @type {unknown} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const r2 = (/** @type {unknown} */ x) => (Number.isFinite(x) ? Math.round(Number(x) * 100) / 100 : null);
 
 const COACH_SYSTEM = `You are the position coach on a private trading desk for Indian markets (NSE/BSE cash, and sometimes F&O). One trader reads your notes about the positions and holdings they already have, and decides for themselves. You never place, change or cancel orders, and you never claim that anything has been done.
 
@@ -46,7 +46,7 @@ How to work:
 - ${PRIVATE_NOTE}`;
 
 /** Does a waiting order close a position that is held, or add to it? */
-const closes = (/** @type {unknown} */ o, /** @type {number} */ net) => {
+const closes = (/** @type {Order} */ o, /** @type {Position[]} */ net) => {
   const p = net.find((x) => x.symbol === o.symbol && x.product === o.product);
   if (!p) return "opens a new position";
   if (p.quantity > 0 === (o.side === "BUY")) return "adds to the position";
@@ -124,7 +124,7 @@ class Coach {
         atr: v.movement ? v.movement.atr : null,
         swing: { stance: v.stance, score: v.composite },
         longTerm: v.longTerm && v.longTerm.available ? { stance: v.longTerm.stance, checks: `${v.longTerm.met}/${v.longTerm.total}` } : null,
-        intraday: d.available ? { call: d.headline, state: d.state, score: d.score, plan: d.plan, triggers: d.triggers && d.triggers.shut ? null : d.triggers, earlyWarnings: (d.early || []).map((e) => e.text), oneMinute: d.fast ? d.fast.summary : null, session: d.session ? d.session.label : null } : { available: false, reason: d.reason || "" },
+        intraday: d.available ? { call: d.headline, state: d.state, score: d.score, plan: d.plan, triggers: d.triggers && d.triggers.shut ? null : d.triggers, earlyWarnings: (d.early || []).map((/** @type {{ text: string }} */ e) => e.text), oneMinute: d.fast ? d.fast.summary : null, session: d.session ? d.session.label : null } : { available: false, reason: d.reason || "" },
         // every level, top to bottom (pivots, supports, resistances, day high/low, circuits)
         levels: Array.isArray(v.ladder) ? v.ladder.slice(0, 24).map((x) => ({ label: x.label, price: x.price, awayPct: x.awayPct })) : null,
         circuit: v.circuit || null,
@@ -133,7 +133,7 @@ class Coach {
         knowledge: knowledgeLines(v),
       };
     } catch (err) {
-      return { available: false, reason: err.message };
+      return { available: false, reason: /** @type {Error} */ (err).message };
     }
   }
 
@@ -141,17 +141,17 @@ class Coach {
    * @param account - { positions: {net:[…]}, holdings:[…], funds:{equity}, orders:[…] } — plain data
    *                 from the trading routes
    */
-  async read(/** @type {unknown} */ account, /** @type {{ holdings?: unknown }} */ { holdings = true } = {}) {
+  async read(/** @type {Account} */ account, /** @type {{ holdings?: boolean }} */ { holdings = true } = {}) {
     if (this._busy) return this._busy;
     const client = this.ai._client(); // no key → a clear error before any work
     this._busy = (async () => {
       const net = ((account.positions && account.positions.net) || []).filter((p) => p.quantity !== 0).slice(0, MAX_POS);
-      const held = holdings ? (account.holdings || []).filter((h) => h.quantity + h.t1 > 0).sort((/** @type {number} */ a, b) => b.last * (b.quantity + b.t1) - a.last * (a.quantity + a.t1)).slice(0, MAX_HOLD) : [];
+      const held = holdings ? (account.holdings || []).filter((h) => h.quantity + h.t1 > 0).sort((a, b) => Number(b.last) * (b.quantity + b.t1) - Number(a.last) * (a.quantity + a.t1)).slice(0, MAX_HOLD) : [];
       if (!net.length && !held.length) throw new AiError("There are no open positions or holdings to read.", "no_data", 409);
       // 30 Dec 2026: quantities, cash and rupees stay here; the company is told shares of capital and percentages (private.js)
       const eq = account.funds && account.funds.equity;
       const capital = capitalOf(eq);
-      const positions = [];
+      /** @type {(Position & { engine: unknown })[]} */ /** @type {(Position & { engine: unknown })[]} */ const positions = [];
       for (const p of net) {
         positions.push({
           exchange: p.exchange,
@@ -169,9 +169,9 @@ class Coach {
         const e = CASH.has(h.exchange) ? await this._engine(h.symbol) : { available: false };
         holdingRows.push({ symbol: h.symbol, ...positionView({ ...h, quantity: h.quantity + h.t1 }, { capital }), dayChangePct: r2(h.dayChangePct), engine: e.available ? { swing: e.swing, longTerm: e.longTerm, last: e.last } : { available: false } });
       }
-      let market = null;
+      let market = /** @type {Record<string, unknown> | null} */ (null);
       try {
-        const c = await this.ai.market.context();
+        const c = /** @type {{ available?: boolean, tide?: unknown, nifty?: unknown, vix?: unknown } | null} */ (await this.ai.market.context());
         if (c && c.available) market = { tide: c.tide, nifty: c.nifty, vix: c.vix };
       } catch (_) {
         market = null;
@@ -179,7 +179,7 @@ class Coach {
       const facts = {
         now: new Date(this.ai.now()).toISOString(),
         market,
-        funds: eq && capital ? { free: `${Math.round((Math.max(0, eq.net) / capital) * 100)}% of capital` } : null,
+        funds: eq && capital ? { free: `${Math.round((Math.max(0, Number(eq.net)) / capital) * 100)}% of capital` } : null,
         openOrders: (account.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, type: o.type, closesOrAdds: closes(o, net), price: o.price, trigger: o.trigger, product: o.product })).slice(0, 20),
         positions: positions.map(({ quantity, multiplier, average, last, ...p }) => ({ ...p, ...positionView({ quantity, multiplier, average, last }, { capital }) })),
         holdings: holdingRows,
@@ -188,7 +188,7 @@ class Coach {
       const answer = await client.ask({ system: COACH_SYSTEM, user: `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nThe book now:\n\n${JSON.stringify(markOutside(facts))}\n\n---\n\nRead every open position, then the holdings.`, schema: COACH_SCHEMA, effort: "medium", maxTokens: 12000 });
       const d = answer.data;
       const bySym = new Map(positions.map((p) => [`${p.symbol}|${p.product}`, p]));
-      const rows = (Array.isArray(d.positions) ? d.positions : []).slice(0, MAX_POS).map((x) => {
+      const rows = (Array.isArray(d.positions) ? d.positions : []).slice(0, MAX_POS).map((/** @type {any} */ x) => {
         const p = bySym.get(`${str(x.symbol, 40)}|${str(x.product, 8)}`) || positions.find((q) => q.symbol === str(x.symbol, 40));
         const notes = [];
         let stop = numOr(x.stop);
@@ -208,7 +208,7 @@ class Coach {
         model: answer.model,
         overview: str(d.overview, 1500),
         positions: rows,
-        holdings: (Array.isArray(d.holdings) ? d.holdings : []).slice(0, MAX_HOLD).map((h) => ({ symbol: str(h.symbol, 40), action: str(h.action, 10), reasoning: str(h.reasoning, 700) })),
+        holdings: (Array.isArray(d.holdings) ? d.holdings : []).slice(0, MAX_HOLD).map((/** @type {any} */ h) => ({ symbol: str(h.symbol, 40), action: str(h.action, 10), reasoning: str(h.reasoning, 700) })),
         risk: str(d.risk_note, 800),
         caveat: str(d.caveat, 400),
         counts: { positions: positions.length, holdings: holdingRows.length },
@@ -235,3 +235,7 @@ module.exports = { Coach, COACH_SYSTEM };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** Plain data of the trading routes. @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, last: number, multiplier?: number, pnl?: number }} Position */
+/** @typedef {{ exchange: string, symbol: string, quantity: number, t1: number, last?: number, average?: number, dayChangePct?: number }} Holding */
+/** @typedef {{ symbol: string, side: string, type?: string, status: string, product: string, pending: number, price?: number, trigger?: number }} Order */
+/** @typedef {{ positions?: { net?: Position[] } | null, holdings?: Holding[] | null, funds?: { equity?: { net?: number | null, used?: any } | null } | null, orders?: Order[] | null }} Account */

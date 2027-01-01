@@ -47,13 +47,13 @@ function marketOf(/** @type {{ symbol: string, days: Day[] }[]} */ stocks) {
   }
   let cum = 0;
   return [...by.keys()].sort().map((d) => {
-    const [s, n] = by.get(d);
+    const [s, n] = /** @type {number[]} */ (by.get(d));
     cum += s / n;
-    return [d, cum];
+    return /** @type {[string, number]} */ ([d, cum]);
   });
 }
 /** The market's running total at the latest date on or before d (null before the first). */
-function mktAt(/** @type {((string | number)[])[]} */ mkt, /** @type {string} */ d) {
+function mktAt(/** @type {[string, number][]} */ mkt, /** @type {string} */ d) {
   if (!mkt || !mkt.length) return null;
   let lo = 0;
   let hi = mkt.length - 1;
@@ -65,14 +65,14 @@ function mktAt(/** @type {((string | number)[])[]} */ mkt, /** @type {string} */
   }
   return mkt[lo][1];
 }
-function mktRet(/** @type {((string | number)[])[]} */ mkt, /** @type {string} */ d1, /** @type {string} */ d2) {
+function mktRet(/** @type {[string, number][]} */ mkt, /** @type {string} */ d1, /** @type {string} */ d2) {
   const a = mktAt(mkt, d1);
   const b = mktAt(mkt, d2);
   return a === null || b === null ? null : b - a;
 }
 
 /** The six readings at session i (all known at its close), or null. */
-function featuresAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S, /** @type {number} */ i, /** @type {((string | number)[])[]} */ mkt) {
+function featuresAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S, /** @type {number} */ i, /** @type {[string, number][]} */ mkt) {
   const s = S[i];
   if (!s || i < 21) return null;
   const sig = s.sigma;
@@ -93,7 +93,7 @@ function featuresAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S,
 }
 
 /** Solve (XᵀX + λI) β = Xᵀy for the six weights (Gaussian elimination). */
-function ridge(/** @type {((string | number | number[])[])[]} */ rows, /** @type {number} */ lambda) {
+function ridge(/** @type {[number[], number, string][]} */ rows, /** @type {number} */ lambda) {
   const p = FEATURES.length;
   const A = Array.from({ length: p }, () => new Array(p + 1).fill(0));
   for (const [x, y] of rows) {
@@ -117,25 +117,25 @@ function ridge(/** @type {((string | number | number[])[])[]} */ rows, /** @type
   return A.map((row, a) => row[p] / A[a][a]);
 }
 const dot = (/** @type {number[]} */ b, /** @type {number[]} */ x) => b.reduce((s, w, j) => s + w * x[j], 0);
-const mse = (/** @type {((string | number | number[])[])[]} */ rows, /** @type {number[]} */ b) => rows.reduce((s, [x, y]) => s + (y - dot(b, x)) ** 2, 0) / Math.max(1, rows.length);
+const mse = (/** @type {[number[], number, string][]} */ rows, /** @type {number[]} */ b) => rows.reduce((s, [x, y]) => s + (y - dot(b, x)) ** 2, 0) / Math.max(1, rows.length);
 
 /** Training rows for horizon h: [features, standardized move, date] for every session whose outcome is before `cutDate`. */
-function rowsFor(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {((string | number)[])[]} */ mkt, /** @type {number} */ h, /** @type {string} */ cutDate) {
-  /** @type {((string | number | number[])[])[]} */ const out = [];
+function rowsFor(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {[string, number][]} */ mkt, /** @type {number} */ h, /** @type {string} */ cutDate) {
+  /** @type {[number[], number, string][]} */ const out = [];
   for (const { days } of stocks) {
     const S = DF.states(days);
     for (let i = 21; i + h < days.length; i += 1) {
       if (days[i + h].date >= cutDate) continue;
       const x = featuresAt(days, S, i, mkt);
       if (!x) continue;
-      out.push([x, Math.log(days[i + h].c / days[i].c) / (S[i].sigma * Math.sqrt(h)), days[i].date]);
+      out.push([x, Math.log(days[i + h].c / days[i].c) / (/** @type {SRow} */ (S[i]).sigma * Math.sqrt(h)), days[i].date]);
     }
   }
   return out;
 }
 
 /** Fit v2 on sessions before cutDate. Shrinkage chosen on the last 20% of the training dates; "no effect" always a choice. */
-function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {string} */ cutDate, /** @type {((string | number)[])[]} */ mkt = marketOf(stocks)) {
+function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {string} */ cutDate, /** @type {[string, number][]} */ mkt = marketOf(stocks)) {
   /** @type {Model} */ const model = { version: VERSION, beta: {}, lambda: {}, z: {}, trainedTo: cutDate };
   for (const [h] of DF.H) {
     const rows = rowsFor(stocks, mkt, h, cutDate);
@@ -143,7 +143,7 @@ function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type 
     const inner = dates[Math.floor(dates.length * 0.8)] || "9999";
     const tr = rows.filter((r) => r[2] < inner);
     const va = rows.filter((r) => r[2] >= inner);
-    /** @type {{ lambda: null, beta: number[], err: number }} */ let best = { lambda: null, beta: new Array(FEATURES.length).fill(0), err: mse(va, new Array(FEATURES.length).fill(0)) };
+    /** @type {{ lambda: number | null, beta: number[], err: number }} */ let best = { lambda: null, beta: new Array(FEATURES.length).fill(0), err: mse(va, new Array(FEATURES.length).fill(0)) };
     if (tr.length > 200 && va.length > 50) {
       for (const l of LAMBDAS) {
         const b = ridge(tr, l * tr.length);
@@ -152,7 +152,7 @@ function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type 
       }
     }
     const beta = best.lambda === null ? new Array(FEATURES.length).fill(0) : ridge(rows, best.lambda * rows.length);
-    model.beta[h] = beta.map(r4);
+    model.beta[h] = /** @type {number[]} */ (beta.map(r4));
     model.lambda[h] = best.lambda;
     model.z[h] = rows.map(([x, y]) => y - dot(beta, x)).sort((a, z) => a - z);
   }
@@ -160,22 +160,22 @@ function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type 
 }
 
 /** One v2 forecast from session i, plus the readings that pushed it most. */
-function forecastAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S, /** @type {number} */ i, /** @type {Model} */ model, /** @type {number} */ h, /** @type {((string | number)[])[]} */ mkt) {
+function forecastAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S, /** @type {number} */ i, /** @type {Model} */ model, /** @type {number} */ h, /** @type {[string, number][]} */ mkt) {
   const x = featuresAt(days, S, i, mkt);
   if (!x) return null;
   const beta = model.beta[h] || [];
   const zhat = dot(beta, x);
-  const sd = S[i].sigma * Math.sqrt(h);
+  const sd = /** @type {SRow} */ (S[i]).sigma * Math.sqrt(h);
   const mu = zhat * sd;
   const Z = model.z[h] || [];
   const c = days[i].c;
   const q = (/** @type {number} */ p) => (Z.length > 30 ? DF.quant(Z, p) : DF.normQ(p));
-  const at = (/** @type {number} */ p) => c * Math.exp(mu + q(p) * sd);
+  const at = (/** @type {number} */ p) => c * Math.exp(mu + Number(q(p)) * sd);
   const pUp = Z.length > 30 ? 1 - DF.cdf(Z, -zhat) : 0.5;
   const pushes = FEATURES.map(([id, name], j) => ({ id, name, push: (beta[j] || 0) * x[j], value: x[j] }))
     .filter((p) => Math.abs(p.push) >= 0.005)
     .sort((a, z) => Math.abs(z.push) - Math.abs(a.push));
-  return { h, from: c, mid: c * Math.exp(mu), low68: at(0.16), high68: at(0.84), low90: at(0.05), high90: at(0.95), pUp, predPct: (Math.exp(mu) - 1) * 100, regime: `${S[i].trend}·${S[i].vol}`, pushes };
+  return { h, from: c, mid: c * Math.exp(mu), low68: at(0.16), high68: at(0.84), low90: at(0.05), high90: at(0.95), pUp, predPct: (Math.exp(mu) - 1) * 100, regime: `${/** @type {SRow} */ (S[i]).trend}·${/** @type {SRow} */ (S[i]).vol}`, pushes };
 }
 
 /**
@@ -217,8 +217,8 @@ function bench(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @typ
     const w = DF.figures(rw, rw, steps);
     rows.push({ id: `daily2:${id}`, h, name, lambda: m2.lambda[h], weights: Object.fromEntries(FEATURES.map(([f], j) => [f, m2.beta[h][j]])), model: m, v1: { rmsePct: v1.rmsePct, hitPct: v1.hitPct, rmseSkill: v1.rmseSkill }, walk: w, ...DF.verdictOf(m, w) });
   }
-  holm(rows, { passWord: "beats the random walk", tOf: (/** @type {Shape} */ r) => r.model.t, dfOf: (/** @type {Shape} */ r) => (r.model.tSample || 0) - 1 });
-  for (const r of rows) {
+  holm(/** @type {Shape[]} */ (/** @type {unknown} */ (rows)), { passWord: "beats the random walk", tOf: (/** @type {Shape} */ r) => r.model.t, dfOf: (/** @type {Shape} */ r) => (r.model.tSample || 0) - 1 });
+  for (const r of /** @type {Shape[]} */ (/** @type {unknown} */ (rows))) {
     const m = r.model;
     const missLess = num(m.rmsePct) && num(r.v1.rmsePct) && m.rmsePct < r.v1.rmsePct;
     const dirOk = !num(r.v1.hitPct) || (num(m.hitPct) && m.hitPct >= r.v1.hitPct);
@@ -230,11 +230,11 @@ function bench(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @typ
 }
 
 /** Small enough to keep in the bench record: weights, 201 residual quantiles per horizon, and the market's last 30 sessions. */
-function compact(/** @type {Model} */ model, /** @type {((string | number)[])[]} */ mkt) {
+function compact(/** @type {Model} */ model, /** @type {[string, number][]} */ mkt) {
   /** @type {Record<string, number[]>} */ const z = {};
   for (const [h] of DF.H) {
     const all = model.z[h] || [];
-    z[h] = all.length > 201 ? Array.from({ length: 201 }, (_, j) => r3(DF.quant(all, j / 200))) : all.map(r3);
+    z[h] = /** @type {number[]} */ (all.length > 201 ? Array.from({ length: 201 }, (_, j) => r3(DF.quant(all, j / 200))) : all.map(r3));
   }
   return { version: VERSION, beta: { ...model.beta }, lambda: { ...model.lambda }, z, market: (mkt || []).slice(-30).map(([d, c]) => [d, r4(c)]), trainedTo: "every session" };
 }
@@ -245,10 +245,10 @@ function forecastNow(/** @type {Day[]} */ days, /** @type {CompactOut} */ model)
   const S = DF.states(days);
   const i = days.length - 1;
   return DF.H.map(([h, id, name]) => {
-    const f = forecastAt(days, S, i, model, h, model.market || []);
+    const f = forecastAt(days, S, i, model, h, /** @type {[string, number][]} */ (model.market || []));
     if (!f) return null;
     return { id, h, name, from: r2(f.from), mid: r2(f.mid), low68: r2(f.low68), high68: r2(f.high68), low90: r2(f.low90), high90: r2(f.high90), pUp: r3(f.pUp), regime: f.regime, pushes: f.pushes.slice(0, 3).map((p) => ({ ...p, push: r3(p.push), value: r2(p.value) })) };
-  }).filter(Boolean);
+  }).filter((x) => x !== null);
 }
 
 module.exports = { VERSION, FEATURES, marketOf, featuresAt, ridge, fit, forecastAt, bench, compact, forecastNow };
@@ -262,9 +262,9 @@ module.exports = { VERSION, FEATURES, marketOf, featuresAt, ridge, fit, forecast
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof compact>>["beta"]>} CompactBeta */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof compact>>["lambda"]>} CompactLambda */
 /** @typedef {NonNullable<ReturnType<typeof compact>> & { k?: CompactK }} CompactOut */
-/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, t?: number, last?: number }} Day */
+/** @typedef {import("./dailyfc").Day} Day */
 /** @typedef {{ sigma: number, mom: number, trend: string, vol: string }} SRow */
 /** @typedef {{ version: string, beta: Record<string, number[]>, lambda: Record<string, number | null>, z: Record<string, number[]>, trainedTo: string }} Model */
-/** @typedef {{ id: string, h: number, name: string, lambda: number | null, weights: Weights, model: FiguresOut, v1: { rmsePct: number, hitPct: number | null, rmseSkill: number }, walk: FiguresOut, verdict: string, why: string }} Shape */
+/** @typedef {{ id: string, h: number, name: string, lambda: number | null, weights: Weights, model: FiguresOut, v1: { rmsePct: number, hitPct: number | null, rmseSkill: number }, walk: FiguresOut, verdict: string, why: string, leads?: boolean, lead?: string, strict?: { pass: boolean } }} Shape */
 /** @typedef {{ mom: number, rev: number, rel: number, gap: number, vol: number, mkt: number }} Weights */
 /** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, trainedTo?: string, stocks?: number, rows: HolmRow[], model?: CompactOut, fittedOn?: number, reason?: string, source?: Source }} BenchResult */

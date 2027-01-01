@@ -59,7 +59,7 @@ function parse(/** @type {string} */ text) {
   const need = ["SYMBOL", "SERIES", "DATE1", "PREV_CLOSE", "CLOSE_PRICE", "TTL_TRD_QNTY", "DELIV_QTY", "DELIV_PER"];
   if (need.some((n) => ix(n) < 0)) throw new Error("That is not NSE's delivery file (its columns are missing).");
   const c = Object.fromEntries([...need, "TURNOVER_LACS", "NO_OF_TRADES"].map((n) => [n, ix(n)]));
-  /** @type {Record<string, number[]>} */ const rows = {};
+  /** @type {Record<string, (number | null)[]>} */ const rows = {};
   let date = null;
   const f = (/** @type {string[]} */ cells, /** @type {string} */ n) => {
     if (c[n] < 0) return null;
@@ -83,7 +83,7 @@ function parse(/** @type {string} */ text) {
 }
 
 /** What a session's price move and delivery say together (the usual reading; with the rule it rests on). */
-function readingOf(/** @type {{ changePct: number, delivPct: number, avgDelivPct: number, volume: number, avgVolume: number }} */ { changePct, delivPct, avgDelivPct, volume, avgVolume }) {
+function readingOf(/** @type {{ changePct: number | null, delivPct: number | null, avgDelivPct: number | null, volume: number | null, avgVolume: number | null }} */ { changePct, delivPct, avgDelivPct, volume, avgVolume }) {
   if (!num(changePct) || !num(delivPct)) return null;
   const highDel = num(avgDelivPct) && avgDelivPct > 0 ? delivPct >= avgDelivPct * 1.2 : delivPct >= 55;
   const lowDel = num(avgDelivPct) && avgDelivPct > 0 ? delivPct <= avgDelivPct * 0.8 : delivPct <= 30;
@@ -104,7 +104,7 @@ class DeliveryStore {
    * @param fetchImpl    fetch, or null where the network must not be touched
    * @param isTradingDay (YYYY-MM-DD) → boolean; weekdays when not given
    */
-  constructor(/** @type {{ dir: string, fetchImpl?: Function | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean, base?: string, gapMs?: number }} */ { dir, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekdayOf, base = BASE, gapMs = GAP_MS }) {
+  constructor(/** @type {{ dir: string, fetchImpl?: typeof fetch | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean, base?: string, gapMs?: number }} */ { dir, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekdayOf, base = BASE, gapMs = GAP_MS }) {
     this.dir = path.join(dir, "market", "delivery");
     this.fetch = fetchImpl;
     this.now = now;
@@ -112,7 +112,7 @@ class DeliveryStore {
     this.isTradingDay = isTradingDay;
     this.base = base;
     this.gapMs = gapMs;
-    /** @type {Map<string, Record<string, number[]>>} */ this._days = new Map(); // date → rows (read from disk on first use)
+    /** @type {Map<string, Record<string, (number | null)[]>>} */ this._days = new Map(); // date → rows (read from disk on first use)
     this._busy = null;
     this.lastError = "";
     this.checkedAt = null;
@@ -144,7 +144,7 @@ class DeliveryStore {
         .readdirSync(this.dir)
         .map((f) => /^(\d{4}-\d{2}-\d{2})\.json$/.exec(f))
         .filter(Boolean)
-        .map((m) => m[1])
+        .map((m) => /** @type {RegExpMatchArray} */ (m)[1])
         .sort()
         .reverse();
     } catch (_) {
@@ -161,7 +161,7 @@ class DeliveryStore {
       rows = null;
     }
     this._days.set(date, rows);
-    if (this._days.size > KEEP + 5) this._days.delete(this._days.keys().next().value);
+    if (this._days.size > KEEP + 5) this._days.delete(/** @type {string} */ (this._days.keys().next().value));
     return rows;
   }
 
@@ -199,7 +199,7 @@ class DeliveryStore {
           let res;
           let text;
           try {
-            res = await this.fetch(url, { method: "GET", headers: { "User-Agent": UA, Accept: "text/csv,*/*" }, signal: ctl ? ctl.signal : undefined });
+            res = await /** @type {typeof fetch} */ (this.fetch)(url, { method: "GET", headers: { "User-Agent": UA, Accept: "text/csv,*/*" }, signal: ctl ? ctl.signal : undefined });
             // the body is read inside the same time limit (the timer used to be cleared before it, leaving the read unbounded)
             text = res.ok ? await res.text() : "";
           } finally {
@@ -243,7 +243,7 @@ class DeliveryStore {
       rows.push({ date, close, changePct: num(prev) && prev > 0 && num(close) ? r2(((close - prev) / prev) * 100) : null, volume, delivQty, delivPct: r2(delivPct), turnoverCr: num(turnoverLacs) ? r2(turnoverLacs / 100) : null, trades });
     }
     if (!rows.length) return { available: false, reason: `${sym} is not in NSE's equity delivery files.` };
-    const avg = (/** @type {string} */ k) => {
+    const avg = (/** @type {"delivPct" | "volume"} */ k) => {
       const v = rows.map((/** @type {Shape} */ r) => r[k]).filter(num);
       return v.length ? v.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / v.length : null;
     };
@@ -252,12 +252,12 @@ class DeliveryStore {
     const last = rows[0];
     const recent = rows.slice(0, 5).map((/** @type {Shape} */ r) => r.delivPct).filter(num);
     const older = rows.slice(5, 20).map((/** @type {Shape} */ r) => r.delivPct).filter(num);
-    const mean = (/** @type {number} */ a) => (a.length ? a.reduce((s, b) => s + b, 0) / a.length : null);
-    const trend = recent.length >= 3 && older.length >= 3 ? (mean(recent) >= mean(older) * 1.1 ? "rising" : mean(recent) <= mean(older) * 0.9 ? "falling" : "steady") : null;
+    const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, b) => s + b, 0) / a.length : null);
+    const trend = recent.length >= 3 && older.length >= 3 ? (Number(mean(recent)) >= Number(mean(older)) * 1.1 ? "rising" : Number(mean(recent)) <= Number(mean(older)) * 0.9 ? "falling" : "steady") : null;
     // the last five sessions: rising days' delivery against falling days'
     const up = rows.slice(0, 10).filter((/** @type {Shape} */ r) => num(r.changePct) && r.changePct > 0 && num(r.delivQty));
     const dn = rows.slice(0, 10).filter((/** @type {Shape} */ r) => num(r.changePct) && r.changePct < 0 && num(r.delivQty));
-    const sum = (/** @type {number} */ a) => a.reduce((s, r) => s + r.delivQty, 0);
+    const sum = (/** @type {Shape[]} */ a) => a.reduce((s, r) => s + Number(r.delivQty), 0);
     const balance = up.length && dn.length ? r2(sum(up) / (sum(up) + sum(dn))) : null;
     return {
       available: true,
@@ -310,7 +310,7 @@ class DeliveryStore {
   start() {
     if (this.timer) return;
     // 8 Dec 2026: the owner's hours (set by the app): NSE's files are read outside market hours, from 3:45 PM on a trading day
-    const run = () => (typeof this.downloadHold === "function" && this.downloadHold(this.now()) ? Promise.resolve() : this.refresh()).catch((err) => this.log.error(`[delivery] ${err.message}`));
+    const run = () => (typeof (/** @type {Held} */ (/** @type {unknown} */ (this))).downloadHold === "function" && /** @type {Required<Held>} */ (/** @type {unknown} */ (this)).downloadHold(this.now()) ? Promise.resolve() : this.refresh()).catch((err) => this.log.error(`[delivery] ${err.message}`));
     this.first = setTimeout(run, FIRST_MS);
     if (this.first.unref) this.first.unref();
     this.timer = setInterval(run, EVERY_MS);
@@ -330,7 +330,8 @@ module.exports = { DeliveryStore, parse, readingOf, isoOf, KEEP };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {NonNullable<ReturnType<typeof parse>>} ParseOut */
-/** @typedef {{ date: string, close: number, changePct: number, volume: number, delivQty: number, delivPct: number, turnoverCr: number, trades: number, vsAvgDelivery?: number, vsAvgVolume?: number }} Shape */
-/** @typedef {{ symbol: string, delivPct: number, avgDelivPct: number, vsAvg: number, changePct: number, close: number, volume: number, turnoverCr: number }} Shape2 */
-/** @typedef {{ available: boolean, reason?: string, symbol?: string, asOf?: string, last?: Shape, avgDelivPct?: number, avgVolume?: number, trend?: null, upDayShare?: null, reading?: ReadingOfOut, sessions?: Shape[], note?: string, rule?: string }} ForSymbolResult */
+/** @typedef {{ date: string, close: number, changePct: number | null, volume: number | null, delivQty: number | null, delivPct: number | null, turnoverCr: number | null, trades: number | null, vsAvgDelivery?: number | null, vsAvgVolume?: number | null }} Shape */
+/** @typedef {{ symbol: string, delivPct: number, avgDelivPct: number, vsAvg: number, changePct: number | null, close: number, volume: number, turnoverCr: number }} Shape2 */
+/** @typedef {{ available: boolean, reason?: string, symbol?: string, asOf?: string, last?: Shape, avgDelivPct?: number | null, avgVolume?: number | null, trend?: string | null, upDayShare?: number | null, reading?: ReadingOfOut | null, sessions?: Shape[], note?: string, rule?: string }} ForSymbolResult */
 /** @typedef {NonNullable<ReturnType<typeof readingOf>>} ReadingOfOut */
+/** @typedef {{ downloadHold?: (now: number) => boolean }} Held set on the store by the app: the owner's hours */

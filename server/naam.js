@@ -22,7 +22,7 @@ function mountNaam(/** @type {Application} */ app, /** @type {{ requireSuper: Gu
     if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return res.status(404).json({ error: "not_found", message: "यह पृष्ठ नहीं मिला।" });
     try {
       res.set("Cache-Control", "no-store");
-      res.json({ [kind]: KINDS[kind](req.body, now()) });
+      res.json({ [kind]: KINDS[/** @type {keyof typeof KINDS} */ (kind)](req.body, now()) });
     } catch (err) {
       if (err instanceof NaamError || err instanceof AnkError) return res.status(err.status).json({ error: err.code, message: err.message });
       console.error("[naam]", err && err.message ? err.message : err);

@@ -68,7 +68,8 @@ class PicksError extends Error {
 }
 
 /** A few at a time: the broker allows three requests a second. */
-async function pool(/** @type {Item[]} */ items, /** @type {number} */ n, /** @type {(u: UniverseRow) => Promise<void>} */ fn) {
+/** @template T @param {T[]} items @param {number} n @param {(u: T, k: number) => Promise<void>} fn */
+async function pool(items, n, fn) {
   const out = new Array(items.length);
   let i = 0;
   const run = async () => {
@@ -97,15 +98,15 @@ class TopPicks {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this.feat = null; // { day, stage: "pre"|"post", map: { SYM: dailyFeatures } } — the daily part, read once a day
-    /** @type {Map<string, { day: string, plan: Plan }>} */ this.plans = new Map(); // symbol → { day, plan } — the intraday plans of the day
+    /** @type {{ day: string, stage: string, map: Record<string, DailyFeaturesOut | null>, today: Record<string, Today> } | null} */ this.feat = null; // { day, stage: "pre"|"post", map: { SYM: dailyFeatures } } — the daily part, read once a day
+    /** @type {Map<string, { day: string, plan: Eng["plan"] }>} */ this.plans = new Map(); // symbol → { day, plan } — the intraday plans of the day
     this.running = null;
-    this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
+    /** @type {((symbol: string) => unknown) | null} */ this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.timer = null;
     this._liveAt = 0;
     this._aiBusy = false;
     this.progress = null;
-    this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
+    /** @type {Parameters<typeof markWith>[0] | null} */ this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
   }
 
   /* ---------------------------------------------------------------------------- settings */
@@ -120,7 +121,7 @@ class TopPicks {
       aiReady: Boolean(this.ai && this.ai.picksAi && this.ai.picksAi.ready()),
     };
   }
-  setSettings(/** @type {{ aiMode: string }} */ patch = {}) {
+  setSettings(/** @type {{ aiMode?: string, aiDailyCap?: unknown }} */ patch = {}) {
     const d = this.docs.read(SETTINGS, null) || {};
     if (patch.aiMode !== undefined) {
       if (!["need", "off"].includes(patch.aiMode)) throw new PicksError("The AI mode is need or off.");
@@ -166,34 +167,34 @@ class TopPicks {
     const m = this.market;
     /** @type {Set<string>} */ const set = new Set();
     const lists = m.indexList || null;
-    if (this._mode() === "demo") (m.watchlist ? m.watchlist() : []).forEach((s) => set.add(s));
+    if (this._mode() === "demo") (m.watchlist ? m.watchlist() : []).forEach((/** @type {string} */ s) => set.add(s));
     else {
-      if (lists) lists.list("nifty100").forEach((s) => set.add(s));
+      if (lists) lists.list("nifty100").forEach((/** @type {string} */ s) => set.add(s));
       (m.watchlist ? m.watchlist() : []).forEach((/** @type {string} */ s) => set.add(s));
       try {
         const sig = m.social ? m.social.signal() : null;
-        (sig && sig.stocks ? sig.stocks : []).slice(0, 10).forEach((x) => x && x.symbol && set.add(x.symbol));
+        (sig && sig.stocks ? sig.stocks : []).slice(0, 10).forEach((/** @type {{ symbol?: string }} */ x) => x && x.symbol && set.add(x.symbol));
       } catch (_) {
         /* no news feed */
       }
     }
-    /** @type {Map<string, unknown>} */ const sectorOf = new Map();
+    /** @type {Map<string, SectorRef>} */ const sectorOf = new Map();
     if (lists && typeof lists.catalog === "function") {
       for (const c of lists.catalog()) {
         if (!/sector/i.test(c.group || "")) continue;
-        for (const s of lists.list(c.id)) if (!sectorOf.has(s)) sectorOf.set(s, { id: c.id, name: c.name, kite: (c.kite || [])[0] || null });
+        for (const s of lists.list(c.id)) if (!sectorOf.has(s)) sectorOf.set(s, { id: c.id, name: c.name, kite: (/** @type {{ kite?: string[] }} */ (c).kite || [])[0] || null });
       }
     }
     return [...set].filter((s) => /^[A-Z0-9][A-Z0-9&._-]{0,24}$/.test(s)).slice(0, 140).map((s) => ({ symbol: s, sector: sectorOf.get(s) || null }));
   }
 
   /** The daily part of each stock, read once a day (and again after the close). */
-  async _features(/** @type {UniverseRow[]} */ uni, /** @type {string} */ phase) {
+  async _features(/** @type {Uni[]} */ uni, /** @type {string} */ phase) {
     const day = istDate(this.now());
     const stage = phase === "post" ? "post" : "pre";
-    if (this.feat && this.feat.day === day && (this.feat.stage === "post" || this.feat.stage === stage) && uni.every((u) => u.symbol in this.feat.map)) return this.feat.map;
+    if (this.feat && this.feat.day === day && (this.feat.stage === "post" || this.feat.stage === stage) && uni.every((u) => u.symbol in /** @type {NonNullable<TopPicks["feat"]>} */ (this.feat).map)) return this.feat.map;
     const live = phase === "live";
-    /** @type {Record<string, DailyFeaturesOut>} */ const map = {};
+    /** @type {Record<string, DailyFeaturesOut | null>} */ const map = {};
     /** @type {Record<string, Today>} */ const today = {};
     let done = 0;
     this.progress = { step: "Reading each stock's daily history", done: 0, of: uni.length };
@@ -213,7 +214,7 @@ class TopPicks {
   }
 
   async _quotes(/** @type {string[]} */ symbols) {
-    const out = {};
+    /** @type {Record<string, Quote>} */ const out = {};
     for (let i = 0; i < symbols.length; i += 100) {
       try {
         const r = await this.market.quotes(symbols.slice(i, i + 100));
@@ -226,7 +227,7 @@ class TopPicks {
   }
 
   /** The market around the list: the world, the tide, the NIFTY, the sectors, the news. */
-  async _context(/** @type {UniverseRow[]} */ uni, /** @type {boolean} */ live) {
+  async _context(/** @type {Uni[]} */ uni, /** @type {boolean} */ live) {
     const m = this.market;
     /** @type {Context2} */ const ctx = { world: null, tide: null, nifty: null, sensex: null, sectors: {}, mood: null };
     await Promise.all([
@@ -255,16 +256,16 @@ class TopPicks {
             })
           : Promise.resolve(null)
       )
-        .then((/** @type {DailyFeaturesOut} */ f) => {
+        .then((/** @type {DailyFeaturesOut | null} */ f) => {
           if (f) ctx.nifty = { ret20: f.ret20, close: f.close };
         })
         .catch(() => {}),
     ]);
     if (live) {
-      const names = [...new Set(uni.map((u) => u.sector && u.sector.kite).filter(Boolean))];
+      const names = /** @type {string[]} */ ([...new Set(uni.map((u) => u.sector && u.sector.kite).filter(Boolean))]);
       const q = await this._quotes(["NIFTY 50", ...names]);
       if (q["NIFTY 50"]) ctx.nifty = { ...(ctx.nifty || {}), changePct: q["NIFTY 50"].changePct, last: q["NIFTY 50"].last };
-      for (const n of names) if (q[n] && num(q[n].changePct)) ctx.sectors[n] = q[n].changePct;
+      for (const n of names) if (q[n] && num(q[n].changePct)) /** @type {Record<string, number>} */ (ctx.sectors)[n] = q[n].changePct;
     }
     try {
       const sig = m.social ? m.social.signal() : null;
@@ -312,45 +313,46 @@ class TopPicks {
     // the first pass, on every stock
     const rows = uni.map((u) => {
       const df = feats[u.symbol] || null;
-      const lf = live ? P.liveFeatures(quotes[u.symbol], df, { minutesIn: mins }) : null;
-      const sector = u.sector ? { name: u.sector.name, vsNiftyPct: live && num(ctx.sectors[u.sector.kite]) && ctx.nifty && num(ctx.nifty.changePct) ? ctx.sectors[u.sector.kite] - ctx.nifty.changePct : null } : null;
-      const s = df ? P.score(df, lf, { niftyRet20: ctx.nifty ? ctx.nifty.ret20 : null, niftyChangePct: ctx.nifty ? ctx.nifty.changePct : null, world: ctx.world, tide: ctx.tide, sector, news: this._news(u.symbol), live, minutesIn: live ? mins : null }) : null;
+      const lf = live ? P.liveFeatures(quotes[u.symbol], /** @type {DailyFeaturesOut} */ (df), { minutesIn: mins }) : null;
+      const sector = u.sector ? { name: u.sector.name, vsNiftyPct: live && num(/** @type {Record<string, number>} */ (ctx.sectors)[/** @type {string} */ (u.sector.kite)]) && ctx.nifty && num(ctx.nifty.changePct) ? /** @type {Record<string, number>} */ (ctx.sectors)[/** @type {string} */ (u.sector.kite)] - ctx.nifty.changePct : null } : null;
+      const s = df ? P.score(df, lf, /** @type {Parameters<typeof P.score>[2]} */ ({ niftyRet20: ctx.nifty ? ctx.nifty.ret20 : null, niftyChangePct: ctx.nifty ? ctx.nifty.changePct : null, world: ctx.world, tide: ctx.tide, sector, news: this._news(u.symbol), live, minutesIn: live ? mins : null })) : null;
       const flag = s && this.flagOf ? this.flagOf(u.symbol) : null;
-      if (flag) s.excluded = flag.text;
+      if (flag) /** @type {NonNullable<typeof s>} */ (s).excluded = /** @type {{ text: string }} */ (flag).text;
       return { symbol: u.symbol, sector: u.sector ? u.sector.name : null, df, lf, s };
     });
-    const scored = rows.filter((r) => r.s);
+    const scored = /** @type {Item[]} */ (rows.filter((r) => r.s));
     // the second pass: the best twenty with the desk's engines
     const short = scored.filter((r) => !r.s.excluded).sort((a, b) => b.s.score - a.s.score).slice(0, SHORTLIST);
     this.progress = { step: "Reading the desk's engines for the shortlist", done: 0, of: short.length };
     let k = 0;
     await pool(short, 3, async (r) => {
-      const eng = { live };
-      const within = (/** @type {Promise<unknown>} */ p, /** @type {number} */ ms) => Promise.race([Promise.resolve(p), new Promise((res) => setTimeout(() => res(null), ms))]).catch(() => null);
-      const jobs = [within(this.market.verdict(r.symbol), 12000).then((v) => (eng.verdict = v)), within(typeof this.market.edge === "function" ? this.market.edge(r.symbol) : null, 12000).then((e) => (eng.edge = e))];
+      /** @type {Partial<Eng> & { live: boolean }} */ const eng = { live };
+      const within = (/** @type {Promise<unknown> | null} */ p, /** @type {number} */ ms) => Promise.race([Promise.resolve(p), new Promise((res) => setTimeout(() => res(null), ms))]).catch(() => null);
+      /** @type {Promise<unknown>[]} */ const jobs = [within(this.market.verdict(r.symbol), 12000).then((v) => (eng.verdict = /** @type {Eng["verdict"]} */ (v))), within(typeof this.market.edge === "function" ? this.market.edge(r.symbol) : null, 12000).then((e) => (eng.edge = /** @type {Eng["edge"]} */ (e)))];
       const today = istDate(this.now());
       const cached = this.plans.get(r.symbol);
       if (cached && cached.day === today && phase !== "post") eng.plan = cached.plan;
       // the intraday plan is built from completed bars: worked out once a day per name (and again after the close)
       else if (this.ai && this.ai.ensemble && typeof this.ai.ensemble.intraday === "function") {
         jobs.push(
-          within(this.ai.ensemble.intraday(r.symbol), 25000).then((p) => {
+          within(this.ai.ensemble.intraday(r.symbol), 25000).then((v) => {
+            const p = /** @type {Eng["plan"] & { available?: boolean }} */ (v);
             eng.plan = p;
             if (p && p.available !== false) this.plans.set(r.symbol, { day: phase === "post" ? session : today, plan: p });
           })
         );
       }
-      if (live && typeof this.market.pulse === "function") jobs.push(within(this.market.pulse(r.symbol), 12000).then((p) => (eng.pulse = p)));
+      if (live && typeof this.market.pulse === "function") jobs.push(within(this.market.pulse(r.symbol), 12000).then((p) => (eng.pulse = /** @type {Eng["pulse"]} */ (p))));
       await Promise.all(jobs);
-      r.s = P.deepen(r.s, eng);
+      r.s = P.deepen(r.s, /** @type {Eng} */ (eng));
       k += 1;
       this.progress = { step: "Reading the desk's engines for the shortlist", done: k, of: short.length };
     });
-    const ranked = P.rank(scored, { limit: 15 });
+    const ranked = /** @type {Item[]} */ (P.rank(/** @type {Parameters<typeof P.rank>[0]} */ (scored), { limit: 15 }));
     const prev = this._latest();
     const over = prev && prev.session === session ? { ...(prev.over || {}) } : {}; // the plans that are finished today: { "SBIN|long|804.5": "target" }
-    const list = ranked.slice(0, 10).map((/** @type {Item} */ r, /** @type {number} */ i) => this._row(r, i + 1, quotes, over));
-    const onDeck = ranked.slice(10, 15).map((r, /** @type {number} */ i) => this._row(r, 11 + i, quotes, over));
+    /** @type {RowOut[]} */ const list = ranked.slice(0, 10).map((/** @type {Item} */ r, /** @type {number} */ i) => this._row(r, i + 1, quotes, over));
+    /** @type {RowOut[]} */ const onDeck = ranked.slice(10, 15).map((/** @type {Item} */ r, /** @type {number} */ i) => this._row(r, 11 + i, quotes, over));
     const changes = this._changes(prev, list, session);
     // the AI's notes on a name stay with it through the session's re-ranks (until its next review)
     if (prev && prev.session === session) {
@@ -394,7 +396,7 @@ class TopPicks {
     const lf = r.lf || null;
     const q = quotes[r.symbol];
     // in the session: where the price stands against the plan's levels (they were set before the open)
-    let plan = r.s.plan || null;
+    /** @type {(NonNullable<FinishOut["plan"]> & { status?: string }) | null} */ let plan = r.s.plan || null;
     if (plan && lf && num(lf.last) && (plan.kind === "long" || plan.kind === "short") && num(plan.entry)) {
       const s = plan.kind === "long" ? 1 : -1;
       const x = lf.last;
@@ -448,7 +450,7 @@ class TopPicks {
     const before = new Map(prev.list.map((/** @type {ReadListRow} */ x) => [x.symbol, x.rank]));
     for (const x of list) x.move = before.has(x.symbol) ? before.get(x.symbol) - x.rank : null; // positive: up the list; null: new
     const now = new Set(list.map((x) => x.symbol));
-    const left = prev.list.filter((/** @type {ReadListRow} */ x) => !now.has(x.symbol)).map((x) => ({ symbol: x.symbol, side: x.side, rank: x.rank }));
+    const left = prev.list.filter((/** @type {ReadListRow} */ x) => !now.has(x.symbol)).map((/** @type {ReadListRow} */ x) => ({ symbol: x.symbol, side: x.side, rank: x.rank }));
     return { left, fresh: list.filter((x) => x.move === null).length };
   }
 
@@ -467,7 +469,7 @@ class TopPicks {
     const base = new Set(reviewed.symbols || []);
     const changed = snap.list.filter((x) => !base.has(x.symbol)).length;
     if (changed >= 3) return `${changed} names changed since the AI's last review`;
-    const turned = (/** @type {number} */ a, /** @type {unknown} */ b) => a && b && num(a.score) && num(b.score) && Math.sign(a.score) !== Math.sign(b.score) && Math.abs(a.score - b.score) >= 30;
+    const turned = (/** @type {{ score?: unknown } | null | undefined} */ a, /** @type {{ score?: unknown } | null | undefined} */ b) => a && b && num(a.score) && num(b.score) && Math.sign(a.score) !== Math.sign(b.score) && Math.abs(a.score - b.score) >= 30;
     if (turned(snap.context.world, reviewed.world)) return "the world's lean turned";
     if (turned(snap.context.tide, reviewed.tide)) return "the market's tide turned";
     void changes;
@@ -489,7 +491,7 @@ class TopPicks {
         deskRecord: rec.sessions >= 3 ? { sessions: rec.sessions, hitRatePct: rec.hitRate, avgMovePct: rec.avgPct, avgEdgeVsUniversePct: rec.avgEdgePct, longs: rec.longs, shorts: rec.shorts, reasonsThatPaid: P.provenReasons(rec.byReason).paid.slice(0, 5), reasonsThatLost: P.provenReasons(rec.byReason).lost.slice(0, 5) } : null,
         candidates: cands.map((x) => ({ symbol: x.symbol, deskRank: x.rank, side: x.side, score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: x.reasons.slice(0, 6), against: x.against, data: x.data, knowledge: x.knowledge && x.knowledge.notes ? x.knowledge.notes.map((/** @type {BriefNote} */ n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) : null })),
       };
-      const r = await this.ai.picksAi.review(input);
+      const r = await /** @type {AiService} */ (this.ai).picksAi.review(input);
       if (!r) throw new Error("no answer");
       if (!r.cached) this._countAi();
       const known = new Map(cands.map((x) => [x.symbol, x]));
@@ -507,11 +509,11 @@ class TopPicks {
       // the desk's order fills whatever the AI did not place
       for (const x of cands) if (!order.includes(x.symbol) && !dropped.some((d) => d.symbol === x.symbol)) order.push(x.symbol);
       const top = order.slice(0, 10);
-      const newList = top.map((s, i) => ({ ...known.get(s), rank: i + 1, deskRank: known.get(s).rank, ai: notes[s] || null }));
+      const newList = top.map((s, i) => ({ .../** @type {RowOut} */ (known.get(s)), rank: i + 1, deskRank: /** @type {RowOut} */ (known.get(s)).rank, ai: notes[s] || null }));
       const prevRanks = new Map(snap.list.map((x) => [x.symbol, x.move]));
       for (const x of newList) x.move = prevRanks.has(x.symbol) ? prevRanks.get(x.symbol) : null;
       snap.list = newList;
-      snap.onDeck = order.slice(10, 15).map((s, i) => ({ ...known.get(s), rank: 11 + i, deskRank: known.get(s).rank }));
+      snap.onDeck = order.slice(10, 15).map((s, i) => ({ .../** @type {RowOut} */ (known.get(s)), rank: 11 + i, deskRank: /** @type {RowOut} */ (known.get(s)).rank }));
       snap.ai = { at: new Date(this.now()).toISOString(), clock: clock(this.now()), by: r.by, why, phase: snap.phase, summary: r.summary, marketView: r.marketView, dropped, symbols: top, world: snap.context.world, tide: snap.context.tide };
     } catch (err) {
       snap.ai = { at: new Date(this.now()).toISOString(), clock: clock(this.now()), failed: true, why, error: String(err && err.message ? err.message : err).slice(0, 160), phase: snap.phase };
@@ -547,7 +549,7 @@ class TopPicks {
   /** Once a day: the day records older than 90 days are deleted (they were kept for ever, and all loaded at each start). */
   _pruneDays(/** @type {string} */ today) {
     if (this._prunedOn === today || typeof this.docs.remove !== "function") return;
-    this._prunedOn = today;
+    /** @type {string} */ this._prunedOn = today;
     const t = Date.parse(`${today}T00:00:00Z`);
     for (let k = 91; k <= 500; k += 1) {
       const old = new Date(t - k * 86400000).toISOString().slice(0, 10);
@@ -567,7 +569,7 @@ class TopPicks {
           last: x.last,
           summary: `Top 10 #${x.rank} for ${snap.phase === "post" ? "the next session" : "today's session"}: ${x.side.toUpperCase()}, score ${x.score}. ${x.reasons.slice(0, 2).join(" ")}${plan}${x.ai && x.ai.thesis ? ` AI: ${x.ai.thesis}` : ""}`,
           tags: { side: x.side, rank: x.rank },
-          facts: x.plan && x.plan.entry ? { entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target } : {},
+          facts: /** @type {Record<string, number>} */ (x.plan && x.plan.entry ? { entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target } : {}),
           ttlMin: snap.phase === "live" ? 30 : 720,
         });
       } catch (_) {
@@ -598,7 +600,7 @@ class TopPicks {
       if (!status.job.running && this._rsiSyncDay !== istDate(now)) {
         this._rsiSyncDay = istDate(now);
         try {
-          status = this.market.screenerStart({});
+          status = this.market.screenerStart(/** @type {{ force: boolean }} */ ({}));
         } catch (_) {
           /* the next look tries again tomorrow */
         }
@@ -606,7 +608,7 @@ class TopPicks {
       return { available: false, rule, preparing: true, status, reason: status && status.job && status.job.running ? `Downloading the NIFTY 500's daily history, ${status.job.done} of ${status.job.total} stocks — about ${Math.max(1, Math.round((status.job.etaSeconds || 0) / 60))} min. The lists appear by themselves.` : "The NIFTY 500's daily history is being prepared." };
     }
     const q = { period: rule.period, minTurnover: rule.minTurnover };
-    const [low, high] = await Promise.all([this.market.screenerRsi({ ...q, max: rule.low }), this.market.screenerRsi({ ...q, min: rule.high })]);
+    const [low, high] = await Promise.all([this.market.screenerRsi(/** @type {Parameters<MarketService["screenerRsi"]>[0]} */ (/** @type {unknown} */ ({ ...q, max: rule.low }))), this.market.screenerRsi(/** @type {Parameters<MarketService["screenerRsi"]>[0]} */ (/** @type {unknown} */ ({ ...q, min: rule.high })))]);
     const lite = (/** @type {Shape2} */ r) => ({ symbol: r.symbol, name: r.name, last: r.last, changePct: r.changePct, rsi: r.rsi, rsiPrev: r.rsiPrev, avgTurnoverCr: r.avgTurnoverCr });
     const out = {
       available: true,
@@ -615,8 +617,8 @@ class TopPicks {
       live: Boolean(high.live || low.live),
       session: high.session || low.session,
       considered: high.considered || low.considered || 0,
-      oversold: (low.rows || []).map(lite),
-      overbought: (high.rows || []).map(lite),
+      oversold: /** @type {Shape2[]} */ (/** @type {unknown} */ (low.rows || [])).map(lite),
+      overbought: /** @type {Shape2[]} */ (/** @type {unknown} */ (high.rows || [])).map(lite),
       status: high.status || low.status || null,
     };
     this._rsi = { at: now, out };
@@ -649,7 +651,7 @@ class TopPicks {
         break;
       }
     }
-    const todo = lists.filter((l) => !rec.lists.some((x) => x.session === today && x.kind === l.kind));
+    const todo = lists.filter((l) => !rec.lists.some((/** @type {ReadList} */ x) => x.session === today && x.kind === l.kind));
     if (!todo.length) return 0;
     const day = (this.feat && this.feat.day === today && this.feat.today) || {};
     const need = [...new Set(todo.flatMap((l) => l.picks.map((p) => p.symbol)))].filter((s) => !day[s]);
@@ -674,7 +676,7 @@ class TopPicks {
   _lessons() {
     const r = this.record();
     if (r.sessions < 10 || !this.ai || !this.ai.playbook) return;
-    const lines = [`Scored on ${r.sessions} sessions (${r.picks} picks), each pick from the open to the close in its direction: ${r.hitRate}% moved its way, ${r.avgPct}% on average; against the whole universe ${r.avgEdgePct > 0 ? "+" : ""}${r.avgEdgePct}% a session (beat it in ${r.beatUniverse} of ${r.sessions}).`];
+    const lines = [`Scored on ${r.sessions} sessions (${r.picks} picks), each pick from the open to the close in its direction: ${r.hitRate}% moved its way, ${r.avgPct}% on average; against the whole universe ${/** @type {number} */ (r.avgEdgePct) > 0 ? "+" : ""}${r.avgEdgePct}% a session (beat it in ${r.beatUniverse} of ${r.sessions}).`];
     if (r.longs.n) lines.push(`Longs: ${r.longs.hitRate}% of ${r.longs.n} moved their way (${r.longs.avgPct}% on average). Shorts: ${r.shorts.n ? `${r.shorts.hitRate}% of ${r.shorts.n} (${r.shorts.avgPct}%)` : "none yet"}.`);
     // 28 Dec 2026: eight picks were enough, and some reason is always first. Now 20 picks over 10 sessions, beyond luck.
     const { paid: good, lost: bad } = P.provenReasons(r.byReason);
@@ -712,7 +714,7 @@ class TopPicks {
   view() {
     const last = this._latest();
     const marked = last ? markWith(this.oneList, last.list, last.session) : null;
-    const snap = last ? { ...last, list: marked.rows } : last;
+    const snap = last ? { ...last, list: /** @type {NonNullable<typeof marked>} */ (marked).rows } : last;
     const p = this.phaseOf();
     return {
       phase: p,
@@ -745,7 +747,7 @@ class TopPicks {
       phase: snap.phase,
       forSession: snap.session,
       threeLists: marked.one ? marked.one.text : null,
-      list: snap.list.map((/** @type {MarkRow} */ x) => ({ rank: x.rank, symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: x.reasons.slice(0, 4), against: x.against, ai: x.ai || null })),
+      list: /** @type {(RowOut & MarkRow)[]} */ (/** @type {unknown} */ (snap.list)).map((x) => ({ rank: x.rank, symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: /** @type {string[]} */ (x.reasons).slice(0, 4), against: x.against, ai: x.ai || null })),
       left: snap.left,
       market: snap.context,
       ai: snap.ai && !snap.ai.failed ? { by: snap.ai.by, at: snap.ai.clock, summary: snap.ai.summary } : null,
@@ -814,19 +816,19 @@ module.exports = { TopPicks, PicksError, SECTION };
 /** @typedef {import("./market/situation").BriefNote} BriefNote */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").DayBar} DayBar */
-/** @typedef {{ symbol: string, sector: string | null, df?: DailyFeaturesOut, lf?: LiveFeaturesOut | null, s: FinishOut }} Item */
-/** @typedef {NonNullable<ReturnType<TopPicks["universe"]>>[number] & { df?: DailyFeaturesOut, lf?: LiveFeaturesOut | null, s: FinishOut }} UniverseRow */
+/** @typedef {{ symbol: string, sector: string | null, df?: DailyFeaturesOut | null, lf?: LiveFeaturesOut | null, s: FinishOut }} Item */
+/** @typedef {NonNullable<ReturnType<TopPicks["universe"]>>[number]} UniverseRow */
 /** @typedef {{ last: number, prevClose: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number }} Quote */
 /** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ available: boolean, lean: { score: number, word: string, firm: boolean }, headline: string }} Shape */
+/** @typedef {{ available: boolean, lean: { score: number, word: string, firm: boolean, record?: { proven?: boolean } }, headline: string }} Shape */
 /** @typedef {{ thesis: string, risk: string, confidence: string, carried?: boolean }} Ai */
 /** @typedef {NonNullable<ReturnType<TopPicks["_row"]>> & { eligible?: boolean, why?: string, rankScore?: number, chance?: null, chanceProven?: boolean, band?: ItemBand, price?: number, levels?: LevelsForOut, forecast?: ForecastOut | null, move?: number | null, deskRank?: number, ai?: Ai | null, agree?: StatusOfOut }} RowOut */
-/** @typedef {{ id: string, at: string, clock: string, phase: string, session: string, trigger?: string, list: RowOut[], onDeck: unknown[], left?: unknown[], over?: Record<string, string>, context: Context2, stats: Stats, ai?: Ai2 | null }} Snap */
-/** @typedef {{ world: World | null, tide: { score: number, label: string } | null, nifty: Nifty | null, sensex: { last: number, changePct: number } | null, mood: { label: string, score: number } | null, sectors?: Record<string, never> }} Context2 */
-/** @typedef {{ score: number, word: string, firm: boolean, headline: string }} World */
-/** @typedef {{ ret20: number, close: number, changePct?: number, last?: number }} Nifty */
+/** @typedef {{ id: string, at: string, clock: string, phase: string, session: string, trigger?: string, list: RowOut[], onDeck: RowOut[], left?: unknown[], over?: Record<string, string>, context: Context2, stats: Stats, ai?: Ai2 | null }} Snap */
+/** @typedef {{ world: World | null, tide: { score: number, label: string } | null, nifty: Nifty | null, sensex: { last: number, changePct: number } | null, mood: { label: string, score: number } | null, sectors?: Record<string, number> }} Context2 */
+/** @typedef {{ score: number, word: string, firm: boolean, headline: string, proven?: boolean }} World */
+/** @typedef {{ ret20?: number | null, close?: number, changePct?: number, last?: number }} Nifty */
 /** @typedef {{ universe?: number, scored?: number, excluded?: number, ms?: number }} Stats */
-/** @typedef {{ at: string, clock: string, by: string, why: string, phase: string, summary: string, marketView: string, dropped: { symbol: string, why: string }[], symbols: string[], world: World, tide: { score: number, label: string } | null, carried?: boolean }} Ai2 */
+/** @typedef {{ at: string, clock: string, by?: string, why: string, phase: string, summary?: string, marketView?: string, dropped?: { symbol: string, why: string }[], symbols?: string[], world?: World | null, tide?: { score: number, label: string } | null, carried?: boolean, failed?: boolean, error?: string }} Ai2 */
 /** @typedef {NonNullable<ReturnType<TopPicks["_changes"]>>} ChangesOut */
 /** @typedef {{ symbol: string, name: string, last: number, changePct: number, rsi: number, rsiPrev: number, avgTurnoverCr: number }} Shape2 */
 /** @typedef {{ available: boolean, decision: { kind: string, why: string }, plans: Plans, record: { lean: Lean2 } }} Plan */
@@ -837,6 +839,9 @@ module.exports = { TopPicks, PicksError, SECTION };
 /** @typedef {{ available: boolean, rule: Rule, preparing?: boolean, status?: { ready: boolean, job: Job } | null, reason?: string, at?: string, live?: boolean, session?: string, considered?: number, oversold?: Shape2[], overbought?: Shape2[] }} RsiExtremesResult */
 /** @typedef {{ period: number, low: number, high: number, minTurnover: number }} Rule */
 /** @typedef {{ running: boolean, done: number, total: number, etaSeconds: number }} Job */
-/** @typedef {{ available: boolean, madeAt: string, phase: string, forSession: string, threeLists: string, list: ListRow[], left: undefined, market: undefined, ai: null, record: RecordT, note: string, reason?: undefined }} BriefResult */
+/** @typedef {{ available: boolean, madeAt?: string, phase?: string, forSession?: string, threeLists?: string | null, list?: unknown[], left?: unknown, market?: unknown, ai?: { by?: string, at?: string, summary?: string } | null, record?: RecordT | null, note?: string, reason?: string }} BriefResult */
 /** @typedef {{ rank: number | null, symbol: string, side: string, allLists: string, score: number, sector: undefined, last: undefined, changePct: undefined, plan: ReadListRowPlan, reasons: string[], against: string[], ai: null }} ListRow */
-/** @typedef {{ sessions: number, hitRatePct: number, avgMovePct: number, avgEdgeVsUniversePct: number }} RecordT */
+/** @typedef {{ sessions: number, hitRatePct: number | null, avgMovePct: number | null, avgEdgeVsUniversePct: number | null }} RecordT */
+/** @typedef {import("./market/picks").Eng} Eng */
+/** @typedef {{ id: string, name: string, kite: string | null }} SectorRef */
+/** @typedef {{ symbol: string, sector: SectorRef | null }} Uni a stock of the universe */

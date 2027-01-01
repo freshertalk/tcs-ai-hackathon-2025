@@ -21,8 +21,8 @@ const MULT_RANGE = [0.5, 2.5]; // riskguardian/trail.js LIMITS.mult
 const GOAL_RANGE = [0.25, 20]; // trading/discipline.js
 
 const newId = () => `c${crypto.randomBytes(6).toString("hex")}`;
-const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const { num: isNum } = require("../figures");
+const rs = (/** @type {number} */ x) => `₹${upTo2(Math.round(Number(x) * 100) / 100)}`;
+const { num: isNum, upTo2 } = require("../figures");
 /** @returns {import("../types/chat").NoAnswer} */
 const refusal = (/** @type {string} */ code, /** @type {string} */ text) => ({ type: "refusal", code, text });
 const clamp = (/** @type {number} */ x, /** @type {number[]} */ [lo, hi]) => Math.min(hi, Math.max(lo, x));

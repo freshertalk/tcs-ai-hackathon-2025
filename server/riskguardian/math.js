@@ -35,7 +35,7 @@ function toTick(/** @type {number} */ price, /** @type {number} */ tick, /** @ty
  * A coarser grid than the real one is still a valid grid, so this can never produce a price the exchange rejects for its tick.
  */
 function tickFromQuotes(/** @type {number[]} */ prices) {
-  const g = (/** @type {number} */ a, /** @type {number} */ b) => (b ? g(b, a % b) : a);
+  /** @type {(a: number, b: number) => number} */ const g = (a, b) => (b ? g(b, a % b) : a);
   const ps = (prices || []).filter((x) => num(x) && x > 0).map(paise);
   if (ps.length < 2) return null;
   const step = ps.reduce((a, b) => g(a, b));
@@ -85,7 +85,7 @@ function atrSeries(/** @type {Bar[]} */ bars, /** @type {number} */ n = 14) {
   let a = mean(tr.slice(0, n));
   out[n - 1] = a;
   for (let i = n; i < bars.length; i++) {
-    a = (a * (n - 1) + tr[i]) / n;
+    a = (Number(a) * (n - 1) + tr[i]) / n;
     out[i] = a;
   }
   return out;
@@ -200,7 +200,7 @@ function supertrend(/** @type {Bar[]} */ bars, /** @type {number} */ n = 10, /**
 /** One-minute bars joined into N-minute bars that start at 9:15 IST, per day. A bar still forming is included, flagged `open`. */
 function aggregate(/** @type {Bar[]} */ bars, /** @type {number} */ minutes) {
   /** @type {Bar[]} */ const out = [];
-  let cur = null;
+  /** @type {(Bar & { v: number, n: number }) | null} */ let cur = null;
   let key = "";
   for (const b of bars || []) {
     if (!b || !num(b.h) || !num(b.l) || !num(b.c)) continue;
@@ -211,6 +211,7 @@ function aggregate(/** @type {Bar[]} */ bars, /** @type {number} */ minutes) {
       const start = b.t - ((((istMinute(b.t) - OPEN_MIN) % minutes) + minutes) % minutes) * 60000;
       cur = { t: start, o: num(b.o) ? b.o : b.c, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0, n: 1 };
     } else {
+      if (!cur) continue; // never: a key was set, so a bar is open
       cur.h = Math.max(cur.h, b.h);
       cur.l = Math.min(cur.l, b.l);
       cur.c = b.c;
@@ -234,7 +235,7 @@ function byDay(/** @type {Bar2[]} */ bars) {
 }
 
 /** Volume-weighted average price of the bars given (one session). */
-function vwap(/** @type {unknown} */ bars) {
+function vwap(/** @type {Bar[]} */ bars) {
   let pv = 0;
   let v = 0;
   for (const b of bars || []) {
@@ -311,6 +312,6 @@ module.exports = { IST_MS, OPEN_MIN, num, clamp, round2, sum, mean, istDay, istM
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar2 */
 /** @typedef {NonNullable<ReturnType<typeof aggregate>>[number]} AggregateRow */
-/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n?: number }} Bar */
+/** One bar; `n` counts the one-minute bars joined into it. @typedef {import("../types/market").Bar & { n?: number }} Bar */
 /** @typedef {NonNullable<ReturnType<typeof supertrend>>[number]} SupertrendRow */
 /** @typedef {{ i: number, t: number, price: number, kind: string, seen: number, open?: boolean }} Pt */

@@ -210,7 +210,7 @@ const cell = (/** @type {unknown} */ v) => {
 };
 
 /** An object as one flat row: nested objects become "a.b" columns, lists stay as JSON in one cell. */
-function flatten(/** @type {unknown} */ obj, /** @type {string} */ prefix = "", /** @type {unknown} */ out = {}, /** @type {number} */ depth = 0) {
+function flatten(/** @type {unknown} */ obj, /** @type {string} */ prefix = "", /** @type {Record<string, unknown>} */ out = {}, /** @type {number} */ depth = 0) {
   for (const [k, v] of Object.entries(obj || {})) {
     const key = prefix ? `${prefix}.${k}` : k;
     if (v && typeof v === "object" && !Array.isArray(v) && depth < 3) flatten(v, key, out, depth + 1);
@@ -222,7 +222,7 @@ function flatten(/** @type {unknown} */ obj, /** @type {string} */ prefix = "", 
 /** A list of records as a spreadsheet (at most 300 columns: the rest is in the JSON download). */
 function toCsv(/** @type {unknown[]} */ items) {
   const rows = items.map((it) => flatten(it));
-  const cols = [];
+  /** @type {string[]} */ const cols = [];
   /** @type {Set<string>} */ const seen = new Set();
   for (const r of rows) {
     for (const k of Object.keys(r)) {
@@ -238,7 +238,7 @@ function toCsv(/** @type {unknown[]} */ items) {
 }
 
 /** One stock's stored bars as a spreadsheet. */
-function barsCsv(/** @type {string} */ symbol, /** @type {unknown} */ bars, /** @type {unknown} */ header = true) {
+function barsCsv(/** @type {string} */ symbol, /** @type {import("./types/market").Bar[]} */ bars, /** @type {boolean} */ header = true) {
   const out = header ? ["symbol,date,time,open,high,low,close,volume"] : [];
   for (const b of bars) {
     const t = istStamp(b.t);
@@ -295,7 +295,7 @@ async function writeBackup(/** @type {FileDocs} */ docs, /** @type {string} */ f
   return { counts, bytes: fs.statSync(file).size };
 }
 
-async function eachLine(/** @type {string} */ file, /** @type {(e: Obj) => void} */ fn) {
+async function eachLine(/** @type {string} */ file, /** @type {(e: any) => void} */ fn) {
   const rl = readline.createInterface({
     input: fs.createReadStream(file).pipe(zlib.createGunzip()),
     crlfDelay: Infinity,
@@ -308,25 +308,25 @@ async function eachLine(/** @type {string} */ file, /** @type {(e: Obj) => void}
 
 /** Read a backup through without changing anything: is it whole, and what is in it? */
 async function inspect(/** @type {string} */ file) {
-  /** @type {Obj | null} */ let meta = null;
-  /** @type {{ kind: string, counts: Counts } | null} */ let end = null;
+  let meta = /** @type {Obj | null} */ (null);
+  let end = /** @type {Obj | null} */ (null);
   /** @type {Record<string, number>} */ const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
-  /** @type {Counts} */ const names = {
+  /** @type {Record<string, Set<string>>} */ const names = {
     doc: new Set(),
     log: new Set(),
     item: new Set(),
     cold: new Set(),
     own: new Set(),
   };
-  await eachLine(file, (e) => {
+  await eachLine(file, (/** @type {Obj} */ e) => {
     if (e.kind === "meta") meta = e;
     else if (e.kind === "end") end = e;
     else if (counts[e.kind] !== undefined) {
       counts[e.kind] += 1;
-      names[e.kind].add(e.name);
+      names[e.kind].add(/** @type {string} */ (e.name));
     }
   });
-  const whole = Boolean(meta && end && ["doc", "log", "item", "cold"].every((k) => (end.counts[k] || 0) === counts[k]));
+  const whole = Boolean(meta && end && ["doc", "log", "item", "cold"].every((k) => (/** @type {Record<string, number>} */ (/** @type {Obj} */ (end).counts)[k] || 0) === counts[k]));
   return {
     whole,
     meta,
@@ -342,21 +342,21 @@ async function inspect(/** @type {string} */ file) {
  * @param opts - { dryRun, only: ["doc","log","item","cold"] }
  * @returns {Promise<RestoreResult>}
  */
-async function restore(/** @type {string} */ file, /** @type {MongoDocs | FileDocs} */ docs, /** @type {{ dryRun?: boolean, only?: null }} */ { dryRun = false, only = null } = {}) {
+async function restore(/** @type {string} */ file, /** @type {MongoDocs | FileDocs} */ docs, /** @type {{ dryRun?: boolean, only?: string[] | null }} */ { dryRun = false, only = null } = {}) {
   const seen = await inspect(file);
   if (!seen.whole) throw new Error("This backup file is incomplete (it has no proper end): nothing was changed.");
-  if (seen.meta.format !== FORMAT) throw new Error(`This backup is of format ${seen.meta.format}; this server reads format ${FORMAT}.`);
+  if (/** @type {Obj} */ (seen.meta).format !== FORMAT) throw new Error(`This backup is of format ${/** @type {Obj} */ (seen.meta).format}; this server reads format ${FORMAT}.`);
   const want = (/** @type {string} */ k) => !only || only.includes(k);
-  /** @type {Counts} */ const done = { doc: 0, log: 0, item: 0, cold: 0, own: 0, skippedLogs: [] };
+  /** @type {Done} */ const done = { doc: 0, log: 0, item: 0, cold: 0, own: 0, skippedLogs: [] };
   if (dryRun) return { ...seen, dryRun: true, done };
-  /** @type {Map<string, unknown>} */ const logOpen = new Map(); // log name → may it be restored (was empty at the start)
-  let batch = [];
+  /** @type {Map<string, boolean>} */ const logOpen = new Map(); // log name → may it be restored (was empty at the start)
+  /** @type {Parameters<FileDocs["putItems"]>[1]} */ let batch = [];
   let batchName = "";
   const flushItems = () => {
     if (batch.length) docs.putItems(batchName, batch);
     batch = [];
   };
-  await eachLine(file, async (e) => {
+  await eachLine(file, async (/** @type {Line} */ e) => {
     if (e.kind === "doc" && want("doc")) {
       docs.write(e.name, e.v);
       done.doc += 1;
@@ -365,14 +365,14 @@ async function restore(/** @type {string} */ file, /** @type {MongoDocs | FileDo
         flushItems();
         batchName = e.name;
       }
-      batch.push(e.v);
+      batch.push(/** @type {Parameters<FileDocs["putItems"]>[1][number]} */ (e.v));
       done.item += 1;
     } else if (e.kind === "cold" && want("cold")) {
-      await docs.coldPut(e.name, e.id, e.v);
+      await docs.coldPut(e.name, /** @type {string} */ (e.id), e.v);
       done.cold += 1;
     } else if (e.kind === "own" && want("own")) {
-      if (typeof docs.ownPut !== "function") return; // the file store keeps these in files of its own
-      await docs.ownPut(e.name, e.id, e.v);
+      if (typeof (/** @type {Own} */ (docs).ownPut) !== "function") return; // the file store keeps these in files of its own
+      await /** @type {MongoDocs} */ (docs).ownPut(e.name, /** @type {string} */ (e.id), e.v);
       done.own += 1;
     } else if (e.kind === "log" && want("log")) {
       if (!logOpen.has(e.name)) {
@@ -418,11 +418,11 @@ class Vault {
     };
   }
 
-  setSettings(/** @type {{ auto: boolean, keep: number }} */ input = {}) {
+  setSettings(/** @type {{ auto?: boolean, keep?: number }} */ input = {}) {
     const cur = this.settings();
     const next = {
       auto: typeof input.auto === "boolean" ? input.auto : cur.auto,
-      keep: Number.isInteger(input.keep) && input.keep >= 1 && input.keep <= 30 ? input.keep : cur.keep,
+      keep: Number.isInteger(input.keep) && Number(input.keep) >= 1 && Number(input.keep) <= 30 ? Number(input.keep) : cur.keep,
     };
     this.docs.write(SETTINGS, next);
     this._rev += 1;
@@ -438,7 +438,7 @@ class Vault {
   /* --------------------------------------------------------------------------- backups */
   /** The backups on the server's disk, newest first. */
   list() {
-    let files = [];
+    /** @type {string[]} */ let files = [];
     try {
       files = fs.readdirSync(this.dir).filter((f) => FILE_RE.test(f));
     } catch (_) {
@@ -448,7 +448,7 @@ class Vault {
       .map((f) => {
         const st = fs.statSync(path.join(this.dir, f));
         // when it was made is in its name (India time): a copied or touched file keeps its true age
-        const m = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})/.exec(f);
+        const m = /** @type {RegExpExecArray} */ (/(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})/.exec(f));
         return {
           file: f,
           bytes: st.size,
@@ -486,7 +486,7 @@ class Vault {
 
   /** Half-written backups of a server that stopped in the middle of one: nothing ever finished or removed them. */
   _sweep() {
-    let names = [];
+    /** @type {string[]} */ let names = [];
     try {
       names = fs.readdirSync(this.dir);
     } catch (_) {
@@ -550,7 +550,7 @@ class Vault {
     try {
       const x = await inspect(path.join(this.dir, newest.file));
       const n = Object.values(x.counts).reduce((a, b) => a + b, 0);
-      const ok = x.whole && x.meta.format === FORMAT && n > 0;
+      const ok = x.whole && /** @type {Obj} */ (x.meta).format === FORMAT && n > 0;
       r = { ok, text: ok ? `${n.toLocaleString("en-IN")} records read` : x.whole ? "it holds nothing this server can restore" : "it is cut short" };
     } catch (err) {
       r = { ok: false, text: `it could not be read (${err.message || err})` };
@@ -656,8 +656,8 @@ class Vault {
       });
     }
     // the option tape (4 Dec 2026)
-    if (this.options) {
-      const st = this.options.status();
+    if (/** @type {Watched} */ (this).options) {
+      const st = /** @type {Recorded} */ (/** @type {Watched} */ (this).options).status();
       out.push({
         id: "options",
         group: "Recorded market data",
@@ -667,7 +667,7 @@ class Vault {
         unit: "sessions",
         kb: st.stored.kb,
         links: st.stored.sessions ? [{ label: "All sessions' chain summaries (CSV, compressed)", href: "/api/admin/vault/options.csv.gz" }] : [],
-        days: st.days.map((/** @type {string} */ d) => ({ date: d.date, minutes: d.readings, kb: d.kb, href: `/api/admin/vault/options/${d.date}` })),
+        days: st.days.map((d) => ({ date: d.date, minutes: d.readings, kb: d.kb, href: `/api/admin/vault/options/${d.date}` })),
       });
     }
     // every list
@@ -843,15 +843,16 @@ module.exports = {
 /** @typedef {import("./types/records").Stored} ReadSettings */
 /** @typedef {import("./types/records").Stored} ReadUsers */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ kind: string, app?: string, format?: number, at?: string, store?: string, name: string, v: string | Shape, counts?: Counts, id?: string }} Obj */
+/** @typedef {{ kind: string, app?: string, format?: number, at?: string, store?: string, name?: string, v?: import("./types/records").Stored, counts?: Record<string, number>, id?: string }} Obj  one line of a backup */
+/** @typedef {Obj & { name: string }} Line  a line that holds a record */
 /** @typedef {{ email: string, addedBy: string, addedAt: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Admin */
 /** @typedef {{ settings?: ReadSettings, admins?: Admin[], users?: ReadUsers, audit?: ReadAuditRow[], requests?: unknown[], market?: MarketService, trading?: TradingService, id?: string, name?: string, size?: number, data?: { $b64: string }, owner?: string, messages?: { role: string, text: string }[] }} Shape */
-/** @typedef {{ doc: number | Set<string>, log: Log, item: number | Set<string>, cold: number | Set<string>, own: number | Set<string>, skippedLogs: unknown[] }} Counts */
+/** @typedef {{ doc: number, log: number, item: number, cold: number, own: number, skippedLogs: string[] }} Done  what a restore put back */
+/** @typedef {{ ownPut?: unknown }} Own */
+/** @typedef {Vault & { options?: Recorded }} Watched  app.js adds options */
+/** @typedef {{ status: () => { what: string, stored: { sessions: number, kb: number }, days: { date: string, readings: number, kb: number }[] } }} Recorded  the option recorder */
 /** @typedef {{ docs: FileDocs, dataDir: string, recorder?: Recorder | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, group: string, title: string, what: string, rows: number, unit: string, kb: number | null, links: ScreenLinkOut[], days?: unknown[], stocks?: unknown[] }} Shape2 */
+/** @typedef {{ id: string, group: string, title: string, what: string, rows: number, unit: string, kb: number | null, links: ScreenLinkOut[], days?: unknown[], stocks?: unknown[], name?: string }} Shape2 */
 /** @typedef {{ trigger: string, file: string, startedAt: string, finishedAt: string | null, error: string, bytes: number, counts: WriteBackupCounts | null, promise?: Promise<unknown> }} Job */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof writeBackup>>>["counts"]>} WriteBackupCounts */
-/** @typedef {{ whole: boolean, meta: InspectMeta, counts: InspectCounts, names: InspectNames, dryRun: boolean, done: Counts }} RestoreResult */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["meta"]>} InspectMeta */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["counts"]>} InspectCounts */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["names"]>} InspectNames */
+/** @typedef {Awaited<ReturnType<typeof inspect>> & { dryRun: boolean, done: Done }} RestoreResult */

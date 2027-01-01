@@ -87,7 +87,7 @@ const dateIn = (/** @type {string} */ ym, /** @type {number} */ day) => {
 };
 const daysBetween = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
-/** @param {string | number | undefined} v @param {string} what @param {{ min?: number, max?: number, optional?: boolean }} [o2] */
+/** @param {string | number | null | undefined} v @param {string} what @param {{ min?: number, max?: number, optional?: boolean }} [o2] */
 function money(v, what, { min = 0, max = MAX_AMOUNT, optional = false } = {}) {
   const raw = typeof v === "string" ? v.replace(/[₹,\s]/g, "") : v;
   if (raw === "" || raw === null || raw === undefined) {
@@ -108,15 +108,15 @@ function rateOf(/** @type {string | number} */ v) {
 
 /** What was typed, as a loan's terms — or a LoanError saying, in words, what is wrong. */
 function cleanLoan(/** @type {Input} */ input, /** @type {number} */ now = Date.now()) {
-  const b = input && typeof input === "object" ? input : {};
+  const b = /** @type {Input} */ (input && typeof input === "object" ? input : {});
   const today = istDate(now);
   const name = text(b.name, 80);
   if (!name) throw new LoanError("Give the loan a name (the lender, or what it is for).");
   const openingDate = String(b.openingDate || "");
   if (!realDate(openingDate)) throw new LoanError("Choose the day the loan was opened.");
   if (openingDate < "1970-01-01" || openingDate > istDate(now + 366 * 86400000)) throw new LoanError("Check the opening date.");
-  const totalAmount = money(b.totalAmount, "the total loan amount", { min: 1 });
-  const rate = rateOf(b.rate);
+  const totalAmount = /** @type {number} */ (money(b.totalAmount, "the total loan amount", { min: 1 }));
+  const rate = rateOf(/** @type {string | number} */ (b.rate));
   const emiAmount = money(b.emiAmount, "the EMI amount", { min: 1, max: totalAmount * 2 });
   const firstEmiDate = String(b.firstEmiDate || "");
   if (!realDate(firstEmiDate)) throw new LoanError("Choose the date of the first EMI to keep in this book.");
@@ -135,22 +135,22 @@ function cleanLoan(/** @type {Input} */ input, /** @type {number} */ now = Date.
 
 /** Money from a person: only who, when, how much and a word about it. */
 function cleanCash(/** @type {Input} */ input, /** @type {number} */ now = Date.now()) {
-  const b = input && typeof input === "object" ? input : {};
+  const b = /** @type {Input} */ (input && typeof input === "object" ? input : {});
   const name = text(b.name, 80);
   if (!name) throw new LoanError("Write who the money is from.");
   const openingDate = String(b.openingDate || "");
   if (!realDate(openingDate)) throw new LoanError("Choose the day you took it.");
   if (openingDate < "1970-01-01" || openingDate > istDate(now + 86400000)) throw new LoanError("Check the date you took it.");
-  const totalAmount = money(b.totalAmount, "the amount", { min: 1 });
+  const totalAmount = /** @type {number} */ (money(b.totalAmount, "the amount", { min: 1 }));
   return { name, openingDate, totalAmount, remarks: text(b.remarks, 500) };
 }
-function cleanPayment(/** @type {{ date: string, amount: number, note?: string }} */ input, /** @type {AllRow} */ loan, /** @type {number} */ now = Date.now()) {
-  const b = input && typeof input === "object" ? input : {};
+function cleanPayment(/** @type {{ date: string, amount: number, note?: string }} */ input, /** @type {Loan} */ loan, /** @type {number} */ now = Date.now()) {
+  const b = /** @type {typeof input} */ (input && typeof input === "object" ? input : {});
   const date = String(b.date || "");
   if (!realDate(date)) throw new LoanError("Choose the day you paid.");
   if (date < loan.openingDate) throw new LoanError("A repayment cannot be before the day you took the money.");
   if (date > istDate(now + 86400000)) throw new LoanError("A repayment cannot be in the future.");
-  const amount = money(b.amount, "the amount paid", { min: 0.01 });
+  const amount = /** @type {number} */ (money(b.amount, "the amount paid", { min: 0.01 }));
   return { date, amount, note: text(b.note, 200) };
 }
 const isCash = (/** @type {AllRow} */ loan) => loan.type === "cash";
@@ -158,13 +158,13 @@ const paidBackOf = (/** @type {AllRow} */ loan) => r2((loan.payments || []).redu
 
 /** A lender's schedule as one entry a month (two instalments in a month are added together). */
 function planByMonth(/** @type {Row[]} */ rows) {
-  /** @type {Map<string, Row>} */ const out = new Map();
+  /** @type {Map<string, Row & { month: string }>} */ const out = new Map();
   for (const x of rows) {
     const month = x.date.slice(0, 7);
     const had = out.get(month);
     if (!had) out.set(month, { ...x, month });
     else {
-      const sum = (/** @type {unknown} */ k) => (had[k] === null || x[k] === null ? null : r2(had[k] + x[k]));
+      const sum = (/** @type {"principal" | "interest"} */ k) => (had[k] === null || x[k] === null ? null : r2(/** @type {number} */ (had[k]) + /** @type {number} */ (x[k])));
       out.set(month, { ...had, date: x.date, emi: r2(had.emi + x.emi), principal: sum("principal"), interest: sum("interest"), closing: x.closing });
     }
   }
@@ -182,18 +182,18 @@ function cleanPlan(/** @type {Input2} */ input) {
   if (rows.length < 2) throw new LoanError("That schedule has fewer than two instalments.");
   if (rows.length > MAX_MONTHS) throw new LoanError(`A schedule holds at most ${MAX_MONTHS} instalments.`);
   if (rows.some((x) => typeof x.principal !== "number" || typeof x.interest !== "number" || x.principal < 0 || x.interest < 0)) throw new LoanError("The schedule’s principal and interest are not worked out yet: give the loan amount or the rate first.");
-  const sorted = [...rows].sort((a, b) => (a.date < b.date ? -1 : 1)).map((x, i) => ({ no: Number(x.no) || i + 1, date: x.date, emi: r2(x.emi), principal: r2(x.principal), interest: r2(x.interest), closing: x.closing === null || x.closing === undefined ? null : r2(x.closing), rate: x.rate || null }));
+  const sorted = [...rows].sort((a, b) => (a.date < b.date ? -1 : 1)).map((x, i) => ({ no: Number(x.no) || i + 1, date: x.date, emi: r2(x.emi), principal: r2(/** @type {number} */ (x.principal)), interest: r2(/** @type {number} */ (x.interest)), closing: x.closing === null || x.closing === undefined ? null : r2(x.closing), rate: x.rate || null }));
   const first = planByMonth(sorted)[0];
-  const amount = Number(input.amount) > 0 ? r2(Number(input.amount)) : r2((first.closing || 0) + first.principal);
+  const amount = Number(input.amount) > 0 ? r2(Number(input.amount)) : r2((first.closing || 0) + /** @type {number} */ (first.principal));
   const rate = input.rate !== null && input.rate !== undefined && Number(input.rate) >= 0 && Number(input.rate) <= 100 ? Number(input.rate) : null;
   return { rows: sorted, how: ["lender", "balance", "computed", "ai-columns"].includes(input.how) ? input.how : "lender", amount, rate, docId: input.docId || null, uploadedAt: input.uploadedAt || null };
 }
 
 /** One month's EMI split into principal and interest, by the loan's way, on the balance before it. */
-function splitOf(/** @type {Input} */ loan, /** @type {Month} */ row, /** @type {number} */ before) {
+function splitOf(/** @type {Loan} */ loan, /** @type {Month} */ row, /** @type {number} */ before) {
   if (loan.method === "emi") return { principal: null, interest: null };
   if (loan.method === "schedule" && typeof row.principal === "number") return { principal: r2(Math.min(before, row.principal)), interest: r2(row.interest || 0) };
-  const interest = r2((before * row.rate) / 1200);
+  const interest = r2((before * /** @type {number} */ (row.rate)) / 1200);
   return { principal: r2(Math.min(before, Math.max(0, row.emi - interest))), interest: r2(Math.min(row.emi, interest)) };
 }
 
@@ -201,26 +201,29 @@ function splitOf(/** @type {Input} */ loan, /** @type {Month} */ row, /** @type 
  * The rows with what is owed worked out down the months.
  * @returns the rows, each with { principal, interest (this EMI's split; null with no split), before, reduced, outstanding }
  */
-function schedule(/** @type {Input} */ loan) {
-  let balance = loan.startBalance;
+function schedule(/** @type {Loan} */ loan) {
+  let balance = /** @type {number} */ (loan.startBalance);
   return [...(loan.months || [])]
     .sort((a, b) => (a.month < b.month ? -1 : 1))
     .map((row) => {
       const before = balance;
       const split = splitOf(loan, row, before);
-      if (row.paid) balance = r2(balance - Math.min(balance, loan.method === "emi" ? row.emi : split.principal));
+      if (row.paid) balance = r2(balance - Math.min(balance, /** @type {number} */ (loan.method === "emi" ? row.emi : split.principal)));
       if (row.extra > 0) balance = r2(balance - Math.min(balance, row.extra));
       if (row.bankBalance !== null && row.bankBalance !== undefined) balance = row.bankBalance;
       return { ...row, ...split, before, reduced: r2(before - balance), outstanding: balance };
     });
 }
 
-/** The months still to come: from the lender's schedule, or projected month by month from what is owed now. */
-function upcomingOf(/** @type {AllRow} */ loan, /** @type {Month[]} */ rows, /** @type {number} */ outstanding) {
+/**
+ * The months still to come: from the lender's schedule, or projected month by month from what is owed now.
+ * @returns {Entry[]}
+ */
+function upcomingOf(/** @type {Loan} */ loan, /** @type {Month[]} */ rows, /** @type {number} */ outstanding) {
   if (!(outstanding > 0)) return [];
   const last = rows.length ? rows[rows.length - 1].month : null;
-  if (loan.method === "schedule" && loan.plan) return planByMonth(loan.plan.rows).filter((/** @type {Row} */ x) => (last ? x.month > last : true)).map((/** @type {Row} */ x) => ({ month: x.month, date: x.date, emi: x.emi, principal: x.principal, interest: x.interest, closing: x.closing }));
-  /** @type {Row[]} */ const out = [];
+  if (loan.method === "schedule" && loan.plan) return planByMonth(loan.plan.rows).filter((x) => (last ? x.month > last : true)).map((x) => ({ month: x.month, date: x.date, emi: x.emi, principal: x.principal, interest: x.interest, closing: x.closing }));
+  /** @type {(Row & { month: string })[]} */ const out = [];
   let ym = last ? nextMonth(last) : loan.firstEmiDate.slice(0, 7);
   let bal = outstanding;
   for (let i = 0; i < MAX_MONTHS && bal > 0.005; i += 1, ym = nextMonth(ym)) {
@@ -253,7 +256,7 @@ function payoff(/** @type {number} */ balance, /** @type {number} */ rate, /** @
 }
 
 /** A cash loan as the page shows it. */
-function cashViewOf(/** @type {AllRow} */ loan) {
+function cashViewOf(/** @type {Loan} */ loan) {
   const { months, history, payments, ...terms } = loan;
   void months;
   const paid = paidBackOf(loan);
@@ -283,10 +286,10 @@ function cashViewOf(/** @type {AllRow} */ loan) {
 
 /**
  * One loan as the page shows it: its rows and the figures worked out from them.
- * @returns {Input}
+ * @returns {View}
  */
-function viewOf(/** @type {AllRow} */ loan, /** @type {number} */ now) {
-  if (isCash(loan)) return cashViewOf(loan);
+function viewOf(/** @type {Loan} */ loan, /** @type {number} */ now) {
+  if (isCash(loan)) return /** @type {View} */ (/** @type {unknown} */ (cashViewOf(loan)));
   const today = istDate(now);
   const plain = schedule(loan);
   const outstanding = plain.length ? plain[plain.length - 1].outstanding : loan.startBalance;
@@ -297,25 +300,25 @@ function viewOf(/** @type {AllRow} */ loan, /** @type {number} */ now) {
   const upcoming = upcomingOf(loan, rows, outstanding);
   const unpaid = closed ? [] : rows.filter((x) => !x.paid);
   // the next instalment to pay: the oldest unpaid row, else the one after the last row made so far
-  let next = unpaid[0] || null;
+  /** @type {(Entry & { coming?: boolean }) | null} */ let next = unpaid[0] || null;
   if (!closed && !next && upcoming[0]) next = { ...upcoming[0], coming: true };
   const paidRows = rows.filter((x) => x.paid);
   const split = loan.method !== "emi";
   const atRate = payoff(outstanding, loan.rate, loan.emiAmount);
-  const sum = (/** @type {Month[]} */ list, /** @type {(x: Month) => number} */ f) => r2(list.reduce((a, x) => a + (f(x) || 0), 0));
+  const sum = (/** @type {Entry[]} */ list, /** @type {(x: Entry) => number | null | undefined} */ f) => r2(list.reduce((a, x) => a + (f(x) || 0), 0));
   // the interest still to be paid: the schedule's own for the months not ticked and to come, else the reducing balance's
   const interestRemaining = !split ? null : closed ? 0 : loan.method === "schedule" ? r2(sum(unpaid, (x) => x.interest) + sum(upcoming, (x) => x.interest)) : atRate ? atRate.interest : null;
   let left = 0;
-  let endMonth = null;
+  /** @type {string | null} */ let endMonth = null;
   if (!closed && loan.method === "schedule") {
     left = unpaid.length + upcoming.length;
     const lastOne = upcoming.length ? upcoming[upcoming.length - 1] : unpaid[unpaid.length - 1];
     endMonth = lastOne ? lastOne.month : null;
   } else if (!closed) {
-    left = loan.method === "principal" ? (atRate ? atRate.count : null) : Math.ceil(outstanding / loan.emiAmount);
+    left = /** @type {number} */ (loan.method === "principal" ? (atRate ? atRate.count : null) : Math.ceil(outstanding / loan.emiAmount));
     if (left && next) {
       endMonth = next.month;
-      for (let i = 1; i < Math.min(left, MAX_MONTHS * 2); i += 1) endMonth = nextMonth(endMonth);
+      for (let i = 1; i < Math.min(left, MAX_MONTHS * 2); i += 1) endMonth = nextMonth(/** @type {string} */ (endMonth));
     }
   }
   const { months, history, plan, ...terms } = loan;
@@ -325,7 +328,7 @@ function viewOf(/** @type {AllRow} */ loan, /** @type {number} */ now) {
     ...terms,
     type: "bank",
     documents: loan.documents || [],
-    plan: plan ? { how: plan.how, instalments: plan.rows.length, first: plan.rows[0].date, last: plan.rows[plan.rows.length - 1].date, uploadedAt: plan.uploadedAt, docId: plan.docId, totalInterest: r2(plan.rows.reduce((/** @type {number} */ a, /** @type {Row} */ x) => a + x.interest, 0)) } : null,
+    plan: plan ? { how: plan.how, instalments: plan.rows.length, first: plan.rows[0].date, last: plan.rows[plan.rows.length - 1].date, uploadedAt: plan.uploadedAt, docId: plan.docId, totalInterest: r2(plan.rows.reduce((/** @type {number} */ a, /** @type {Row} */ x) => a + /** @type {number} */ (x.interest), 0)) } : null,
     rows,
     upcoming,
     history: history || [],
@@ -335,7 +338,7 @@ function viewOf(/** @type {AllRow} */ loan, /** @type {number} */ now) {
       split,
       interestRemaining,
       totalToPay: interestRemaining === null ? null : r2(outstanding + interestRemaining),
-      paidPrincipal: split ? sum(paidRows, (x) => x.reduced - (x.extra || 0)) : null,
+      paidPrincipal: split ? sum(paidRows, (x) => /** @type {number} */ (x.reduced) - (x.extra || 0)) : null,
       paidInterest: split ? sum(paidRows, (x) => x.interest) : null,
       // of what was borrowed, how much is no longer owed
       repaidPct: loan.totalAmount > 0 ? Math.max(0, Math.min(100, r2(((loan.totalAmount - outstanding) / loan.totalAmount) * 100))) : 0,
@@ -383,7 +386,7 @@ function totalsOf(/** @type {(ViewOfOut | CashViewOfOut)[]} */ views, /** @type 
   const bank = views.filter((v) => v.type !== "cash");
   const cash = views.filter((v) => v.type === "cash");
   const open = bank.filter((v) => !v.summary.closed);
-  const sum = (/** @type {(ViewOfOut | ViewOfRow)[]} */ list, /** @type {(v: ViewOfOut | CashViewOfOut) => number} */ f) => r2(list.reduce((a, x) => a + (f(x) || 0), 0));
+  const sum = /** @template T @param {T[]} list @param {(x: T) => number | null | undefined} f */ (list, f) => r2(list.reduce((a, x) => a + (f(x) || 0), 0));
   // a closed loan has nothing to pay this month: only what was ticked paid in it counts (28 Dec 2026)
   const monthRows = bank.flatMap((v) => v.rows.filter((/** @type {ViewOfRow} */ x) => x.month === ym && x.state !== "closed"));
   const owed = sum(views, (v) => v.summary.outstanding);
@@ -392,7 +395,7 @@ function totalsOf(/** @type {(ViewOfOut | CashViewOfOut)[]} */ views, /** @type 
   const next = open
     .filter((v) => v.summary.next)
     .map((v) => ({ loanId: v.id, name: v.name, ...v.summary.next }))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    .sort((a, b) => (/** @type {string} */ (a.date) < /** @type {string} */ (b.date) ? -1 : /** @type {string} */ (a.date) > /** @type {string} */ (b.date) ? 1 : 0));
   const ends = open.map((v) => v.summary.endMonth);
   const borrowed = sum(views, (v) => v.totalAmount);
   const interestKnown = open.filter((v) => v.summary.interestRemaining !== null);
@@ -428,7 +431,7 @@ function totalsOf(/** @type {(ViewOfOut | CashViewOfOut)[]} */ views, /** @type 
       paidAmount: sum(monthRows.filter((x) => x.paid), (x) => x.emi),
       leftAmount: sum(monthRows.filter((x) => !x.paid), (x) => x.emi),
     },
-    overdueCount: open.reduce((a, v) => a + v.summary.overdueCount, 0),
+    overdueCount: open.reduce((a, v) => a + /** @type {number} */ (v.summary.overdueCount), 0),
     overdueAmount: sum(open, (v) => v.summary.overdueAmount),
     next: next[0] || null,
     upcoming: next.slice(0, 8),
@@ -443,9 +446,10 @@ class Loans {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this.timer = null;
+    /** @type {ReturnType<typeof setInterval> | null} */ this.timer = null;
   }
 
+  /** @returns {Loan[]} */
   _all() {
     return this.docs.items(NAME).map((x) => JSON.parse(JSON.stringify(x)));
   }
@@ -456,7 +460,7 @@ class Loans {
     return loan;
   }
 
-  _save(/** @type {Input} */ loan, /** @type {string} */ what, /** @type {string} */ by) {
+  _save(/** @type {Loan} */ loan, /** @type {string} */ what, /** @type {string} */ by) {
     const at = new Date(this.now()).toISOString();
     loan.updatedAt = at;
     loan.updatedBy = by;
@@ -466,9 +470,9 @@ class Loans {
   }
 
   /** The rows this loan should have by the running month and does not yet: made with its latest rate, EMI and day. */
-  _fill(/** @type {Input} */ loan) {
+  _fill(/** @type {Loan} */ loan) {
     if (isCash(loan)) return [];
-    const plan = loan.method === "schedule" && loan.plan ? new Map(planByMonth(loan.plan.rows).map((/** @type {Row} */ x) => [x.month, x])) : null;
+    const plan = loan.method === "schedule" && loan.plan ? new Map(planByMonth(loan.plan.rows).map((x) => [x.month, x])) : null;
     const upto = istDate(this.now()).slice(0, 7);
     const have = new Set(loan.months.map((x) => x.month));
     /** @type {string[]} */ const added = [];
@@ -479,9 +483,9 @@ class Loans {
       // nothing owed by then: the loan is over, no more instalments
       const before = schedule({ ...loan, months: loan.months.filter((x) => x.month < ym) });
       const owed = before.length ? before[before.length - 1].outstanding : loan.startBalance;
-      if (owed <= 0) break;
+      if (/** @type {number} */ (owed) <= 0) break;
       const first = ym === loan.firstEmiDate.slice(0, 7);
-      /** @type {Month} */ const blank = { paid: false, paidAt: null, paidBy: "", extra: 0, bankBalance: null, remarks: "", createdAt: at, updatedAt: at };
+      /** @type {Omit<Month, "month" | "date" | "emi" | "principal" | "interest">} */ const blank = { paid: false, paidAt: null, paidBy: "", extra: 0, bankBalance: null, remarks: "", createdAt: at, updatedAt: at };
       if (plan) {
         // the lender's schedule decides: no instalment that month, no row
         const x = plan.get(ym);
@@ -525,7 +529,7 @@ class Loans {
   }
 
   stop() {
-    clearInterval(this.timer);
+    clearInterval(/** @type {ReturnType<typeof setInterval>} */ (this.timer));
     this.timer = null;
   }
 
@@ -545,11 +549,11 @@ class Loans {
     return {
       at: new Date(now).toISOString(),
       today: istDate(now),
-      ai: this.aiStatus ? this.aiStatus() : { ready: false, model: "", setup: "" },
+      ai: /** @type {{ aiStatus?: () => object }} */ (/** @type {unknown} */ (this)).aiStatus ? /** @type {{ aiStatus: () => object }} */ (/** @type {unknown} */ (this)).aiStatus() : { ready: false, model: "", setup: "" },
       insight: { book: kept.book || null, byLoan: kept.byLoan || {}, asked: (kept.asked || []).slice(0, 20) },
       loans: views,
       totals: totalsOf(views, now),
-      removed: all.filter((x) => x.deletedAt).map((x) => ({ id: x.id, name: x.name, deletedAt: x.deletedAt })).sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1)),
+      removed: all.filter((x) => x.deletedAt).map((x) => ({ id: x.id, name: x.name, deletedAt: x.deletedAt })).sort((a, b) => (/** @type {string} */ (a.deletedAt) < /** @type {string} */ (b.deletedAt) ? 1 : -1)),
       saved: { last: changes[0] || null, byPerson: changes.find((c) => c.by !== AUTO) || null, autoAt, store: this.docs.kind || "files" },
       history: changes.slice(0, 100),
       kinds: KINDS,
@@ -564,13 +568,13 @@ class Loans {
     const at = new Date(this.now()).toISOString();
     const id = `l${crypto.randomBytes(8).toString("hex")}`;
     if (input && input.type === "cash") {
-      const cash = { id, type: "cash", ...cleanCash(input, this.now()), payments: [], months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null };
+      const cash = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "cash", ...cleanCash(input, this.now()), payments: [], months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
       this._save(cash, "Cash loan added", by);
       return id;
     }
     const terms = cleanLoan(plan ? { ...input, method: "schedule" } : input, this.now());
     if (terms.method === "schedule" && !plan) throw new LoanError("Upload the lender’s repayment schedule to use it.");
-    const loan = { id, type: "bank", ...terms, plan: null, months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null };
+    const loan = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "bank", ...terms, plan: null, months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
     if (plan) {
       const checked = cleanPlan(plan);
       loan.plan = { ...checked, uploadedAt: at };
@@ -598,12 +602,12 @@ class Loans {
     if (isCash(loan)) throw new LoanError("A cash loan has no repayment schedule.");
     const checked = cleanPlan(plan);
     const at = new Date(this.now()).toISOString();
-    const byMonth = new Map(planByMonth(checked.rows).map((/** @type {Row} */ x) => [x.month, x]));
+    const byMonth = new Map(planByMonth(checked.rows).map((x) => [x.month, x]));
     const dropped = loan.months.filter((/** @type {AllRowMonth} */ x) => !byMonth.has(x.month) && (x.paid || x.extra > 0)).map((x) => x.month);
     loan.months = loan.months
       .filter((/** @type {AllRowMonth} */ x) => byMonth.has(x.month))
       .map((/** @type {AllRowMonth} */ x) => {
-        const n = byMonth.get(x.month);
+        const n = /** @type {Row} */ (byMonth.get(x.month));
         return { ...x, date: n.date, emi: n.emi, principal: n.principal, interest: n.interest, rate: n.rate || checked.rate || x.rate, updatedAt: at };
       });
     loan.method = "schedule";
@@ -640,7 +644,7 @@ class Loans {
       const value = cleanValue(key, entry.value);
       if (value === null) continue;
       if (next[key] && next[key].value === value) continue;
-      next[key] = { value, from: String(entry.from || "typed").slice(0, 20), file: String(entry.file || "").slice(0, 120), docId: String(entry.docId || "").slice(0, 40) };
+      next[key] = { value, from: String(entry.from || "typed").slice(0, 20), file: String(/** @type {Detail} */ (entry).file || "").slice(0, 120), docId: String(/** @type {Detail} */ (entry).docId || "").slice(0, 40) };
       n += 1;
     }
     if (!n) return 0;
@@ -654,7 +658,7 @@ class Loans {
     const loan = this._find(id);
     if (isCash(loan)) throw new LoanError("A cash loan keeps no extra details.");
     /** @type {Partial<NonNullable<typeof loan.details>>} */ const had = loan.details || {};
-    /** @type {Record<string, { value: string, from: string } | null>} */ const entries = {};
+    /** @type {Record<string, { value: string | number, from: string } | null>} */ const entries = {};
     for (const [key, raw] of Object.entries(input && typeof input === "object" ? input : {})) {
       const def = BY_KEY.get(key);
       if (!def) continue;
@@ -666,7 +670,7 @@ class Loans {
       if (value === null) throw new LoanError(`Check “${def.label}”: ${def.type === "date" ? "choose a date" : def.type === "text" ? "type some words" : "type a number"}.`);
       if (!had[key] || had[key].value !== value) entries[key] = { value, from: "typed" };
     }
-    this.setDetails(id, entries, by, "Details changed by hand");
+    this.setDetails(id, /** @type {ReviewedOut} */ (entries), by, "Details changed by hand");
     return loan.id;
   }
 
@@ -698,7 +702,7 @@ class Loans {
     const loan = this._find(id);
     const meta = (loan.documents || []).find((/** @type {AllRowDocument} */ x) => x.id === String(docId || ""));
     if (!meta) throw new LoanError("That document is no longer there.", "not_found", 404);
-    loan.documents = loan.documents.filter((/** @type {AllRowDocument} */ x) => x.id !== meta.id);
+    loan.documents = /** @type {Document[]} */ (loan.documents).filter((/** @type {AllRowDocument} */ x) => x.id !== meta.id);
     this._save(loan, `Document removed: ${meta.name}`, by);
     return meta;
   }
@@ -708,15 +712,15 @@ class Loans {
     const loan = this._find(id);
     if (!isCash(loan)) throw new LoanError("Repayments are entered this way for cash loans only.");
     loan.payments = loan.payments || [];
-    return loan;
+    return /** @type {Loan & { payments: Payment[] }} */ (loan);
   }
 
-  _fits(/** @type {AllRow} */ loan, /** @type {number} */ amount, /** @type {string | null} */ but = null) {
-    const others = r2(loan.payments.filter((/** @type {AllRowPayment} */ x) => x.id !== but).reduce((/** @type {number} */ a, /** @type {AllRowPayment} */ x) => a + x.amount, 0));
+  _fits(/** @type {Loan} */ loan, /** @type {number} */ amount, /** @type {string | null} */ but = null) {
+    const others = r2(/** @type {Payment[]} */ (loan.payments).filter((/** @type {AllRowPayment} */ x) => x.id !== but).reduce((/** @type {number} */ a, /** @type {AllRowPayment} */ x) => a + x.amount, 0));
     if (r2(others + amount) > loan.totalAmount + 0.005) throw new LoanError(`That is more than is still owed (₹${r2(loan.totalAmount - others).toLocaleString("en-IN")}).`);
   }
 
-  addPayment(/** @type {string} */ id, /** @type {{ date: string, amount: number, note: string }} */ input, /** @type {string} */ by = "", /** @type {{ settle: boolean }} */ extra = {}) {
+  addPayment(/** @type {string} */ id, /** @type {{ date: string, amount: number, note: string }} */ input, /** @type {string} */ by = "", /** @type {{ settle?: boolean }} */ extra = {}) {
     const loan = this._cash(id);
     if (loan.payments.length >= MAX_PAYMENTS) throw new LoanError("This loan has too many repayments.");
     const p = cleanPayment(input, loan, this.now());
@@ -768,7 +772,7 @@ class Loans {
     const loan = this._find(id);
     if (isCash(loan)) {
       const next = cleanCash(input, this.now());
-      const differs = Object.keys(next).filter((k) => next[k] !== loan[k]);
+      const differs = Object.keys(next).filter((k) => /** @type {Record<string, unknown>} */ (next)[k] !== /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (loan))[k]);
       if (!differs.length) return loan.id;
       if (next.totalAmount < paidBackOf(loan) - 0.005) throw new LoanError("The amount cannot be less than what is already paid back.");
       if ((loan.payments || []).some((/** @type {AllRowPayment} */ x) => x.date < next.openingDate)) throw new LoanError("A repayment is dated before that day.");
@@ -781,11 +785,11 @@ class Loans {
     const terms = cleanLoan(planned && !(input && input.method) ? { ...input, method: loan.method } : input, this.now());
     if (terms.method === "schedule" && !planned) throw new LoanError("Upload the lender’s repayment schedule to use it.");
     // the lender's schedule fixes where its months begin and what was owed then
-    if (terms.method === "schedule") Object.assign(terms, { firstEmiDate: loan.plan.rows[0].date, startBalance: loan.plan.amount });
+    if (terms.method === "schedule") Object.assign(terms, { firstEmiDate: /** @type {Plan} */ (loan.plan).rows[0].date, startBalance: /** @type {Plan} */ (loan.plan).amount });
     const ym = istDate(this.now()).slice(0, 7);
     const start = terms.firstEmiDate.slice(0, 7);
     if (loan.months.some((/** @type {AllRowMonth} */ x) => x.month < start && (x.paid || x.extra > 0 || x.bankBalance !== null))) throw new LoanError("Months before that first EMI are marked paid (or carry a payment): untick them first.");
-    const changed = Object.keys(terms).filter((k) => terms[k] !== loan[k]);
+    const changed = Object.keys(terms).filter((k) => /** @type {Record<string, unknown>} */ (terms)[k] !== /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (loan))[k]);
     if (!changed.length) return loan.id;
     const at = new Date(this.now()).toISOString();
     Object.assign(loan, terms);
@@ -794,12 +798,12 @@ class Loans {
       // on the lender's schedule the months' figures are the lender's: new terms do not rewrite them
       if (row.paid || row.month < ym || loan.method === "schedule") continue;
       if (changed.includes("rate")) row.rate = terms.rate;
-      if (changed.includes("emiAmount")) row.emi = terms.emiAmount;
+      if (changed.includes("emiAmount")) row.emi = /** @type {number} */ (terms.emiAmount);
       if (changed.includes("emiDay")) row.date = dateIn(row.month, terms.emiDay);
       row.updatedAt = at;
     }
     if (changed.includes("method") && terms.method === "schedule") {
-      const plan = new Map(planByMonth(loan.plan.rows).map((x) => [x.month, x]));
+      const plan = new Map(planByMonth(/** @type {Plan} */ (loan.plan).rows).map((x) => [x.month, x]));
       for (const row of loan.months) {
         const x = plan.get(row.month);
         if (x) Object.assign(row, { emi: row.paid ? row.emi : x.emi, principal: x.principal, interest: x.interest });
@@ -816,17 +820,17 @@ class Loans {
   }
 
   /** One month's row: Is paid?, its EMI, date and rate, a part-payment, the bank's balance, remarks. Only what is sent changes. */
-  setMonth(/** @type {string} */ id, /** @type {string} */ month, /** @type {{ paid: boolean }} */ input, /** @type {string} */ by = "") {
+  setMonth(/** @type {string} */ id, /** @type {string} */ month, /** @type {MonthInput} */ input, /** @type {string} */ by = "") {
     const loan = this._find(id);
     if (isCash(loan)) throw new LoanError("A cash loan has no monthly EMIs: enter its repayments instead.");
     this._fill(loan);
     const row = loan.months.find((/** @type {AllRowMonth} */ x) => x.month === String(month || ""));
     if (!row) throw new LoanError("There is no row for that month.", "not_found", 404);
-    const b = input && typeof input === "object" ? input : {};
+    const b = /** @type {MonthInput} */ (input && typeof input === "object" ? input : {});
     const at = new Date(this.now()).toISOString();
     /** @type {string[]} */ const what = [];
     if (b.emi !== undefined) {
-      const emi = money(b.emi, "the EMI amount", { max: loan.totalAmount * 2 });
+      const emi = /** @type {number} */ (money(b.emi, "the EMI amount", { max: loan.totalAmount * 2 }));
       if (emi !== row.emi) {
         what.push("EMI amount");
         // on a lender's schedule the interest stands: the change is principal (unless the parts are given too)
@@ -834,7 +838,7 @@ class Loans {
       }
       row.emi = emi;
     }
-    for (const [k, word] of [["principal", "principal part"], ["interest", "interest part"]]) {
+    for (const [k, word] of /** @type {["principal" | "interest", string][]} */ ([["principal", "principal part"], ["interest", "interest part"]])) {
       if (b[k] === undefined || b[k] === "" || loan.method !== "schedule") continue;
       const v = money(b[k], `the ${word}`, { max: loan.totalAmount * 2 });
       if (v !== row[k]) what.push(word);
@@ -846,12 +850,12 @@ class Loans {
       row.date = String(b.date);
     }
     if (b.rate !== undefined) {
-      const rate = rateOf(b.rate);
+      const rate = rateOf(/** @type {string | number} */ (b.rate));
       if (rate !== row.rate) what.push("interest rate");
       row.rate = rate;
     }
     if (b.extra !== undefined) {
-      const extra = money(b.extra === "" ? 0 : b.extra, "the part-payment", { max: loan.totalAmount * 1.5 });
+      const extra = /** @type {number} */ (money(b.extra === "" ? 0 : b.extra, "the part-payment", { max: loan.totalAmount * 1.5 }));
       if (extra !== row.extra) what.push("part-payment");
       row.extra = extra;
     }
@@ -918,7 +922,7 @@ class Loans {
 
 /** The routes. Superadmins only. Every change answers with the whole book, so the page shows one consistent state. */
 function mountLoans(/** @type {Application} */ app, /** @type {{ loans: Loans, requireSuper: Guard, limiter: Limiter }} */ { loans, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn, /** @type {number} */ status = 200) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+  const wrap = (/** @type {(req: Req) => unknown} */ fn, /** @type {number} */ status = 200) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.status(status).json(await fn(req));
     } catch (err) {
@@ -929,7 +933,7 @@ function mountLoans(/** @type {Application} */ app, /** @type {{ loans: Loans, r
   };
   const by = (/** @type {Req} */ req) => (req.user && req.user.email) || "";
   const writes = limiter(900, 15 * 60 * 1000);
-  const after = (/** @type {{ id: string }} */ result) => ({ ...loans.view(), ...result });
+  const after = (/** @type {object} */ result) => ({ ...loans.view(), ...result });
   app.get("/api/admin/loans", requireSuper, wrap(async () => loans.view()));
   app.post("/api/admin/loans", requireSuper, writes, wrap(async (/** @type {Req} */ req) => after({ id: loans.add(req.body, by(req)) }), 201));
   app.put("/api/admin/loans/:id", requireSuper, writes, wrap(async (/** @type {Req} */ req) => after({ id: loans.update(String(req.params.id), req.body, by(req)) })));
@@ -962,29 +966,42 @@ module.exports = { Loans, LoanError, mountLoans, simulate, cleanLoan, usualEmi, 
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof cleanPlan>>["rows"]>[number]} CleanPlanRow */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["details"]>["lockIn"]>} AllRowDetailsLockIn */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["details"]>["moratorium"]>} AllRowDetailsMoratorium */
-/** @typedef {NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["documents"]>[number]} AllRowDocument */
-/** @typedef {NonNullable<ReturnType<typeof viewOf>> & { month: string, date: string, emi: number, principal: number | null, interest: number | null, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, before?: number, reduced: number, outstanding?: number, state?: string }} ViewOfOut */
-/** @typedef {NonNullable<ReturnType<typeof cashViewOf>>} CashViewOfOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof viewOf>>["rows"]>[number] & { closing?: number }} ViewOfRow */
-/** @typedef {{ name: string, kind?: string, openingDate: string, totalAmount: string | number, rate: string | number, emiAmount?: string | number, firstEmiDate: string, startBalance?: string | number, method?: string, id?: string, type?: string, emiDay?: number, remarks?: string, documents?: AllRowDocument[], createdAt?: string, createdBy?: string, deletedAt?: string | null, autoAt?: string | null, updatedAt?: string, updatedBy?: string, details?: AllRowDetails, plan?: Plan | null, rows?: Month[], upcoming?: UpcomingOfRow[], history?: AllRowHistoryRow[], summary?: Summary, months: Month[], payments?: Payment[], month: string, date: string, emi: number, principal?: number | null, interest: number | null, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, before?: number, reduced: number, outstanding?: number, state?: string }} Input */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["details"]>["security"]>} AllRowDetailsSecurity */
-/** @typedef {NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["details"]> & { security?: AllRowDetailsSecurity }} AllRowDetails */
-/** @typedef {{ how: string, instalments: number, first: string, last: string, uploadedAt: string, docId: string, totalInterest: number }} Plan */
-/** @typedef {{ month: string, date: string, rate?: number, emi: number, principal: number | null, interest: number | null, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, before?: number, reduced?: number, outstanding?: number, state?: string, closing?: number }} Month */
-/** @typedef {NonNullable<ReturnType<typeof upcomingOf>>[number] & { rate: number, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, before?: number, reduced: number, outstanding?: number, state?: string }} UpcomingOfRow */
+/** @typedef {{ value: string | number, from: string, file?: string, docId?: string }} Detail  one of the loan's other details, and where it came from */
+/** @typedef {Record<string, Detail>} AllRowDetails */
+/** @typedef {Detail} AllRowDetailsLockIn */
+/** @typedef {Detail} AllRowDetailsMoratorium */
+/** @typedef {Document} AllRowDocument */
+/**
+ * What is typed for a loan, before it is checked.
+ * @typedef {{ name?: string, kind?: string, openingDate?: string, totalAmount?: string | number, rate?: string | number, emiAmount?: string | number, firstEmiDate?: string, startBalance?: string | number, method?: string, type?: string, emiDay?: string | number, remarks?: string }} Input
+ */
+/** @typedef {{ month: string, date: string, rate?: number, emi: number, principal?: number | null, interest?: number | null, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, closing?: number | null }} Month */
+/** @typedef {Omit<Month, "extra" | "rate"> & { rate?: number | null, extra?: number, before?: number, reduced?: number, outstanding?: number, state?: string }} Entry  a month as the page shows it, made or still to come */
+/**
+ * A loan as it is stored. A cash loan has payments and no months.
+ * @typedef {{ id: string, type: string, name: string, kind: string, openingDate: string, totalAmount: number, rate: number, emiAmount: number, firstEmiDate: string, emiDay: number, startBalance: number, method: string, remarks?: string, details?: AllRowDetails, documents?: Document[], plan?: Plan | null, months: Month[], payments?: Payment[], history?: AllRowHistoryRow[], createdAt: string, createdBy?: string, deletedAt: string | null, autoAt: string | null, updatedAt?: string, updatedBy?: string }} Loan
+ */
+/** @typedef {{ how: string, instalments: number, first: string, last: string, uploadedAt?: string | null, docId?: string | null, totalInterest: number }} ShownPlan */
+/**
+ * A loan as the page shows it.
+ * @typedef {Omit<Loan, "plan" | "months" | "payments"> & { plan?: ShownPlan | null, months?: Month[], rows: Entry[], upcoming: Entry[], payments?: (Payment & { outstanding?: number })[], summary: Summary, accountLast4?: string }} View
+ */
+/** @typedef {View} ViewOfOut */
+/** @typedef {View} CashViewOfOut */
+/** @typedef {Entry} ViewOfRow */
+/** @typedef {{ rows: Row[], how: string, amount: number, rate: number | null, docId?: string | null, uploadedAt?: string | null }} Plan  the lender's schedule, as kept with the loan */
+/** @typedef {{ paid?: unknown, emi?: string | number, principal?: string | number, interest?: string | number, date?: string, rate?: string | number, extra?: string | number, bankBalance?: string | number | null, remarks?: string }} MonthInput */
 /** @typedef {{ introduction: string, basics: string[], sections: object[], examples: object[], summary: string[] }} Data */
-/** @typedef {NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["history"]>[number] & { provider?: string, company?: string, model?: string, free?: boolean, data?: Data }} AllRowHistoryRow */
+/** @typedef {{ at: string, by: string, what: string, provider?: string, company?: string, model?: string, free?: boolean, data?: Data }} AllRowHistoryRow */
 /** @typedef {{ outstanding: number, closed: boolean, split?: boolean, interestRemaining?: number | null, totalToPay?: number | null, paidPrincipal?: number | null, paidInterest?: number | null, repaidPct: number, paidCount?: number, paidAmount: number, extraPaid?: number, overdueCount?: number, overdueAmount?: number, next?: Next | null, interestThisMonth?: number, emisLeft?: number, endMonth?: string | null, atRate?: PayoffOut | null, coversInterest?: boolean, scheduleOld?: boolean, lastPaid?: string | null }} Summary */
-/** @typedef {{ month: string, date: string, amount: number, principal: number | null, interest: number | null, inDays: number, coming: boolean }} Next */
+/** @typedef {{ month: string, date: string, amount: number, principal?: number | null, interest?: number | null, inDays: number, coming: boolean }} Next */
 /** @typedef {NonNullable<ReturnType<typeof payoff>>} PayoffOut */
 /** @typedef {{ id: string, date: string, amount: number, note: string, at: string, by: string, settle?: boolean }} Payment */
-/** @typedef {NonNullable<ReturnType<Loans["_all"]>>[number]} AllRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["payments"]>[number]} AllRowPayment */
-/** @typedef {{ no?: number, date: string, emi: number, principal: number | null, interest: number | null, closing: number, rate: null, month: string }} Row */
-/** @typedef {{ rows: Row[], how: string, amount: number, rate: number, docId: string, uploadedAt?: string }} Input2 */
-/** @typedef {NonNullable<NonNullable<ReturnType<Loans["_all"]>>[number]["months"]>[number]} AllRowMonth */
+/** @typedef {Loan} AllRow */
+/** @typedef {Payment} AllRowPayment */
+/** @typedef {{ no?: number, date: string, emi: number, principal: number | null, interest: number | null, closing?: number | null, rate?: number | null, month?: string }} Row */
+/** @typedef {{ rows: Row[], how: string, amount?: number | null, rate?: number | null, docId?: string | null, uploadedAt?: string | null }} Input2 */
+/** @typedef {Month} AllRowMonth */
 /** @typedef {{ foreclosureCharge?: string, bounceCharge?: string, moratorium?: string, apr?: string }} Input3 */
 /** @typedef {{ id: string, name: string, kind: string, mime: string, size: number, docType: string, docLabel: string, locked: boolean, unread: string, accountLast4: string, usedSchedule: boolean, pagesRead: number, pagesPictured: number, values: Values, terms: { title: string, quote: string, from: string }[], summary: string, watch: unknown[], aiModel: string, uploadedAt: string, by: string }} Document */
 /** @typedef {{ emiAmount?: { label: string, value: number, from: string }, firstEmiDate: { label: string, value: string, from: string }, totalAmount?: { label: string, value: number, from: string }, rate: { label: string, value: number, from: string }, tenureMonths?: RateType, lender?: { label: string, value: string, from: string }, kind?: { label: string, value: string, from: string }, openingDate?: { label: string, value: string, from: string }, rateType?: RateType, sanctionAmount?: RateType, sanctionDate?: RateType, processingFee?: RateType, foreclosureCharge?: RateType, bounceCharge?: RateType, disbursementDate?: RateType, asOnDate?: RateType, outstanding?: RateType, emisPaid?: RateType, overdueAmount?: RateType, security?: RateType, lockIn?: RateType, moratorium?: RateType }} Values */

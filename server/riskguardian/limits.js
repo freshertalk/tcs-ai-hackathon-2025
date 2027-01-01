@@ -8,7 +8,7 @@
 const M = require("./math");
 const { chargeParts } = require("../trading/journal");
 
-/** @type {Record<string, string | number | boolean>} */ const DEFAULTS = {
+const DEFAULTS = {
   capitalSource: "margin", // "margin": the morning's available margin (opening balance + collateral) · "fixed": the figure below
   capitalFixed: 0,
   riskPerTradePct: 1, // the most one trade may lose at its stop, charges included
@@ -31,12 +31,12 @@ const { chargeParts } = require("../trading/journal");
 };
 /** @type {Record<string, number[]>} */ const RANGE = { capitalFixed: [0, 1e9], riskPerTradePct: [0.1, 5], maxOpen: [1, 50], maxSymbolPct: [10, 1000], maxSectorPct: [10, 2000], maxLots: [1, 500], dailyLossPct: [0.25, 10], lockActivatePct: [0.1, 20], lockKeepPct: [10, 95], lockStepPct: [0.2, 40], lockKeepStepPct: [10, 95], targetPct: [0, 50], targetTighten: [0.35, 1], weeklyLossPct: [0.5, 30], monthlyLossPct: [1, 50], capitalFloor: [0, 1e9] };
 
-function clean(/** @type {Input} */ input, /** @type {Input} */ base = DEFAULTS) {
-  /** @type {Partial<NonNullable<typeof input>>} */ const c = input || {};
+function clean(/** @type {Input | null | undefined} */ input, /** @type {CleanOut} */ base = DEFAULTS) {
+  /** @type {Input} */ const c = input || {};
   const out = { ...base };
   for (const k of Object.keys(RANGE)) {
     const v = c[k] === "" || c[k] === null || c[k] === undefined ? NaN : Number(c[k]);
-    if (Number.isFinite(v)) out[k] = M.clamp(v, RANGE[k][0], RANGE[k][1]);
+    if (Number.isFinite(v)) /** @type {Record<string, unknown>} */ (out)[k] = M.clamp(v, RANGE[k][0], RANGE[k][1]);
   }
   out.maxOpen = Math.round(out.maxOpen);
   out.maxLots = Math.round(out.maxLots);
@@ -104,7 +104,7 @@ function chargesOf(/** @type {Trade[]} */ trades) {
         if (!(g.sellQty > same)) p.dp = 0; // everything sold was bought today: no delivery left the account
         if (same > 0) {
           const q = chargeParts({ exchange: g.exchange, turnoverBuy: buyIn, turnoverSell: sellIn, intraday: true, orderBrokerage: orderBrokerage * share });
-          for (const k of Object.keys(p)) p[k] += q[k] || 0;
+          for (const k of Object.keys(p)) /** @type {Record<string, number>} */ (p)[k] += /** @type {Record<string, number>} */ (q)[k] || 0;
         }
       }
     } else if (kind === "option") {
@@ -118,7 +118,7 @@ function chargesOf(/** @type {Trade[]} */ trades) {
       const sebi = turnover * 0.000001;
       p = { brokerage, stt: g.sell * 0.0005, exchange, sebi, gst: 0.18 * (brokerage + exchange + sebi), stamp: g.buy * 0.00002, dp: 0 };
     }
-    for (const k of Object.keys(sum)) sum[k] += p[k] || 0;
+    for (const k of Object.keys(sum)) sum[k] += /** @type {Record<string, number>} */ (p)[k] || 0;
   }
   const total = sum.brokerage + sum.stt + sum.exchange + sum.sebi + sum.gst + sum.stamp + sum.dp;
   // `stamp` keeps the DP charge inside it, as before; `dp` (8 Dec 2026, added) says how much of it is the DP charge
@@ -137,22 +137,22 @@ const grossOf = (/** @type {CopyNetRow[]} */ net) => M.round2((net || []).reduce
  * One step of the day's standing. The floor only ever rises; a lock, once set, stays for the day.
  * @param prev   yesterday's or the last step's record (or null)
  * @param input - { day: "YYYY-MM-DD", now, capital, gross, charges, exitCharges }
- * @returns the record: { day, capital, gross, charges, net, peak, floor, activated, keepPct, lossLimit, activateAt, targetAt,
+ * the record: { day, capital, gross, charges, net, peak, floor, activated, keepPct, lossLimit, activateAt, targetAt,
  *          tighten, lock: null | { kind: "loss" | "floor" | "target", at, net, level }, fresh: the lock set by THIS step }
  * @returns {Prev}
  */
 function dayStep(/** @type {Prev | null} */ prev, /** @type {Input2} */ input, /** @type {CleanOut} */ cfg = DEFAULTS) {
   const same = prev && prev.day === input.day;
-  const r = same ? { ...prev } : { day: input.day, capital: null, peak: 0, floor: null, activated: false, keepPct: null, tighten: false, lock: null };
+  const r = /** @type {Prev} */ (same ? { ...prev } : { day: input.day, capital: null, peak: 0, floor: null, activated: false, keepPct: null, tighten: false, lock: null });
   r.fresh = null;
-  if (!(r.capital > 0) && input.capital > 0) r.capital = input.capital; // the morning's figure stands for the whole day
+  if (!(Number(r.capital) > 0) && Number(input.capital) > 0) r.capital = input.capital; // the morning's figure stands for the whole day
   r.gross = M.round2(input.gross || 0);
   r.charges = M.round2(input.charges || 0);
   // net is what would be left if everything were closed now: charges paid so far, and those the closing orders would add
   r.net = M.round2(r.gross - r.charges - (input.exitCharges || 0));
   r.at = input.now;
-  if (!(r.capital > 0)) return { ...r, lossLimit: null, activateAt: null, targetAt: null };
-  const pctOf = (/** @type {number} */ p) => (r.capital * p) / 100;
+  if (!(Number(r.capital) > 0)) return { ...r, lossLimit: null, activateAt: null, targetAt: null };
+  const pctOf = (/** @type {number} */ p) => (Number(r.capital) * p) / 100;
   r.lossLimit = M.round2(-pctOf(cfg.dailyLossPct));
   r.activateAt = M.round2(pctOf(cfg.lockActivatePct));
   r.targetAt = cfg.targetPct > 0 ? M.round2(pctOf(cfg.targetPct)) : null;
@@ -171,7 +171,7 @@ function dayStep(/** @type {Prev | null} */ prev, /** @type {Input2} */ input, /
   }
   if (!r.lock) {
     if (r.net <= r.lossLimit) r.lock = { kind: "loss", at: input.now, net: r.net, level: r.lossLimit };
-    else if (r.activated && r.net <= r.floor) r.lock = { kind: "floor", at: input.now, net: r.net, level: r.floor };
+    else if (r.activated && r.net <= Number(r.floor)) r.lock = { kind: "floor", at: input.now, net: r.net, level: /** @type {number} */ (r.floor) };
     else if (r.targetAt !== null && r.net >= r.targetAt) {
       if (cfg.targetAction === "stop") r.lock = { kind: "target", at: input.now, net: r.net, level: r.targetAt };
       else r.tighten = true;
@@ -192,16 +192,16 @@ const mondayOf = (/** @type {string} */ day) => {
  * @param a - { today, todayNet, days: [{ day, net }] (finished days), capital, halted (a capital-floor halt already in force) }
  * Returns { week: { net, limit, hit }, month: { net, limit, hit }, floor: { level, capital, hit }, block: null | { kind, text, until } }
  */
-function periods(/** @type {{ today: string, todayNet?: number, days?: FinishedDay[], capital: number | null, halted?: null }} */ { today, todayNet = 0, days = [], capital, halted = null }, /** @type {CleanOut} */ cfg = DEFAULTS) {
+function periods(/** @type {{ today: string, todayNet?: number, days?: DayNet[], capital: number | null, halted?: unknown }} */ { today, todayNet = 0, days = [], capital, halted = null }, /** @type {CleanOut} */ cfg = DEFAULTS) {
   const wk = mondayOf(today);
   const mo = today.slice(0, 7);
   const add = (/** @type {(d: string) => boolean} */ pred) => M.round2(days.filter((d) => d.day < today && pred(d.day)).reduce((a, d) => a + (M.num(d.net) ? d.net : 0), 0) + todayNet);
   const weekNet = add((d) => d >= wk);
   const monthNet = add((d) => d.slice(0, 7) === mo);
-  const lim = (/** @type {number} */ p) => (capital > 0 ? M.round2((-capital * p) / 100) : null);
-  const week = { net: weekNet, limit: lim(cfg.weeklyLossPct), hit: capital > 0 && weekNet <= lim(cfg.weeklyLossPct) };
-  const month = { net: monthNet, limit: lim(cfg.monthlyLossPct), hit: capital > 0 && monthNet <= lim(cfg.monthlyLossPct) };
-  const floor = { level: cfg.capitalFloor, capital: capital || null, hit: Boolean(halted) || (cfg.capitalFloor > 0 && capital > 0 && capital < cfg.capitalFloor) };
+  const lim = (/** @type {number} */ p) => (Number(capital) > 0 ? M.round2((-Number(capital) * p) / 100) : null);
+  const week = { net: weekNet, limit: lim(cfg.weeklyLossPct), hit: Number(capital) > 0 && weekNet <= Number(lim(cfg.weeklyLossPct)) };
+  const month = { net: monthNet, limit: lim(cfg.monthlyLossPct), hit: Number(capital) > 0 && monthNet <= Number(lim(cfg.monthlyLossPct)) };
+  const floor = { level: cfg.capitalFloor, capital: capital || null, hit: Boolean(halted) || (cfg.capitalFloor > 0 && Number(capital) > 0 && Number(capital) < cfg.capitalFloor) };
   let block = null;
   if (floor.hit) block = { kind: "capital-floor", text: `Capital is below the floor of ₹${Math.round(cfg.capitalFloor).toLocaleString("en-IN")}. New entries stay blocked until you reset this by hand.`, until: "manual" };
   else if (month.hit) block = { kind: "month", text: `This month's loss has reached the limit of ${cfg.monthlyLossPct}% of capital. New entries are blocked until next month.`, until: "month" };
@@ -216,12 +216,12 @@ function periods(/** @type {{ today: string, todayNet?: number, days?: FinishedD
  *                stopDistance (₹ a share, the adaptive first distance, or null), costPerShare, marginRequired, marginAvailable }
  * Returns { ok, code, message, checks: [{ name, ok, text }], maxQty (the largest quantity the risk limit allows, when known) }
  */
-function preTrade(/** @type {Order} */ order, /** @type {Snap} */ snap, /** @type {Input} */ cfg = DEFAULTS) {
+function preTrade(/** @type {Order} */ order, /** @type {Snap} */ snap, /** @type {CleanOut} */ cfg = DEFAULTS) {
   /** @type {{ name: string, ok: boolean, text: string }[]} */ const checks = [];
   const say = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {string} */ text) => checks.push({ name, ok, text });
   const qty = Number(order.quantity) || 0;
   const px = Number(order.price) || 0;
-  const mult = snap.multiplier > 0 ? snap.multiplier : 1;
+  const mult = Number(snap.multiplier) > 0 ? snap.multiplier : 1;
   const positions = (snap.positions || []).filter((p) => p.quantity !== 0);
   const mine = positions.find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product);
   const reduces = mine && ((mine.quantity > 0 && order.side === "SELL") || (mine.quantity < 0 && order.side === "BUY")) && qty <= Math.abs(mine.quantity);
@@ -229,36 +229,36 @@ function preTrade(/** @type {Order} */ order, /** @type {Snap} */ snap, /** @typ
   if (snap.lock) say("Day lock", false, snap.lock.kind === "loss" ? "The daily loss limit was hit: no new entries until the next session." : snap.lock.kind === "floor" ? "The day's profit floor was hit: no new entries for the rest of the day." : "The day's target was reached and trading is stopped for the day.");
   if (snap.block) say("Longer limits", false, snap.block.text);
   const cap = snap.capital;
-  if (!(cap > 0)) say("Capital", true, "Capital is not known yet (Zerodha has not reported funds): the percentage limits cannot be checked.");
+  if (!(Number(cap) > 0)) say("Capital", true, "Capital is not known yet (Zerodha has not reported funds): the percentage limits cannot be checked.");
   const opening = !mine;
   if (opening && positions.length >= cfg.maxOpen) say("Open positions", false, `${positions.length} positions are open; the limit is ${cfg.maxOpen}.`);
   else say("Open positions", true, `${positions.length} of ${cfg.maxOpen}`);
-  if (cap > 0 && px > 0) {
-    const value = (/** @type {Position} */ p) => Math.abs(p.quantity) * (p.last > 0 ? p.last : p.average) * (p.multiplier > 0 ? p.multiplier : 1);
-    const sym = (mine ? value(mine) : 0) + qty * px * mult;
-    const symMax = (cap * cfg.maxSymbolPct) / 100;
+  if (Number(cap) > 0 && px > 0) {
+    const value = (/** @type {Position} */ p) => Math.abs(p.quantity) * (p.last > 0 ? p.last : Number(p.average)) * (Number(p.multiplier) > 0 ? Number(p.multiplier) : 1);
+    const sym = (mine ? value(mine) : 0) + qty * px * Number(mult);
+    const symMax = (Number(cap) * cfg.maxSymbolPct) / 100;
     say("Exposure in this symbol", sym <= symMax, `₹${Math.round(sym).toLocaleString("en-IN")} against a limit of ₹${Math.round(symMax).toLocaleString("en-IN")} (${cfg.maxSymbolPct}% of capital)`);
     if (snap.sector && snap.sector !== "Other" && typeof snap.sectorOf === "function") {
-      const sec = positions.filter((p) => snap.sectorOf(p.symbol) === snap.sector).reduce((a, p) => a + value(p), 0) + qty * px * mult;
-      const secMax = (cap * cfg.maxSectorPct) / 100;
+      const sec = positions.filter((p) => /** @type {(symbol: string) => string} */ (snap.sectorOf)(p.symbol) === snap.sector).reduce((a, p) => a + value(p), 0) + qty * px * Number(mult);
+      const secMax = (Number(cap) * cfg.maxSectorPct) / 100;
       say(`Exposure in ${snap.sector}`, sec <= secMax, `₹${Math.round(sec).toLocaleString("en-IN")} against a limit of ₹${Math.round(secMax).toLocaleString("en-IN")} (${cfg.maxSectorPct}% of capital)`);
     }
   }
-  if (snap.lot > 1) {
-    const lots = qty / snap.lot;
+  if (Number(snap.lot) > 1) {
+    const lots = qty / Number(snap.lot);
     say("Lots", lots <= cfg.maxLots, `${Math.round(lots * 100) / 100} lots against a limit of ${cfg.maxLots}`);
   }
   let maxQty = null;
-  if (cap > 0 && snap.stopDistance > 0) {
-    const maxRisk = (cap * cfg.riskPerTradePct) / 100;
-    const per = (snap.stopDistance + (snap.costPerShare > 0 ? snap.costPerShare : 0)) * mult;
+  if (Number(cap) > 0 && Number(snap.stopDistance) > 0) {
+    const maxRisk = (Number(cap) * cfg.riskPerTradePct) / 100;
+    const per = (Number(snap.stopDistance) + (Number(snap.costPerShare) > 0 ? Number(snap.costPerShare) : 0)) * Number(mult);
     const have = mine ? Math.abs(mine.quantity) : 0;
-    const lot = snap.lot > 1 ? snap.lot : 1;
-    maxQty = Math.max(0, Math.floor(Math.floor(maxRisk / per + 1e-9) / lot) * lot - have);
+    const lot = Number(snap.lot) > 1 ? snap.lot : 1;
+    maxQty = Math.max(0, Math.floor(Math.floor(maxRisk / per + 1e-9) / Number(lot)) * Number(lot) - have);
     const risk = (qty + have) * per;
     say("Risk at the stop", risk <= maxRisk + 1e-6, `about ₹${Math.round(risk).toLocaleString("en-IN")} at the adaptive stop against a limit of ₹${Math.round(maxRisk).toLocaleString("en-IN")} (${cfg.riskPerTradePct}% of capital)${risk > maxRisk ? ` — at most ${maxQty} more would fit` : ""}`);
   }
-  if (cfg.checkMargin && M.num(snap.marginRequired) && M.num(snap.marginAvailable)) say("Margin", snap.marginRequired <= snap.marginAvailable, `needs ₹${Math.round(snap.marginRequired).toLocaleString("en-IN")}, ₹${Math.round(snap.marginAvailable).toLocaleString("en-IN")} is available`);
+  if (cfg.checkMargin && M.num(snap.marginRequired) && M.num(snap.marginAvailable)) say("Margin", snap.marginRequired <= snap.marginAvailable, `needs ₹${Math.round(Number(snap.marginRequired)).toLocaleString("en-IN")}, ₹${Math.round(Number(snap.marginAvailable)).toLocaleString("en-IN")} is available`);
   const bad = checks.filter((/** @type {{ name: string, ok: boolean, text: string }} */ c) => !c.ok);
   return { ok: bad.length === 0, code: bad.length ? "rg_rejected" : "", message: bad.length ? `Risk Guardian: ${bad.map((/** @type {{ name: string, ok: boolean, text: string }} */ c) => `${c.name} — ${c.text}`).join(" ")}` : "", checks, maxQty, reduces: false };
 }
@@ -268,14 +268,15 @@ module.exports = { DEFAULTS, RANGE, clean, kindOf, isFuture, chargesOf, exitChar
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
 /** @typedef {import("./engine").FinishedDay} FinishedDay */
-/** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
-/** @typedef {{ capitalSource?: string, capitalFixed?: number, riskPerTradePct?: number, maxOpen?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots: number, checkMargin?: boolean, dailyLossPct: number, lockActivatePct: number, lockKeepPct: number, lockStepPct: number, lockKeepStepPct: number, targetPct: number, targetAction?: string, targetTighten?: number, weeklyLossPct: number, monthlyLossPct: number, capitalFloor: number }} Input */
+/** @typedef {typeof DEFAULTS} CleanOut */
+/** @typedef {Record<string, unknown>} Input */
 /** @typedef {{ exchange: string, symbol: string, product: string, side: string, quantity: number, price: number, orderId?: string, multiplier?: number, at?: string | number | null }} Trade */
-/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, last: number, m2m?: number, average?: number }} Position */
-/** @typedef {{ day: string, capital: number | null, peak: number, floor: number | null, activated: boolean, keepPct: number | null, tighten: boolean, lock: Lock | null, fresh?: Lock | null, gross: number, charges: number, net: number, at: number, lossLimit: number | null, activateAt: number | null, targetAt: number | null, chargeParts?: ChargesOfOut, peakAt?: number }} Prev */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, last: number, m2m?: number, average?: number, multiplier?: number }} Position */
+/** @typedef {{ day: string, capital: number | null, peak: number, peakAt?: number, floor: number | null, activated: boolean, keepPct: number | null, tighten: boolean, lock: Lock | null, fresh?: Lock | null, gross: number, charges: number, net: number, at: number, lossLimit: number | null, activateAt: number | null, targetAt: number | null, chargeParts?: object }} Prev */
 /** @typedef {{ kind: string, at: number, net: number, level: number }} Lock */
 /** @typedef {NonNullable<ReturnType<typeof chargesOf>>} ChargesOfOut */
 /** @typedef {{ day: string, now: number, capital: number | null, gross: number, charges: number, exitCharges: number }} Input2 */
-/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type: string, price: number, trigger: number | null, refPrice: number | null }} Order */
-/** @typedef {{ capital: number | null, positions: CopyNetRow[], lock: Lock | null, block: null, sector: string, sectorOf: (symbol: string) => string, lot: number, multiplier: number, stopDistance: number | null, costPerShare: number, marginRequired: null, marginAvailable: number | null }} Snap */
+/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type?: string, price: number, trigger?: number | null, refPrice?: number | null }} Order */
+/** @typedef {{ capital: number | null, positions?: Position[] | null, lock?: Lock | null, block?: { text: string } | null, sector?: string, sectorOf?: (symbol: string) => string, lot?: number, multiplier?: number, stopDistance?: number | null, costPerShare?: number, marginRequired?: number | null, marginAvailable?: number | null }} Snap */
 /** @typedef {{ exchange: string, symbol: string, product: string, buy: number, sell: number, buyQty: number, sellQty: number, orders: Map<string, number> }} Group */
+/** @typedef {{ day: string, net?: number }} DayNet one finished day's result */

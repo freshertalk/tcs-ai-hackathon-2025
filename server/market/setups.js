@@ -56,9 +56,9 @@ const exitOf = (/** @type {string} */ date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
   return /** @type {number} */ (exitMemo.get(date));
 };
-const { num, z2: r2, z3: r3, clamp } = require("../figures");
+const { num, z2: r2, z3: r3, clamp, upTo2 } = require("../figures");
 const { istDate, istMin } = require("./istclock");
-const rs = (/** @type {number} */ x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
+const rs = (/** @type {number} */ x) => `₹${num(x) ? upTo2(x) : "—"}`;
 
 /** @type {Record<string, string>} */ const NAMES = {
   orb: "Opening-range breakout",
@@ -81,14 +81,18 @@ const HOLD = 6; // bars a short-lived set-up is given: one slot
 const slotOf = (/** @type {number} */ m) => 555 + Math.floor((m - 555) / SLOT) * SLOT;
 const EARLY = 560; // 9:20: only the 5-minute opening range is read before 9:30
 
-/** The last `most` values kept before session `s`: how many, and their sum (or the sum of their squares). @param list - [[session, value], …] */
-function before(/** @type {number[][]} */ list, /** @type {number} */ s, /** @type {number} */ most, /** @type {boolean} */ squares = false) {
-  let to = list.length;
-  while (to > 0 && list[to - 1][0] >= s) to -= 1;
-  const from = Math.max(0, to - most);
-  let sum = 0;
-  for (let k = from; k < to; k += 1) sum += squares ? list[k][1] * list[k][1] : list[k][1];
-  return { n: to - from, sum };
+/**
+ * What one minute of the day did in each session so far, kept as plain columns (1 Jan 2027). Each bar used to add three small lists to
+ * three maps: for the hundred stocks the scanner reads at a 5-minute close that was 600,000 of them, thrown away again at once.
+ * `at` / `from`: the session of each bar here, and of each bar whose session had an open.
+ * @typedef {{ at: number[], ret: number[], vol: number[], from: number[], dist: number[] }} Minute
+ */
+
+/** How many of these values lie before session `s` (they stand in the order of the sessions). */
+function countBefore(/** @type {number[]} */ at, /** @type {number} */ s) {
+  let n = at.length;
+  while (n > 0 && at[n - 1] >= s) n -= 1;
+  return n;
 }
 
 /**
@@ -132,13 +136,11 @@ function prep(/** @type {Bar[]} */ bars) {
     slotMean: new Array(n).fill(null), // at the last bar before a slot: that slot's mean return over the last five sessions
     slotAgree: new Array(n).fill(0), // …and how many of the five went the mean's way
   };
-  /** @type {Map<number, number[][]>} */ const barSlot = new Map(); // minute of the day → [[session index, bar return], …]
+  /** @type {Map<number, Minute>} */ const minutes = new Map(); // minute of the day → what it did in each session
   /** @type {Map<number, number[][]>} */ const slotRet = new Map(); // slot's first minute → [[session index, the slot's return], …]
   let slotOpen = null; // { s, start, open } of the slot being filled
-  /** @type {Map<number, number[][]>} */ const noiseSlot = new Map(); // minute of the day → [[session index, |close ÷ open − 1|], …]
   let first = 0;
   /** @type {Session[]} */ const sessions = []; // { date, open, high, low, close }
-  /** @type {Map<number, number[][]>} */ const slot = new Map(); // minute of the day → [[session index, volume], …]
   let s = -1;
   let dAtr = null;
   let pv = 0;
@@ -166,21 +168,29 @@ function prep(/** @type {Bar[]} */ bars) {
     P.sess[i] = s;
     P.s0[i] = first;
     // how far the close usually stands from the open at this minute, over up to 14 sessions BEFORE this one
-    const nl = noiseSlot.get(min[i]) || [];
-    const np = before(nl, s, 14);
-    if (np.n >= 4) P.noise[i] = np.sum / np.n;
-    if (cur.open > 0) nl.push([s, Math.abs(x.c / cur.open - 1)]);
-    noiseSlot.set(min[i], nl);
+    let here = minutes.get(min[i]);
+    if (!here) minutes.set(min[i], (here = { at: [], ret: [], vol: [], from: [], dist: [] }));
+    const nTo = countBefore(here.from, s);
+    if (nTo >= 4) {
+      const from = Math.max(0, nTo - 14);
+      let sum = 0;
+      for (let k = from; k < nTo; k += 1) sum += here.dist[k];
+      P.noise[i] = sum / (nTo - from);
+    }
+    if (cur.open > 0) {
+      here.from.push(s);
+      here.dist.push(Math.abs(x.c / cur.open - 1));
+    }
     // this bar's own move against the usual bar at this minute (root mean square of up to 20 earlier sessions, 8 at least)
     const ret = x.o > 0 ? x.c / x.o - 1 : 0;
-    const bl = barSlot.get(min[i]) || [];
-    const bp = before(bl, s, 20, true);
-    if (bp.n >= 8) {
-      const rms = Math.sqrt(bp.sum / bp.n);
+    const to = countBefore(here.at, s);
+    if (to >= 8) {
+      const from = Math.max(0, to - 20);
+      let sum = 0;
+      for (let k = from; k < to; k += 1) sum += here.ret[k] * here.ret[k];
+      const rms = Math.sqrt(sum / (to - from));
       if (rms > 0) P.shock[i] = ret / rms;
     }
-    bl.push([s, ret]);
-    barSlot.set(min[i], bl);
     // each half-hour slot's return, kept by session; at the bar that ENDS where a slot begins, what that slot did before
     const st = slotOf(min[i]);
     if (!slotOpen || slotOpen.s !== s || slotOpen.start !== st) slotOpen = { s, start: st, open: x.o };
@@ -226,19 +236,20 @@ function prep(/** @type {Bar[]} */ bars) {
       P.dAtr[i] = dAtr;
     }
     // this bar's volume against the same five minutes of the previous sessions (up to ten)
-    const list = slot.get(min[i]) || [];
-    const prior = before(list, s, 10);
-    if (prior.n >= 3 && v > 0) {
-      const avg = prior.sum / prior.n;
+    if (to >= 3 && v > 0) {
+      const from = Math.max(0, to - 10);
+      let sum = 0;
+      for (let k = from; k < to; k += 1) sum += here.vol[k];
+      const avg = sum / (to - from);
       if (avg > 0) P.relVol[i] = v / avg;
     }
-    list.push([s, v]);
-    slot.set(min[i], list);
+    here.at.push(s);
+    here.ret.push(ret);
+    here.vol.push(v);
     // how the last eight closes sat against VWAP (this session only)
     let up = 0;
     let dn = 0;
-    for (let k = Math.max(0, i - 8); k < i; k += 1) {
-      if (day[k] !== day[i]) continue;
+    for (let k = Math.max(first, i - 8); k < i; k += 1) {
       if (b[k].c > P.vwap[k]) up += 1;
       else if (b[k].c < P.vwap[k]) dn += 1;
     }

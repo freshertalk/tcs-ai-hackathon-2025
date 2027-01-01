@@ -53,7 +53,7 @@ function repeatsOf(/** @type {Shape[]} */ allRows) {
  * a.events - { date: [{ label, kind }] } for the range
  * a.from / a.to  the range (YYYY-MM-DD)
  */
-function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByDateOut, from: string, to: string, dates?: Set<string> | null }} */ { rows = [], days = [], events = {}, from, to, dates = null }) {
+function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByDateOut, from?: string | null, to?: string | null, dates?: Set<string> | null }} */ { rows = [], days = [], events = {}, from, to, dates = null }) {
   // `dates`: only these days (the page's own filter); the repeat counts still run over the whole record
   const inRange = (/** @type {string} */ d) => (!from || d >= from) && (!to || d <= to) && (!dates || dates.has(d));
   const { byRow, totals } = repeatsOf(rows);
@@ -163,8 +163,8 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
       repeating: (totals[p.id] || 0) > 1,
     };
   })
-    .filter(Boolean)
-    .sort((a, b) => /** @type {HabitRow} */ (b).count - /** @type {HabitRow} */ (a).count || Number(/** @type {HabitRow} */ (b).cost) - Number(/** @type {HabitRow} */ (a).cost));
+    .filter(/** @type {<T>(x: T) => x is NonNullable<T>} */ (/** @type {unknown} */ (Boolean)))
+    .sort((a, b) => b.count - a.count || Number(b.cost) - Number(a.cost));
   const group = (/** @type {(d: (typeof out)[number]) => string} */ key) => {
     /** @type {Map<string, Shape3>} */ const m = new Map();
     for (const d of out) {
@@ -225,7 +225,7 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
 }
 
 /** Events by date for a range: weekly/monthly expiries ({ date, kind, what }) and your own ({ date, title|name, type }). */
-function eventsByDate(/** @type {{ expiries?: Expiry[], custom?: CustomRow[], from: string, to: string }} */ { expiries = [], custom = [], from, to }) {
+function eventsByDate(/** @type {{ expiries?: Expiry[], custom?: CustomRow[], from?: string | null, to?: string | null }} */ { expiries = [], custom = [], from, to }) {
   /** @type {Record<string, { kind: string, label: string }[]>} */ const out = {};
   const add = (/** @type {string} */ date, /** @type {{ kind: string, label: string }} */ e) => {
     if ((from && date < from) || (to && date > to)) return;
@@ -359,7 +359,6 @@ function dayTypeStats(/** @type {{ rows?: Shape[], expiries?: { date: string, ki
 /** @typedef {{ symbol: string, pnl: number, clock: string | null, bookedAt: string | null, booked: number }} BestTrade */
 /** @typedef {{ id: string, title: string, nth: number, repeat: boolean }} Habit */
 /** A habit counted over a day. @typedef {{ id: string, title: string, count: number, upTo: number, repeat: boolean }} DayHabit */
-/** @typedef {{ count: number, cost: number | null }} HabitRow */
 /** @typedef {{ date: string, net: number, gross: number, charges: number, trades: number }} Day */
 /** @typedef {NonNullable<ReturnType<typeof eventsByDate>>} EventsByDateOut */
 /** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */

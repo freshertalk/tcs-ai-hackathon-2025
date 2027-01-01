@@ -21,24 +21,25 @@ const VERSION = "rg-opt-2";
 /** @type {Shape[]} */ const GRID = [];
 for (const mult of [0.8, 1, 1.3, 1.6]) for (const pct of [0.8, 0.9]) for (const tightenTo of [0.5, 0.7]) for (const beAt of [1, 1.5]) GRID.push({ mult, pct, tightenTo, beAt });
 const FIXED = [0.3, 0.5, 0.75, 1];
-/** @type {Record<string, number>} */ const RULES = { minTrades: 100, minT: 2, regimeMin: 25, train: 120, test: 20 };
+/** @type {Rules} */ const RULES = { minTrades: 100, minT: 2, regimeMin: 25, train: 120, test: 20 };
 
-/** Rank by expectancy, profit factor and capture ratio together (the sum of the three ranks; expectancy breaks a tie). */
-function best(/** @type {({ g: number | Shape, s: SummarizeOut })[]} */ rows) {
+/** Rank by expectancy, profit factor and capture ratio together (the sum of the three ranks; expectancy breaks a tie).
+ *  @template {{ s: SummarizeOut }} T */
+function best(/** @type {T[]} */ rows) {
   const ok = rows.filter((r) => r.s.n > 0);
   if (!ok.length) return null;
-  const rank = (/** @type {(r: { g: string | number | object, s: SummarizeOut }) => number} */ get) => {
+  const rank = (/** @type {(r: T) => number} */ get) => {
     const order = [...ok].sort((a, b) => get(b) - get(a));
     return new Map(order.map((r, i) => [r, i]));
   };
   const a = rank((r) => r.s.avg);
   const b = rank((r) => (r.s.profitFactor === null ? -1 : r.s.profitFactor));
   const c = rank((r) => (r.s.capture === null ? -9 : r.s.capture));
-  return [...ok].sort((x, y) => a.get(x) + b.get(x) + c.get(x) - (a.get(y) + b.get(y) + c.get(y)) || y.s.avg - x.s.avg)[0];
+  return [...ok].sort((x, y) => Number(a.get(x)) + Number(b.get(x)) + Number(c.get(x)) - (Number(a.get(y)) + Number(b.get(y)) + Number(c.get(y))) || y.s.avg - x.s.avg)[0];
 }
 
 /** What kind of session it was, from its own bars and (when given) India VIX: the regimes a result must hold up in. */
-function regimesOf(/** @type {Frame} */ frame, /** @type {{ vixByDay?: null }} */ { vixByDay = null } = {}) {
+function regimesOf(/** @type {Frame} */ frame, /** @type {{ vixByDay?: Record<string, number> | null }} */ { vixByDay = null } = {}) {
   /** @type {Map<string, string[]>} */ const out = new Map();
   /** @type {number[]} */ const ranges = [];
   /** @type {number[]} */ const vixes = [];
@@ -60,7 +61,7 @@ function regimesOf(/** @type {Frame} */ frame, /** @type {{ vixByDay?: null }} *
 }
 
 /** The paired comparison of two result lists on the SAME entries: mean difference, its standard error and t. */
-function paired(/** @type {ARow[]} */ a, /** @type {ARow[]} */ b) {
+function paired(/** @type {Trade[]} */ a, /** @type {Trade[]} */ b) {
   const byKey = new Map(b.filter(Boolean).map((x) => [x.key, x]));
   /** @type {{ key: string, day: string, diff: number }[]} */ const d = [];
   for (const x of a.filter(Boolean)) {
@@ -72,7 +73,7 @@ function paired(/** @type {ARow[]} */ a, /** @type {ARow[]} */ b) {
   const mean = M.sum(d.map((x) => x.diff)) / n;
   const sd = n > 1 ? Math.sqrt(M.sum(d.map((x) => (x.diff - mean) ** 2)) / (n - 1)) : 0;
   const se = n > 1 ? sd / Math.sqrt(n) : null;
-  return { n, mean: M.round2(mean), se: se === null ? null : M.round2(se), t: se > 0 ? Math.round((mean / se) * 100) / 100 : null, rows: d };
+  return { n, mean: M.round2(mean), se: se === null ? null : M.round2(se), t: Number(se) > 0 ? Math.round((mean / Number(se)) * 100) / 100 : null, rows: d };
 }
 
 /** ₹ with a proper minus sign, for the reasons a person reads. */
@@ -93,7 +94,7 @@ function judge(/** @type {Oos} */ oos, /** @type {Map<string, string[]>} */ regi
   /** @type {string[]} */ const reasons = [];
   if (pair.n < rules.minTrades) reasons.push(`only ${pair.n} out-of-sample trades (at least ${rules.minTrades} are needed)`);
   if (!(pair.mean > 0)) reasons.push(`no gain over ${B.name} per trade (${money(pair.mean)})`);
-  else if (!(pair.t >= rules.minT)) reasons.push(`the gain over ${B.name} is within noise (t = ${pair.t === null ? "n/a" : pair.t}, ${rules.minT} is needed)`);
+  else if (!(Number(pair.t) >= rules.minT)) reasons.push(`the gain over ${B.name} is within noise (t = ${pair.t === null ? "n/a" : pair.t}, ${rules.minT} is needed)`);
   if (A.profitFactor !== null && B.s.profitFactor !== null && A.profitFactor < B.s.profitFactor) reasons.push(`profit factor ${A.profitFactor} is below the baseline's ${B.s.profitFactor}`);
   if (A.capture !== null && B.s.capture !== null && A.capture < B.s.capture) reasons.push(`capture ratio ${A.capture} is below the baseline's ${B.s.capture}`);
   /** @type {Map<string, number[]>} */ const groups = new Map();
@@ -118,9 +119,9 @@ function judge(/** @type {Oos} */ oos, /** @type {Map<string, string[]>} */ regi
  * Returns { symbol, v, sessions, windows, params (the dials to use from now: tuned on the latest window), profile (the
  *            latest), oos: { adaptive, adaptiveDefault, fixedTuned, fixedHalf } (summaries), verdict, picks }
  */
-async function walkForward(/** @type {Bar2[]} */ bars, /** @type {Shape2} */ o = {}) {
+async function walkForward(/** @type {Bar[]} */ bars, /** @type {Options} */ o = {}) {
   const minutes = o.minutes || 5;
-  const rules = { ...RULES, ...(o.rules || {}) };
+  const rules = /** @type {Rules} */ ({ ...RULES, ...(o.rules || {}) });
   const train = o.train || rules.train;
   const test = o.test || rules.test;
   const grid = o.grid || GRID;
@@ -140,14 +141,14 @@ async function walkForward(/** @type {Bar2[]} */ bars, /** @type {Shape2} */ o =
     byDay.set(day, [...(byDay.get(day) || []), e]);
   }
   const entriesIn = (/** @type {number} */ a, /** @type {number} */ b) => frame.days.slice(a, b).flatMap((/** @type {Day} */ d) => byDay.get(d.day) || []);
-  const run = (/** @type {{ i: number, side: string }[]} */ entries, /** @type {AdaptiveOut | FixedOut} */ model) => entries.map((e) => R.simulate(frame, e, model, o.sim)).filter(Boolean);
+  const run = (/** @type {{ i: number, side: string }[]} */ entries, /** @type {Parameters<typeof R.simulate>[2]} */ model) => /** @type {Trade[]} */ (entries.map((e) => R.simulate(frame, e, model, o.sim)).filter(Boolean));
   // every set of dials on the same entries, with a breath after each (28 Dec 2026): a whole window without one stopped the server
   // for up to 60 seconds, the watchdog took it for dead and restarted it, and the calibration never finished
   const ranked = async (/** @type {{ i: number, side: string }[]} */ entries) => {
     /** @type {{ g: Shape, s: SummarizeOut }[]} */ const rows = [];
     for (const g of grid) {
       const model = R.adaptive({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...g });
-      /** @type {SimulateOut[]} */ const done = [];
+      /** @type {Trade[]} */ const done = [];
       for (let i = 0; i < entries.length; i += 40) {
         done.push(...run(entries.slice(i, i + 40), model));
         if (o.pause) await o.pause();
@@ -193,14 +194,14 @@ async function walkForward(/** @type {Bar2[]} */ bars, /** @type {Shape2} */ o =
 }
 
 /** Many stocks' calibrations as one table: per stock and overall, the adaptive trail beside the simple one. */
-function report(/** @type {unknown[]} */ results) {
-  const rows = (results || []).filter((r) => r && r.oos).map((r) => ({ symbol: r.symbol, sessions: r.sessions, windows: r.windows, accepted: r.verdict.accepted, reasons: r.verdict.reasons, versus: r.verdict.versus, pair: r.verdict.pair, regimes: r.verdict.regimes, adaptive: r.oos.adaptive, adaptiveDefault: r.oos.adaptiveDefault, fixedTuned: r.oos.fixedTuned, fixedHalf: r.oos.fixedHalf, profile: r.profile ? { quality: r.profile.quality, q80: r.profile.noise.all.q[4], n: r.profile.noise.all.n } : null, params: r.params }));
-  const total = (/** @type {string} */ k) => {
+function report(/** @type {(Out | null | undefined)[]} */ results) {
+  const rows = /** @type {(Out & { oos: OosSummaries })[]} */ ((results || []).filter((r) => r && r.oos)).map((r) => ({ symbol: r.symbol, sessions: r.sessions, windows: r.windows, accepted: r.verdict.accepted, reasons: r.verdict.reasons, versus: r.verdict.versus, pair: r.verdict.pair, regimes: r.verdict.regimes, adaptive: r.oos.adaptive, adaptiveDefault: r.oos.adaptiveDefault, fixedTuned: r.oos.fixedTuned, fixedHalf: r.oos.fixedHalf, profile: r.profile ? { quality: r.profile.quality, q80: r.profile.noise.all.q[4], n: r.profile.noise.all.n } : null, params: r.params }));
+  const total = (/** @type {keyof OosSummaries} */ k) => {
     const s = rows.map((r) => r[k]).filter((x) => x && x.n);
     const n = M.sum(s.map((x) => x.n));
     if (!n) return null;
     const net = M.sum(s.map((x) => x.net));
-    return { n, net: M.round2(net), avg: M.round2(net / n), gaveBack: M.round2(M.sum(s.map((x) => x.gaveBack * x.n)) / n), noiseRate: Math.round((M.sum(s.map((x) => x.noiseStops)) / n) * 1000) / 10, stopOuts: M.sum(s.map((x) => x.stopOuts)), worstDrawdown: Math.max(...s.map((x) => x.maxDrawdown)) };
+    return { n, net: M.round2(net), avg: M.round2(net / n), gaveBack: M.round2(M.sum(s.map((x) => Number(x.gaveBack) * x.n)) / n), noiseRate: Math.round((M.sum(s.map((x) => x.noiseStops)) / n) * 1000) / 10, stopOuts: M.sum(s.map((x) => x.stopOuts)), worstDrawdown: Math.max(...s.map((x) => x.maxDrawdown)) };
   };
   return { v: VERSION, stocks: rows.length, accepted: rows.filter((r) => r.accepted).length, rows, overall: { adaptive: total("adaptive"), adaptiveDefault: total("adaptiveDefault"), fixedTuned: total("fixedTuned"), fixedHalf: total("fixedHalf") } };
 }
@@ -208,29 +209,20 @@ function report(/** @type {unknown[]} */ results) {
 module.exports = { VERSION, GRID, FIXED, RULES, best, regimesOf, paired, judge, walkForward, report };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../types/market").Bar} Bar2 */
-/** @typedef {import("./profile").TableOut} TableOut */
-/** @typedef {import("./replay").AdaptiveOut} AdaptiveOut */
-/** @typedef {import("./replay").FixedOut} FixedOut */
-/** @typedef {import("./replay").SimulateOut} SimulateOut */
+/** @typedef {import("./math").Bar} Bar */
+/** @typedef {ReturnType<typeof C.build>} Frame */
+/** @typedef {Frame["days"][number]} Day */
+/** @typedef {import("./profile").Profile} Profile */
 /** @typedef {import("./replay").SummarizeOut} SummarizeOut */
+/** @typedef {import("./replay").Trade} Trade */
 /** @typedef {import("./trail").CleanParamsOut} CleanParamsOut */
 /** @typedef {{ mult: number, pct: number, tightenTo: number, beAt: number }} Shape */
-/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
-/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n: number }} Bar */
-/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: Noise, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number, trPct20: number, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
-/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Swing[] }} Day */
-/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */
-/** @typedef {{ key: string, day: string, side?: string, model?: string, entryI?: number, exitI?: number, entry?: number, exit?: number, qty?: number, how: string, gap?: boolean, stage?: string, firstStop?: number, R?: number, gross: number, charges: number, net: number, peak?: number, mfe?: number, capturable: number, gaveBack: number, noise: boolean, bars?: number }} ARow */
-/** @typedef {{ adaptive: ARow[] | Adaptive, adaptiveDefault: ARow[] | Adaptive, fixedTuned: ARow[] | Adaptive, fixedHalf: ARow[] | Adaptive }} Oos */
-/** @typedef {{ n: number, net: number, gross: number, charges: number, avg: number, winRate: number, profitFactor: number, capture: number, gaveBack: number, maxDrawdown: number, stopOuts: number, noiseStops: number, noiseRate: number, se: number }} Adaptive */
+/** @typedef {{ adaptive: Trade[], adaptiveDefault: Trade[], fixedTuned: Trade[], fixedHalf: Trade[] }} Oos the trades of the test sessions */
+/** @typedef {{ adaptive: SummarizeOut, adaptiveDefault: SummarizeOut, fixedTuned: SummarizeOut, fixedHalf: SummarizeOut }} OosSummaries */
 /** @typedef {{ minTrades: number, minT: number, regimeMin: number, train: number, test: number }} Rules */
-/** @typedef {{ symbol: string, train: number, test: number, pause?: () => Promise<void>, grid?: Shape[], fixedPcts?: number[] }} Shape2 */
-/** @typedef {{ v: string, symbol: string, minutes: number, sessions: number, windows: number, at: number | null, params: CleanParamsOut | null, tuned: boolean, profile: Profile | null, oos: Oos | null, verdict: Verdict, picks: PickT[], defaultVsBaseline?: Pair }} Out */
+/** @typedef {{ symbol?: string, minutes?: number, train?: number, test?: number, grid?: Shape[], fixedPcts?: number[], entries?: (frame: Frame) => { i: number, side: string }[], sim?: import("./replay").SimOpts, vixByDay?: Record<string, number> | null, pause?: () => Promise<unknown>, rules?: Partial<Rules>, base?: import("./trail").Input }} Options */
+/** @typedef {{ v: string, symbol: string, minutes: number, sessions: number, windows: number, at: number | null, params: CleanParamsOut | null, tuned: boolean, profile: Profile | null, oos: OosSummaries | null, verdict: Verdict, picks: PickT[], defaultVsBaseline?: Pair }} Out */
 /** @typedef {{ accepted: boolean, reasons: string[], versus: string, pair: Pair, regimes: JudgeRegime[] }} Verdict */
 /** @typedef {{ n: number, mean: number, se: number | null, t: number | null }} Pair */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof judge>>["regimes"]>[number]} JudgeRegime */
-/** @typedef {{ from: string, dials: BestG, fixedPct: number, trainTrades: number, testTrades: number }} PickT */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof best>>["g"]>} BestG */
+/** @typedef {ReturnType<typeof judge>["regimes"][number]} JudgeRegime */
+/** @typedef {{ from: string, dials: Shape | null, fixedPct: number | null, trainTrades: number, testTrades: number }} PickT */

@@ -215,7 +215,7 @@ class Ahead {
     job.phase = "measuring it on sessions it has not seen";
     /** @type {Record<string, Run>} */ const sets = {};
     /** @type {SummariseRow[]} */ const shown = [];
-    const pick = (/** @type {{ date: string, z: Float32Array, y: Uint8Array }} */ it) => it.y;
+    const pick = (/** @type {import("./market/ahead").Item} */ it) => /** @type {Uint8Array} */ (it.y);
     for (const set of A.SETS) {
       const T = A.targetsOf(set).length;
       const Wtrain = A.fit(train[set.id]);

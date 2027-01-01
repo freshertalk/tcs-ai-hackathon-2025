@@ -68,11 +68,13 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
 
   // writes: rate-limited well above what a person can click, well below a runaway loop
   const writes = limiter(60, 60 * 1000);
+  // 1 Jan 2027: the way out has a count of its own. It shared the one above, so a minute of moving stops and orders could leave "Exit" refused.
+  const exits = limiter(300, 60 * 1000);
   app.post("/api/admin/trading/orders", requireTrader, writes, wrap(async (req) => T(req).place(req.body || {}, by(req))));
   app.put("/api/admin/trading/orders/:variety/:id", requireTrader, writes, wrap(async (req) => T(req).modify(req.params.variety, req.params.id, req.body || {}, by(req))));
-  app.delete("/api/admin/trading/orders/:variety/:id", requireTrader, writes, wrap(async (req) => T(req).cancel(req.params.variety, req.params.id, req.body || {}, by(req))));
-  app.post("/api/admin/trading/exit", requireTrader, writes, wrap(async (req) => T(req).exit(req.body || {}, by(req))));
-  app.post("/api/admin/trading/exit-all", requireTrader, writes, wrap(async (req) => T(req).exitAll(req.body || {}, by(req))));
+  app.delete("/api/admin/trading/orders/:variety/:id", requireTrader, exits, wrap(async (req) => T(req).cancel(req.params.variety, req.params.id, req.body || {}, by(req))));
+  app.post("/api/admin/trading/exit", requireTrader, exits, wrap(async (req) => T(req).exit(req.body || {}, by(req))));
+  app.post("/api/admin/trading/exit-all", requireTrader, exits, wrap(async (req) => T(req).exitAll(req.body || {}, by(req))));
 
   // the position coach: this route reads the account and hands the figures to the AI as plain
   // data. The AI cannot reach the broker itself, and nothing it says is acted on.

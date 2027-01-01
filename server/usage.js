@@ -32,7 +32,7 @@ class Usage {
     this.now = now;
     this.log = log;
     this.flushMs = flushMs;
-    /** @type {Map<string, unknown>} */ this.pending = new Map(); // "date|key" → n
+    /** @type {Map<string, number>} */ this.pending = new Map(); // "date|key" → n
     this.timer = null;
   }
 
@@ -76,7 +76,7 @@ class Usage {
    * Opens over the last `days` days, most used first, and the parts never opened among `known`.
    * @param known  pages and tabs that exist (so "never opened" can be said)
    */
-  summary(/** @type {{ days?: number, known?: unknown[] }} */ { days = 14, known = [] } = {}) {
+  summary(/** @type {{ days?: number, known?: string[] }} */ { days = 14, known = [] } = {}) {
     this.flush();
     const rec = this.docs.read(DOC, null) || { days: {} };
     const edge = istDate(this.now() - (days - 1) * 86400000);

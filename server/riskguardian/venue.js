@@ -39,13 +39,13 @@ const carries = (/** @type {string} */ product) => product === "CNC" || product 
  * @param o - { tick, limitBufferPct = 0.5, optionBufferPct = 5, bufferTicks = 5, upperCircuit, lowerCircuit }
  * Returns { side, type: "SL-M" | "SL", trigger, price (the limit of an SL, else null), why }
  */
-function stopOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {Shape} */ o = {}) {
+function stopOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {Shape} */ o = /** @type {Shape} */ ({})) {
   const tick = o.tick > 0 ? o.tick : 0.05;
   const side = pos.quantity > 0 ? "SELL" : "BUY";
   if (slmAllowed(pos.exchange, pos.symbol)) return { side, type: "SL-M", trigger: stop, price: null, why: "stop-loss market (with Zerodha's price protection)" };
   const option = L.kindOf(pos.exchange, pos.symbol) === "option";
   const pct = option ? (o.optionBufferPct > 0 ? o.optionBufferPct : 5) : o.limitBufferPct > 0 ? o.limitBufferPct : 0.5;
-  const buffer = Math.max((stop * pct) / 100, (o.bufferTicks > 0 ? o.bufferTicks : 5) * tick);
+  const buffer = Math.max((stop * pct) / 100, (Number(o.bufferTicks) > 0 ? Number(o.bufferTicks) : 5) * tick);
   let price = side === "SELL" ? M.toTick(stop - buffer, tick, -1) : M.toTick(stop + buffer, tick, 1);
   if (side === "SELL" && M.num(o.lowerCircuit) && o.lowerCircuit > 0) price = Math.max(price, o.lowerCircuit);
   if (side === "BUY" && M.num(o.upperCircuit) && o.upperCircuit > 0) price = Math.min(price, o.upperCircuit);
@@ -57,7 +57,7 @@ function stopOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type
  * A single-leg GTT that expresses a stop for a position that may be carried.
  * Returns { side, trigger, price, ok, why } — ok false when Zerodha's own rule would refuse it (too close to the last price)
  */
-function gttOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {number} */ last, /** @type {{ tick: number, gttBufferPct: number, optionBufferPct: number }} */ o = {}) {
+function gttOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {number} */ last, /** @type {GttOpts} */ o = /** @type {GttOpts} */ ({})) {
   const tick = o.tick > 0 ? o.tick : 0.05;
   const side = pos.quantity > 0 ? "SELL" : "BUY";
   const option = L.kindOf(pos.exchange, pos.symbol) === "option";
@@ -101,4 +101,5 @@ module.exports = { AS_OF, MAX_MODS, PER_SECOND, PER_MINUTE, PER_DAY, TAG_RE, slm
 /** @typedef {NonNullable<ReturnType<typeof stopOrder>>} StopOrderOut */
 /** @typedef {NonNullable<ReturnType<typeof gttOrder>>} GttOrderOut */
 /** @typedef {{ exchange: string, symbol: string, product: string, quantity: number }} Pos */
-/** @typedef {{ tick: number, limitBufferPct: number, optionBufferPct: number, upperCircuit: number | null, lowerCircuit: number | null }} Shape */
+/** @typedef {{ tick: number, limitBufferPct: number, optionBufferPct: number, upperCircuit: number | null, lowerCircuit: number | null, bufferTicks?: number }} Shape */
+/** @typedef {{ tick: number, gttBufferPct: number, optionBufferPct: number }} GttOpts */

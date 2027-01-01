@@ -94,16 +94,16 @@ function readLoanFile(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /
     }
     if (!r.text) {
       const err = new LoanFileError(`${name} has no text in it: it looks scanned (pictures of pages). Upload a screenshot or photo of the page, which the free AI can read, or download the PDF from the lender’s website instead.`, "scanned");
-      err.scans = r.scans;
-      err.pages = r.pages;
-      err.locked = r.locked;
+      /** @type {Scanned} */ (err).scans = r.scans;
+      /** @type {Scanned} */ (err).pages = r.pages;
+      /** @type {Scanned} */ (err).locked = r.locked;
       throw err;
     }
     return { ...base, kind: "pdf", mime: MIME.pdf, rows: r.rows, text: r.text, pages: r.pages, note: r.note, locked: r.locked, scans: r.scans };
   }
   if (what === "ole") throw new LoanFileError(`${name} is an old Office file (.xls or .doc), or a locked Excel file. Save it as .xlsx, .csv or PDF and upload that.`, "unsupported", 415);
   if (what === "zip") {
-    let inner = [];
+    /** @type {string[]} */ let inner = [];
     try {
       inner = Object.keys(unzip(buf, (n) => /^(word\/document\.xml|xl\/workbook\.xml)$/.test(n)));
     } catch (_) {
@@ -129,7 +129,7 @@ function readLoanFile(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /
   }
   const docx = what === "zip";
   const isCsv = /\.(csv|tsv)$/i.test(name);
-  const full = isCsv ? buf.toString("utf8").replace(/^﻿/, "") : read.text;
+  const full = isCsv ? buf.toString("utf8").replace(/^﻿/, "") : /** @type {string} */ (read.text);
   const rows = isCsv ? csvRows(full) : full.split(/\r?\n/).map((l) => l.split(/\s*\|\s*|\t|\s{2,}/));
   return { ...base, kind: docx ? "docx" : isCsv ? "csv" : "text", mime: docx ? MIME.docx : isCsv ? MIME.csv : MIME.text, rows, text: isCsv ? rows.map((r) => r.join("  ")).join("\n") : full };
 }
@@ -150,7 +150,7 @@ function readOrKeep(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /**
     const as = keepable(name, buf);
     if (!as) throw err;
     const unread = err.code === "password" ? "It is kept locked, as it came: its details were not read. Open it with its password when you view it." : err.message;
-    return { name, size: buf.length, pages: err.pages || 0, note: "", locked: err.code === "password" || Boolean(err.locked), rows: [], text: "", unread, scans: err.scans || [], ...as };
+    return { name, size: buf.length, pages: /** @type {Scanned} */ (err).pages || 0, note: "", locked: err.code === "password" || Boolean(/** @type {Scanned} */ (err).locked), rows: [], text: "", unread, scans: /** @type {Scanned} */ (err).scans || [], ...as };
   }
 }
 
@@ -160,4 +160,5 @@ module.exports = { readLoanFile, readOrKeep, csvRows, cleanName, LoanFileError, 
 /** @typedef {import("./pdf-pictures").DescribeOut} DescribeOut */
 /** @typedef {NonNullable<ReturnType<typeof readLoanFile>> & { unread?: string }} ReadLoanFileOut */
 /** @typedef {NonNullable<ReturnType<typeof readOrKeep>>} ReadOrKeepOut */
-/** @typedef {{ name: string, size: number, pages: number, note: string, locked: boolean, kind: string, mime: string, rows: string[][], text: string, scans?: { page: number, picture: DescribeOut }[], image?: undefined, unread?: string }} ReadLoanFileResult */
+/** @typedef {{ name: string, size: number, pages: number, note: string, locked: boolean, kind: string, mime: string, rows: string[][], text: string, scans?: { page: number, picture: DescribeOut }[], image?: { mediaType: string, data: string }, unread?: string }} ReadLoanFileResult */
+/** @typedef {LoanFileError & { scans?: ReadLoanFileResult["scans"], pages?: number, locked?: boolean }} Scanned  a scanned PDF's error carries what was seen */

@@ -269,7 +269,7 @@ class DayPicks {
     const it = await this.market._instrument(symbol);
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(it.t, "day", new Date(now - DAILY_DAYS * DAY), new Date(now))))));
+        return /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(String(it.t), "day", new Date(now - DAILY_DAYS * DAY), new Date(now))))));
       } catch (err) {
         if (err && err.status === 429 && attempt < 2) await sleep(2500);
         else throw err;
@@ -455,7 +455,7 @@ class DayPicks {
 
   async _bars(/** @type {string} */ symbol, /** @type {number} */ now) {
     const it = await this.market._instrument(symbol);
-    const raw = /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(it.t, "5minute", new Date(now - 9 * DAY), new Date(now))))));
+    const raw = /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(String(it.t), "5minute", new Date(now - 9 * DAY), new Date(now))))));
     return (raw || []).map((/** @type {DayBar} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => Number.isFinite(b.t) && b.t + BAR <= now);
   }
 

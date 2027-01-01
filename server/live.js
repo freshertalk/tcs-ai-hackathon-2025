@@ -114,7 +114,7 @@ class LiveHub {
     /** @type {Map<string, { fn: () => string, last?: string }>} */ this.watchers = new Map(); // topic → { fn, last }
     this.timer = null;
     this.beat = null;
-    this.stats = { published: 0, connected: 0, replayed: 0, resyncs: 0 };
+    /** @type {Stats} */ this.stats = { published: 0, connected: 0, replayed: 0, resyncs: 0 };
   }
 
   /* --------------------------------------------------------------------------- publishing */
@@ -129,10 +129,10 @@ class LiveHub {
     return ev;
   }
 
-  _send(/** @type {{ res: Response2, at: number }} */ c, /** @type {Ev} */ ev) {
+  _send(/** @type {{ res: Res, at: number }} */ c, /** @type {Ev} */ ev) {
     try {
       // backpressure (6 Dec 2026): a client that has stopped reading is let go instead of buffered without end
-      if (c.res.writableLength > BACKLOG_MAX) {
+      if (Number(c.res.writableLength) > BACKLOG_MAX) {
         this.stats.dropped = (this.stats.dropped || 0) + 1;
         this.clients.delete(c);
         c.res.end();
@@ -220,9 +220,9 @@ class LiveHub {
         "X-Accel-Buffering": "no",
       });
       res.write("retry: 3000\n\n");
-      const client = { res, at: this.now() };
+      const client = { res: /** @type {Res} */ (/** @type {unknown} */ (res)), at: this.now() };
       const lastRaw = req.headers["last-event-id"] || req.query.last;
-      const last = Number.parseInt(lastRaw, 10);
+      const last = Number.parseInt(/** @type {string} */ (lastRaw), 10);
       const sameBoot = !req.query.boot || req.query.boot === this.boot;
       res.write(`event: hello\ndata: ${JSON.stringify({ boot: this.boot, seq: this.seq, now: this.now() })}\n\n`);
       if (Number.isFinite(last) && last > 0) {
@@ -269,7 +269,7 @@ class LiveHub {
  * "consensus_calls"). The first match wins; records not listed (caches, keys, the per-minute tape, the AI's answer cache, the
  * credit guard's refusal counter) publish nothing — they change too often to mean anything to a page, or are not shown.
  */
-const DOC_TOPICS = [
+/** @type {[RegExp, string[]][]} */ const DOC_TOPICS = [
   [/^paper\//, ["paper"]],
   [/^market\/(consensus|vol-model)|^consensus_calls$/, ["consensus"]],
   [/^market\/bestcast|^bestcast_calls$/, ["bestcast"]], // 11 Dec 2026: the Desk's 5- and 15-minute forecast
@@ -322,7 +322,8 @@ function topicsForDoc(/** @type {string} */ name) {
  * The store's own behaviour is untouched: the original method runs first, and a failure to publish can never fail a save.
  */
 function watchDocs(/** @type {FileDocs} */ docs, /** @type {LiveHub} */ hub, /** @type {{ gap?: number }} */ { gap = 400 } = {}) {
-  if (!docs || !hub || docs.__liveWatched) return () => {};
+  const store = /** @type {Watched} */ (/** @type {unknown} */ (docs));
+  if (!docs || !hub || store.__liveWatched) return () => {};
   /** @type {Set<string>} */ const pending = new Set();
   /** @type {NodeJS.Timeout | null} */ let timer = null;
   const flush = () => {
@@ -346,12 +347,12 @@ function watchDocs(/** @type {FileDocs} */ docs, /** @type {LiveHub} */ hub, /**
       if (timer.unref) timer.unref();
     }
   };
-  /** @type {Record<string, (n: string, v: { a?: number }) => string>} */ const originals = {};
+  /** @type {Record<string, unknown>} */ const originals = {};
   for (const m of ["write", "putItems", "removeItems", "append"]) {
-    if (typeof docs[m] !== "function") continue;
-    const orig = docs[m];
+    if (typeof store[m] !== "function") continue;
+    const orig = /** @type {Function} */ (store[m]);
     originals[m] = orig;
-    docs[m] = function liveWrite(/** @type {string} */ name, /** @type {(string | (string | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | (string | number | object)[] | object | null>)[] | Record<string, string | number | boolean | (string | number | string[] | Record<string, string | number | boolean | unknown[] | object>)[] | Record<string, string | number | boolean | (string | number | unknown[] | object)[] | object> | null> | null | undefined>)[] | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | string[] | Record<string, string | number | boolean | (string | object)[] | Record<string, string | number | boolean | unknown[] | object | null> | null> | null | undefined>)[] | Record<string, string | number | boolean | (string | number | Record<string, string | number | boolean | (string | object)[] | object | null>)[] | Record<string, string | number | boolean | (string | number | string[] | Record<string, string | number | boolean | unknown[] | object>)[] | Record<string, string | number | boolean | (string | number | unknown[] | object)[] | Record<string, string | number | boolean | object | null> | null> | null | undefined> | null | undefined> | null | undefined>)[]} */ ...rest) {
+    store[m] = function liveWrite(/** @type {string} */ name, /** @type {unknown[]} */ ...rest) {
       const out = orig.call(this, name, ...rest);
       try {
         touch(name);
@@ -361,10 +362,10 @@ function watchDocs(/** @type {FileDocs} */ docs, /** @type {LiveHub} */ hub, /**
       return out;
     };
   }
-  docs.__liveWatched = true;
+  store.__liveWatched = true;
   return () => {
-    for (const [m, f] of Object.entries(originals)) docs[m] = f;
-    delete docs.__liveWatched;
+    for (const [m, f] of Object.entries(originals)) store[m] = f;
+    delete store.__liveWatched;
     if (timer) clearTimeout(timer);
   };
 }
@@ -379,3 +380,5 @@ module.exports = { LiveHub, topicsForRoute, topicsForDoc, watchDocs };
 /** @typedef {NonNullable<ReturnType<LiveHub["publish"]>>} PublishOut */
 /** @typedef {{ chunks?: string[], head?: { code: number, h: Record<string, string> }, write: (t: string) => number, writeHead?: Function, end: () => number, writableLength?: number }} Res */
 /** @typedef {{ id: number, topic: string, at: number, via: string }} Ev */
+/** @typedef {{ published: number, connected: number, replayed: number, resyncs: number, dropped?: number, idleTicks?: number }} Stats */
+/** @typedef {Record<string, unknown> & { __liveWatched?: boolean }} Watched a record store whose writes publish */

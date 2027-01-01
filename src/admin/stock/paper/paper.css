@@ -11,6 +11,7 @@
   gap: 8px;
 }
 .pp-badge {
+  margin-left: 6px;
   padding: 1px 8px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--up) 18%, transparent);

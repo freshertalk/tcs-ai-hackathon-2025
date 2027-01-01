@@ -36,9 +36,9 @@ class Nowcast {
     this.horizon = horizon;
     this.now = now;
     this.log = log;
-    this.apart = null; // server/learn-job.js live(): the learning in a process of its own (30 Dec 2026); null = here
+    /** @type {((self: Nowcast, dates: string[]) => Promise<Replayed | null>) | null} */ this.apart = null; // server/learn-job.js live(): the learning in a process of its own (30 Dec 2026); null = here
     this._model = null;
-    this._job = null;
+    /** @type {Job | null} */ this._job = null;
     this._rev = 0;
     this.lastError = "";
   }
@@ -116,13 +116,14 @@ class Nowcast {
     this._rev += 1;
     return this._learn(dates)
       .catch((err) => {
-        this._job.error = err.message || String(err);
-        this.lastError = this._job.error;
-        this.log.error(`[nowcast] learning failed: ${this._job.error}`);
+        const failed = /** @type {Job} */ (this._job);
+        failed.error = err.message || String(err);
+        this.lastError = failed.error;
+        this.log.error(`[nowcast] learning failed: ${failed.error}`);
         throw err;
       })
       .finally(() => {
-        this._job.finishedAt = iso(this.now());
+        /** @type {Job} */ (this._job).finishedAt = iso(this.now());
         this._rev += 1;
       });
   }
@@ -146,7 +147,7 @@ class Nowcast {
 
   /** @returns {Promise<LearnResult>} */
   async _learn(/** @type {string[]} */ dates) {
-    const job = this._job;
+    const job = /** @type {Job} */ (this._job);
     const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
     if (!r) {
       job.phase = "put off: the forecaster was trained again meanwhile";
@@ -157,14 +158,17 @@ class Nowcast {
     this._save(m);
     job.phase = "done";
     const s = N.summary(m);
-    const pct = (/** @type {number} */ x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
+    const pct = (/** @type {number | null} */ x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
     this.log.log(`[nowcast] replayed ${learned} recorded session(s) to ${m.lastDate || "—"}: live-price update ${s.leads ? "LEADS" : "does not lead"} (${s.mode}); miss cut at 5–10 min ${pct(s.short.gainPct)}, at 15–30 min ${pct(s.long.gainPct)}, over ${s.short.n.toLocaleString("en-IN")} + ${s.long.n.toLocaleString("en-IN")} scored forecasts`);
     return { days: learned, to: m.lastDate, leads: s.leads };
   }
 
-  /** The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions } */
+  /**
+   * The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions }
+   * @returns {Promise<Replayed>}
+   */
   async _work(/** @type {string[]} */ dates) {
-    const job = this._job;
+    const job = /** @type {Job} */ (this._job);
     const rec = this._rec();
     let m = JSON.parse(JSON.stringify(this.model()));
     const sdOf = this._sdFn();
@@ -174,7 +178,7 @@ class Nowcast {
       job.phase = `replaying ${date}`;
       /** @type {Day | null} */ let day = null;
       try {
-        day = await rec.dayOf(date);
+        day = /** @type {Day | null} */ (/** @type {unknown} */ (await /** @type {Recorder} */ (rec).dayOf(date)));
       } catch (_) {
         day = null;
       }
@@ -186,7 +190,7 @@ class Nowcast {
         await this.horizon.replay([date], (sym, d, rows) => {
           const col = day.cols[sym];
           if (!col || !Array.isArray(col.p)) return;
-          for (const row of rows) {
+          for (const row of /** @type {BarRow[]} */ (rows)) {
             if (!row.p || !row.y || !num(row.price) || !num(row.sigma) || row.sigma <= 0) continue;
             const slotA = T.slotOf(row.t + 5 * 60000); // the minute of the bar's close
             if (slotA < 0) continue;
@@ -226,7 +230,7 @@ module.exports = { Nowcast, MODEL };
 /** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
 /** @typedef {import("./market/tapeflow").EmptyDayFut} EmptyDayFut */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, recorder: Recorder, horizon: Horizon2, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, recorder: Recorder | (() => Recorder), horizon: Horizon2, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ version: number, cells: CellRow[][], evidence: EvidenceRowRow[][], ll: { short: number[], long: number[] }, bins: { short: number[][], long: number[][] }, llN: { short: number, long: number }, mode: string, leads: boolean, days: number, rows: number, lastDate: string, history: HistoryRow[], changed: null }} Shape */
 /** @typedef {{ n: number, fl: number, oo: number, om: number, mm: number, oy: number, my: number, yy: number }} CellRow */
 /** @typedef {{ n: number, bar: number, bridge: number, fit: number, hitNow: number, hitBar: number, nd: number, coverBar: number, coverNow: number, nc: number }} EvidenceRowRow */
@@ -244,3 +248,6 @@ module.exports = { Nowcast, MODEL };
 /** @typedef {{ date: string, symbols?: string[], fut?: EmptyDayFut, cols: Record<string, Col>, taken: number, first: string, last?: string, slotsTaken?: number[], sec?: null[], failed?: number, extra?: number | null }} Day */
 /** @typedef {{ p: number[], v?: number[], a?: number[], b?: number[], s?: number[], fp?: number[], fv?: number[], oi?: number[] }} Col */
 /** @typedef {{ days: number, to?: string, leads?: boolean, reason?: string, ok?: boolean, trained?: boolean, trainedAt?: string, trainedTo?: string, sessions?: number, testSessions?: number, stocks?: number, rows?: number, busy?: boolean, error?: string, history?: { stocks: number, sessions: number, to: string }, calls?: number, on?: boolean }} LearnResult */
+/** @typedef {{ trigger: string, phase: string, total: number, done: number, rows: number, startedAt: string, finishedAt: string | null, error: string }} Job */
+/** @typedef {{ m: Shape, learned: number, done?: number, rows?: number }} Replayed what a run gives back */
+/** @typedef {{ p: number[] | null, y: number[] | null, price: number, sigma: number, t: number, bucket: number, s: number }} BarRow one finished bar as horizon.replay gives it */

@@ -103,6 +103,13 @@ test("overload: visitors who are not signed in get a quick 503 first; the signed
   lag = 5000; // far behind: everyone waits but the health check
   assert.equal((await get(port, "/api/x", { cookie: "me" })).status, 503);
   assert.equal((await get(port, "/api/live")).status, 200);
+  // 1 Jan 2027: but never a signed-in person's way out (or a stop, or a cancel): that is when it is needed
+  const press = (path, cookie) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: cookie ? { cookie } : {} }).then((r) => r.status);
+  for (const path of ["/api/admin/trading/exit", "/api/admin/trading/exit-all", "/api/admin/trading/risk-guardian/kill", "/api/admin/chattrade/kill", "/api/admin/trading/exit-guard/x/approve"]) {
+    assert.equal(await press(path, "me"), 200, path);
+    assert.equal(await press(path), 503, `${path} without a sign-in`);
+  }
+  assert.equal(await press("/api/admin/ai/debrief", "me"), 503, "other work waits");
   lag = 0;
   assert.equal((await get(port, "/")).status, 200);
   assert.ok(shield.status().shed >= 2);

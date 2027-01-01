@@ -32,7 +32,7 @@ const crore = (/** @type {string} */ txt) => {
 };
 
 // names in the world brief → the desk's ids
-const NAME_IDS = [
+/** @type {[RegExp, string, ((t: string) => boolean)?][]} */ const NAME_IDS = [
   [/futures/i, "usfut", (/** @type {string} */ t) => /s&p|nasdaq|dow|us |u\.s\./i.test(t)],
   [/s&p\s*500/i, "spx"],
   [/nasdaq/i, "ixic"],
@@ -85,12 +85,12 @@ function measureFollow(/** @type {DayBar[]} */ nifty, /** @type {{ d: string, c:
   if (last.length < 40) return null;
   const mx = mean(last);
   const my = mean(lastY);
-  const vx = last.reduce((s, x) => s + (x - mx) ** 2, 0);
+  const vx = last.reduce((s, x) => s + (x - Number(mx)) ** 2, 0);
   if (!(vx > 0)) return null;
-  const beta = last.reduce((s, x, i) => s + (x - mx) * (lastY[i] - my), 0) / vx;
-  const ssTot = lastY.reduce((s, y) => s + (y - my) ** 2, 0);
+  const beta = last.reduce((s, x, i) => s + (x - Number(mx)) * (lastY[i] - Number(my)), 0) / vx;
+  const ssTot = lastY.reduce((s, y) => s + (y - Number(my)) ** 2, 0);
   if (!(ssTot > 0)) return null; // gaps that never vary measure nothing
-  const ssRes = lastY.reduce((s, y, i) => s + (y - (my + beta * (last[i] - mx))) ** 2, 0);
+  const ssRes = lastY.reduce((s, y, i) => s + (y - (Number(my) + beta * (last[i] - Number(mx)))) ** 2, 0);
   const big = last.map((x, i) => [x, lastY[i]]).filter(([x]) => Math.abs(x) >= minMove);
   const followed = big.filter(([x, y]) => Math.sign(x) === Math.sign(y)).length;
   return { beta: r2(beta), r2: ssTot > 0 ? r2(1 - ssRes / ssTot) : null, days: last.length, bigDays: big.length, followedPct: big.length >= 10 ? Math.round((followed / big.length) * 100) : null, minMove };
@@ -110,7 +110,7 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
   // one table of every cue, the provider's numbers first, the world brief filling gaps
   /** @type {Map<string, Row>} */ const rows = new Map();
   const put = (/** @type {string} */ id, /** @type {Row} */ row) => {
-    if (!rows.has(id) || (!num(rows.get(id).changePct) && num(row.changePct))) rows.set(id, row);
+    if (!rows.has(id) || (!num(/** @type {Row} */ (rows.get(id)).changePct) && num(row.changePct))) rows.set(id, row);
   };
   for (const m of Array.isArray(global) ? global : []) if (m.available) put(m.id, { id: m.id, name: m.name, region: m.region, last: m.last, changePct: m.changePct, prevClose: m.prevClose, volume: m.volume, session: m.session, asOf: m.asOf, source: m.source || "FMP" });
   /** @type {Record<string, string>} */ const kiteName = { gift: "GIFT Nifty", usdinr: "USD / INR", crude: "Crude oil (MCX)", gold: "Gold (MCX)", vix: "India VIX" };
@@ -120,7 +120,7 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
     const id = idOfCue(c.name);
     if (!id) continue;
     const ch = id === "fii" || id === "dii" ? null : pctOf(c.change);
-    put(id, { id, name: c.name, region: REGION[id] || "", last: c.value, changePct: ch, flowCr: id === "fii" || id === "dii" ? crore(`${c.value} ${c.change}`) : null, session: null, asOf: c.asOf, source: `web search (${new Date(fresh.at).toISOString().slice(11, 16)} UTC)` });
+    put(id, { id, name: c.name, region: REGION[id] || "", last: c.value, changePct: ch, flowCr: id === "fii" || id === "dii" ? crore(`${c.value} ${c.change}`) : null, session: null, asOf: c.asOf, source: `web search (${new Date(/** @type {WorldRead} */ (fresh).at).toISOString().slice(11, 16)} UTC)` });
   }
   // GIFT Nifty: its move against the NSE Nifty future's close when known; its own change from the last
   // settlement otherwise — but not a 0.00% that only means it has settled for the day
@@ -133,7 +133,7 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
     giftNote = `GIFT Nifty shows 0.00% because it has settled for the day${num(prem) ? `; it stands ${prem > 0 ? "+" : ""}${prem}% above the Nifty's close, which includes the usual futures premium` : ""} — so it is left out of the expected open.`;
     rows.set("gift", { ...giftRow, changePct: null, session: "settled for the day" });
   }
-  const ch = (/** @type {string} */ id) => (rows.get(id) && num(rows.get(id).changePct) ? rows.get(id).changePct : null);
+  const ch = (/** @type {string} */ id) => (rows.get(id) && num(/** @type {Row} */ (rows.get(id)).changePct) ? /** @type {Row} */ (rows.get(id)).changePct : null);
   const avg = (/** @type {string[]} */ ids) => {
     const v = ids.map(ch).filter(num);
     return v.length ? mean(v) : null;
@@ -144,29 +144,29 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
   const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ weight, /** @type {number} */ vote, /** @type {string} */ why) => {
     if (num(vote)) votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
   };
-  const s = (/** @type {number} */ x, /** @type {number} */ d = 2) => `${x > 0 ? "+" : ""}${Number(x).toFixed(d)}%`;
+  const s = (/** @type {number | null} */ x, /** @type {number} */ d = 2) => `${Number(x) > 0 ? "+" : ""}${Number(x).toFixed(d)}%`;
   const gift = ch("gift");
   const giftVs = giftGap && num(giftGap.pct) ? giftGap.vs || `against the NSE Nifty future's close (${Number(giftGap.futLast).toLocaleString("en-IN")}), so the usual futures premium cancels out` : "from its last settlement";
   if (!live && num(gift)) add("gift", "GIFT Nifty (trades through the night)", 2.5, gift / 0.6, `GIFT Nifty ${s(gift)} ${giftVs} — the closest thing to the Nifty overnight`);
   const us = avg(["spx", "ixic"]);
-  const usState = rows.get("spx") && rows.get("spx").session;
+  const usState = rows.get("spx") && /** @type {Row} */ (rows.get("spx")).session;
   if (num(us)) add("us", usState === "live" ? "US markets (trading now)" : "US markets (last session)", live ? 0.8 : 1.5, us / 1.0, `S&P 500 ${num(ch("spx")) ? s(ch("spx")) : "—"}, Nasdaq ${num(ch("ixic")) ? s(ch("ixic")) : "—"}${usState === "live" ? " now" : " at the close"}`);
-  if (num(ch("usfut"))) add("usfut", "US index futures (now)", 1.0, ch("usfut") / 0.5, `US futures ${s(ch("usfut"))} now`);
+  if (num(ch("usfut"))) add("usfut", "US index futures (now)", 1.0, Number(ch("usfut")) / 0.5, `US futures ${s(ch("usfut"))} now`);
   const asiaIds = ["n225", "hsi", "sti", "kospi"].filter((id) => num(ch(id)));
   const asia = avg(asiaIds);
-  if (num(asia)) add("asia", "Asia (Japan, Hong Kong, Singapore, Korea)", live ? 0.8 : 1.2, asia / 1.0, asiaIds.map((id) => `${rows.get(id).name} ${s(ch(id))}`).join(", "));
+  if (num(asia)) add("asia", "Asia (Japan, Hong Kong, Singapore, Korea)", live ? 0.8 : 1.2, asia / 1.0, asiaIds.map((id) => `${/** @type {Row} */ (rows.get(id)).name} ${s(ch(id))}`).join(", "));
   const eu = avg(["ftse", "dax", "cac"]);
-  const euLive = ["ftse", "dax", "cac"].some((id) => rows.get(id) && rows.get(id).session === "live");
-  if (num(eu)) add("europe", euLive ? "Europe (trading now)" : "Europe (last session)", live && euLive ? 1.0 : 0.8, eu / 1.0, ["ftse", "dax", "cac"].filter((id) => num(ch(id))).map((id) => `${rows.get(id).name} ${s(ch(id))}`).join(", "));
-  if (num(ch("vix"))) add("usvix", "US VIX", 0.5, -ch("vix") / 8, `US VIX ${s(ch("vix"))} — ${ch("vix") > 0 ? "more fear" : "calmer"}`);
-  if (num(ch("crude"))) add("crude", "Crude oil", 0.6, -ch("crude") / 2, `crude ${s(ch("crude"))} — ${ch("crude") > 0 ? "a cost for India" : "a relief for India"}`);
-  if (num(ch("usdinr"))) add("rupee", "The rupee (USD/INR)", 0.6, -ch("usdinr") / 0.4, `USD/INR ${s(ch("usdinr"))} — the rupee ${ch("usdinr") > 0 ? "weaker" : "stronger"}`);
-  if (num(ch("indiavix"))) add("indiavix", "India VIX", 0.5, -ch("indiavix") / 6, `India VIX ${s(ch("indiavix"))}`);
-  const fii = rows.get("fii") && num(rows.get("fii").flowCr) ? rows.get("fii").flowCr : null;
+  const euLive = ["ftse", "dax", "cac"].some((id) => rows.get(id) && /** @type {Row} */ (rows.get(id)).session === "live");
+  if (num(eu)) add("europe", euLive ? "Europe (trading now)" : "Europe (last session)", live && euLive ? 1.0 : 0.8, eu / 1.0, ["ftse", "dax", "cac"].filter((id) => num(ch(id))).map((id) => `${/** @type {Row} */ (rows.get(id)).name} ${s(ch(id))}`).join(", "));
+  if (num(ch("vix"))) add("usvix", "US VIX", 0.5, -Number(ch("vix")) / 8, `US VIX ${s(ch("vix"))} — ${Number(ch("vix")) > 0 ? "more fear" : "calmer"}`);
+  if (num(ch("crude"))) add("crude", "Crude oil", 0.6, -Number(ch("crude")) / 2, `crude ${s(ch("crude"))} — ${Number(ch("crude")) > 0 ? "a cost for India" : "a relief for India"}`);
+  if (num(ch("usdinr"))) add("rupee", "The rupee (USD/INR)", 0.6, -Number(ch("usdinr")) / 0.4, `USD/INR ${s(ch("usdinr"))} — the rupee ${Number(ch("usdinr")) > 0 ? "weaker" : "stronger"}`);
+  if (num(ch("indiavix"))) add("indiavix", "India VIX", 0.5, -Number(ch("indiavix")) / 6, `India VIX ${s(ch("indiavix"))}`);
+  const fii = rows.get("fii") && num(/** @type {Row} */ (rows.get("fii")).flowCr) ? /** @type {Row} */ (rows.get("fii")).flowCr : null;
   if (num(fii)) add("fii", "Foreign institutions (FII/FPI)", live ? 0.4 : 0.8, fii / 2000, `FIIs ${fii >= 0 ? "bought" : "sold"} a net ₹${Math.abs(Math.round(fii)).toLocaleString("en-IN")} crore in the latest reported session`);
   if (options && options.available && options.bias) add("options", "Nifty option chain", live ? 1.2 : 1.0, options.bias.score / 50, `${options.bias.label}: PCR ${options.pcr ?? "—"}, max pain ${options.maxPain ?? "—"}, call wall ${options.resistance ? options.resistance.strike : "—"}, put wall ${options.support ? options.support.strike : "—"}`);
   if (live && tide && num(tide.score)) add("tide", "The Nifty's own tide (live)", 2.0, tide.score / 60, tide.summary || `tide ${tide.score}`);
-  if (fresh && fresh.mood) add("mood", "World news mood", live ? 0.5 : 0.8, { risk_on: 0.7, risk_off: -0.7 }[fresh.mood] || 0, `${fresh.headline || fresh.mood}`);
+  if (fresh && fresh.mood) add("mood", "World news mood", live ? 0.5 : 0.8, /** @type {Record<string, number>} */ ({ risk_on: 0.7, risk_off: -0.7 })[fresh.mood] || 0, `${fresh.headline || fresh.mood}`);
   // the Social Media page's organised picture of the last six hours (news sites, X, Reddit, NSE)
   if (social && social.items >= 5 && social.mood && num(social.mood.score)) {
     const top = (social.alerts || [])[0];
@@ -197,13 +197,13 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
       basis = `GIFT Nifty ${s(gift)} ${giftVs}: it trades through the night, so it is the best single guide to the Nifty's open.`;
     } else if (num(ch("spx"))) {
       const b = follow ? follow.beta : 0.3;
-      gap = b * ch("spx") + (num(eu) ? 0.15 * eu : 0) + (num(asia) ? 0.25 * asia : 0);
+      gap = b * Number(ch("spx")) + (num(eu) ? 0.15 * eu : 0) + (num(asia) ? 0.25 * asia : 0);
       basis = `No GIFT Nifty reading: the S&P 500's ${s(ch("spx"))} × ${follow ? `the Nifty's measured ${b}` : "about 0.3"}${num(eu) ? `, plus a little of Europe's ${s(eu)}` : ""}${num(asia) ? ` and Asia's ${s(asia)}` : ""}.`;
     }
     if (num(gap)) {
       const gaps = (nifty.daily || []).slice(-120).map((b, i, a) => (i ? (b.o / a[i - 1].c - 1) * 100 : null)).filter(num);
       const m = mean(gaps);
-      const sd = gaps.length > 20 ? Math.max(0.1, Math.sqrt(gaps.reduce((a, x) => a + (x - m) ** 2, 0) / (gaps.length - 1)) * 0.6) : 0.25;
+      const sd = gaps.length > 20 ? Math.max(0.1, Math.sqrt(gaps.reduce((a, x) => a + (x - Number(m)) ** 2, 0) / (gaps.length - 1)) * 0.6) : 0.25;
       const exp = nifty.prevClose * (1 + gap / 100);
       open = {
         gapPct: r2(gap),
@@ -232,11 +232,11 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
   // sectors most exposed to tonight's cues
   /** @type {{ sector: string, bias: string, why: string }[]} */ const sectors = [];
   const sec = (/** @type {string} */ sector, /** @type {string} */ bias, /** @type {string} */ why) => sectors.push({ sector, bias, why });
-  if (num(ch("ixic")) && Math.abs(ch("ixic")) >= 0.7) sec("IT", ch("ixic") > 0 ? "tailwind" : "headwind", `Nasdaq ${s(ch("ixic"))} — Indian IT trades with US tech`);
-  if (num(ch("usdinr")) && Math.abs(ch("usdinr")) >= 0.2) sec("IT and pharma exporters", ch("usdinr") > 0 ? "tailwind" : "headwind", `the rupee ${ch("usdinr") > 0 ? "weaker" : "stronger"} (USD/INR ${s(ch("usdinr"))})`);
+  if (num(ch("ixic")) && Math.abs(/** @type {number} */ (ch("ixic"))) >= 0.7) sec("IT", Number(ch("ixic")) > 0 ? "tailwind" : "headwind", `Nasdaq ${s(ch("ixic"))} — Indian IT trades with US tech`);
+  if (num(ch("usdinr")) && Math.abs(/** @type {number} */ (ch("usdinr"))) >= 0.2) sec("IT and pharma exporters", Number(ch("usdinr")) > 0 ? "tailwind" : "headwind", `the rupee ${Number(ch("usdinr")) > 0 ? "weaker" : "stronger"} (USD/INR ${s(ch("usdinr"))})`);
   const china = avg(["hsi", "sse"]);
   if (num(china) && Math.abs(china) >= 1) sec("Metals", china > 0 ? "tailwind" : "headwind", `Hong Kong / China ${s(china)} — metal prices follow Chinese demand`);
-  if (num(ch("crude")) && Math.abs(ch("crude")) >= 1.5) sec("Oil marketers, paints, tyres, airlines", ch("crude") < 0 ? "tailwind" : "headwind", `crude ${s(ch("crude"))}`);
+  if (num(ch("crude")) && Math.abs(/** @type {number} */ (ch("crude"))) >= 1.5) sec("Oil marketers, paints, tyres, airlines", Number(ch("crude")) < 0 ? "tailwind" : "headwind", `crude ${s(ch("crude"))}`);
   if (num(fii) && Math.abs(fii) >= 1500) sec("Large banks and financials", fii > 0 ? "tailwind" : "headwind", `FIIs ${fii > 0 ? "bought" : "sold"} ₹${Math.abs(Math.round(fii)).toLocaleString("en-IN")} crore`);
   for (const x of fresh ? fresh.sectors || [] : []) if (!sectors.some((y) => y.sector.toLowerCase() === String(x.sector).toLowerCase())) sec(x.sector, x.bias, `${x.why} (world brief)`);
 
@@ -283,19 +283,20 @@ function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "p
 module.exports = { buildMarketForecast, measureFollow, idOfCue, pctOf, crore };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../social/service").SocialService>} SocialService */
-/** @typedef {InstanceType<typeof import("./global").GlobalFeed>} GlobalFeed */
-/** @typedef {import("../recorder").WorkMHistoryRow} WorkMHistoryRow */
 /** @typedef {import("../setup").RecordFromClose} RecordFromClose */
 /** @typedef {import("../types/market").DayBar} DayBar */
 /** @typedef {import("./context").ItemOut} ItemOut */
 /** @typedef {import("./evidence").RecordOfOut} RecordOfOut */
 /** @typedef {import("./tradecore").ReviewRecordLevel} ReviewRecordLevel */
-/** @typedef {{ prevClose: number, last: number, changePct: number, daily: DayBar[] }} Nifty */
-/** @typedef {{ gift: ItemOut, usdinr: ItemOut, crude: ItemOut, gold: ItemOut, vix: ItemOut }} Kite */
+/** @typedef {{ prevClose: number, last: number, changePct: number, daily: DayBar[], low?: number, high?: number }} Nifty */
+/** @typedef {{ at: string | number, cues?: { name: string, value: string | number, change: string, asOf?: string }[], sectors?: { sector: string, bias: string, why: string }[], events?: string[], mood?: string, headline?: string, indiaRead?: string, caveats?: string[] }} WorldRead  the world brief */
+/** @typedef {{ available?: boolean, bias: { label: string, score: number }, pcr?: number, maxPain?: number, resistance: { strike: number }, support: { strike: number }, expiry?: string }} OptionsRead */
+/** @typedef {{ items: number, mood?: { score: number, label: string } | null, alerts?: { title: string }[], brief?: { headline?: string } | null }} Social */
+/** @typedef {{ id: string, name: string, region: string, last: number, changePct: number | null, prevClose?: number, volume?: number, session: string | null, asOf?: string | null, source?: string, available?: boolean }} GlobalRow */
+/** @typedef {{ gift?: ItemOut, usdinr?: ItemOut, crude?: ItemOut, gold?: ItemOut, vix?: ItemOut }} Kite */
 /** @typedef {{ score: number, label: string, summary: string, factors: Factor[], live: boolean }} Tide */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor */
 /** @typedef {{ "5"?: RecordOfOut, "15"?: RecordOfOut, total?: number, resolved?: number, target?: number, stop?: number, expired?: number, notTriggered?: number, pending?: number, rejected?: number, sumR?: number, avgR?: number | null, winRatePct?: number | null, called?: number, right?: number, hitRate?: number | null, avgPct?: number | null, t?: null, proven?: boolean, need?: number, fromClose?: RecordFromClose, last?: unknown[], rule?: string, level?: ReviewRecordLevel }} RecordT */
-/** @typedef {{ phase?: string, nifty?: Nifty | null, kite?: Kite, tide?: Tide | null, global?: GlobalFeed | null, world?: null, options?: null, history?: WorkMHistoryRow[] | null, nextSession?: string | null, social?: SocialService | null, giftGap?: null, record?: RecordT | null }} BuildMarketForecastArgs */
-/** @typedef {{ id: string, name: string, region: string, last: string | number, changePct: number | null, session: string | null, asOf?: string | null, source: string, prevClose?: undefined, volume?: undefined, flowCr?: number | null }} Row */
+/** @typedef {{ phase?: string, nifty?: Nifty | null, kite?: Kite, tide?: Tide | null, global?: GlobalRow[] | null, world?: WorldRead | null, options?: OptionsRead | null, history?: Record<string, { d: string, c: number }[]> | null, nextSession?: string | null, social?: Social | null, giftGap?: { pct?: number, vs?: string, futLast?: number } | null, record?: RecordT | null }} BuildMarketForecastArgs */
+/** @typedef {{ id: string, name: string, region: string, last: string | number, changePct: number | null, session: string | null, asOf?: string | null, source: string, prevClose?: number, volume?: number, flowCr?: number | null }} Row */
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */

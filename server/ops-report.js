@@ -60,8 +60,9 @@ function clean(/** @type {string} */ text) {
     .replace(/[A-Za-z0-9_-]{28,}/g, "[hidden]");
 }
 
-/** Every string of an answer cleaned, whatever its shape. */
-function cleanAll(/** @type {string | number | boolean | (string | number | XRow | null)[] | XRow | null} */ x, /** @type {number} */ depth = 0) {
+/** Every string of an answer cleaned, whatever its shape.
+ * @returns {unknown} */
+function cleanAll(/** @type {unknown} */ x, /** @type {number} */ depth = 0) {
   if (typeof x === "string") return clean(x);
   if (!x || typeof x !== "object") return x;
   if (depth > 12) return null;
@@ -84,7 +85,7 @@ async function errorsOf(file, max = 60) {
     const from = Math.max(0, size - TAIL);
     const buf = Buffer.alloc(size - from);
     await fh.read(buf, 0, buf.length, from);
-    /** @type {Map<string, { last: string, count: number, text: string }>} */ const seen = new Map();
+    /** @type {Map<string, { last: string | null, count: number, text: string }>} */ const seen = new Map();
     const lines = buf.toString("utf8").split("\n");
     if (from) lines.shift(); // cut in the middle
     for (const line of lines) {
@@ -106,7 +107,7 @@ async function errorsOf(file, max = 60) {
 
 /** parts: name → function. One that throws says so; the rest still answer. */
 async function buildReport(/** @type {Parts} */ parts, /** @type {number} */ now = Date.now()) {
-  const out = { at: new Date(now).toISOString() };
+  /** @type {Record<string, unknown>} */ const out = { at: new Date(now).toISOString() };
   for (const [name, fn] of Object.entries(parts)) {
     await new Promise(setImmediate); // prices and pages go between two parts: together they held the server up (30 Dec 2026)
     try {
@@ -121,7 +122,7 @@ async function buildReport(/** @type {Parts} */ parts, /** @type {number} */ now
 /** The same report for whoever asks within `ms`, and for those who ask while it is being made. build: (now, …) → a promise */
 function keptReport(/** @type {(now: number, how: { secure: boolean, host: string }) => Promise<unknown>} */ build, /** @type {number} */ ms = 20000) {
   /** @type {{ at: number, made: Promise<unknown> } | null} */ let kept = null; // { at, made }
-  return (/** @type {number} */ now, /** @type {{ secure: boolean, host: string }[]} */ ...how) => {
+  return (/** @type {number} */ now, /** @type {[how: { secure: boolean, host: string }]} */ ...how) => {
     if (!kept || now - kept.at >= ms || now < kept.at) {
       const one = { at: now, made: build(now, ...how) };
       one.made.catch(() => kept === one && (kept = null));
@@ -160,4 +161,4 @@ if (require.main === module) {
 /** @typedef {{ id?: string, group?: string, name?: string, status?: string, detail?: string, hint?: string, c?: boolean, n?: number, host?: string, at?: string, overall?: string, counts?: Counts, checks?: XRow[], ok?: number, warn?: number, error?: number, off?: number, slight?: { calls: number, right: number | null }, clear?: { calls: number, right: number | null }, strong?: { calls: number, right: number | null }, days?: number, avgPct?: number | null, beatPct?: null, t?: null, what?: string, state?: string, reason?: string, quietOnly?: boolean, runs?: number, lastRunAt?: string | null, lastOkAt?: string | null, lastError?: string, nextAt?: number | null }} XRow */
 /** @typedef {{ ok: number, warn: number, error: number, off: number }} Counts */
 /** @typedef {{ health: () => Promise<unknown>, process: () => SnapshotOut, forecaster: () => BoardOut, bestForecast: () => StatusOut, liveUpdate: () => StatusOut2, opening: () => BoardLearning, setups: () => ViewOut, setupLean: () => RecordOut, advice: () => AdviceOfOut, deepHistory: () => StatusOut3, longHistory: () => StatusOut4, jobs: () => StatusOut5, records: () => unknown[], deploy: () => StatusOut6, errors: () => Promise<unknown> }} Parts */
-/** @typedef {{ available: boolean, lines: { last: string, count: number, text: string }[], reason?: string }} ErrorsOfResult */
+/** @typedef {{ available: boolean, lines: { last: string | null, count: number, text: string }[], reason?: string }} ErrorsOfResult */

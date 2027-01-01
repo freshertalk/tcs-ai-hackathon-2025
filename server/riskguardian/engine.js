@@ -25,6 +25,7 @@
 
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
+const { with2 } = require("../figures");
 const M = require("./math");
 const T = require("./trail");
 const L = require("./limits");
@@ -63,14 +64,14 @@ const ENGINE = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprov
 
 // A preset sets the money limits and how eagerly a winning trade is tightened. The four dials the weekly calibration tunes
 // per stock (the band's multiplier and percentile, break-even, how far the tightening goes) are left to it.
-/** @type {{ conservative: Conservative, balanced: Conservative, aggressive: Conservative }} */ const PRESETS = {
+/** @type {Record<string, Conservative>} */ const PRESETS = {
   conservative: { label: "Conservative", note: "Half a percent a trade, an early profit floor that keeps more, quicker tightening.", limits: { riskPerTradePct: 0.5, dailyLossPct: 1.5, lockActivatePct: 0.75, lockKeepPct: 60, lockStepPct: 1.5, lockKeepStepPct: 75, maxOpen: 3, weeklyLossPct: 4, monthlyLossPct: 8 }, trail: { tightenFrom: 1.5, fade: 0.7, lastMult: 0.6 } },
   balanced: { label: "Balanced", note: "One percent a trade, the floor from +1% keeping half (70% above +2%), a 2% daily loss limit.", limits: {}, trail: {} },
   aggressive: { label: "Aggressive", note: "One and a half percent a trade, a later floor that keeps less, more room for a running trade.", limits: { riskPerTradePct: 1.5, dailyLossPct: 3, lockActivatePct: 1.5, lockKeepPct: 40, lockStepPct: 3, lockKeepStepPct: 60, maxOpen: 8, weeklyLossPct: 7, monthlyLossPct: 12 }, trail: { tightenFrom: 3, fade: 0.85, lastMult: 0.8 } },
 };
 /** @type {Record<string, string>} */ const SEGMENTS = { intraday: "Stocks, intraday (MIS)", delivery: "Stocks, delivery (CNC)", futures: "Futures", options: "Options" };
 // the two alternatives that run in shadow beside the model in use, and the plain trail everything is measured against
-const VARIANTS = {
+/** @type {Record<string, { label: string, apply: (p: CleanParamsOut) => CleanParamsOut }>} */ const VARIANTS = {
   base: { label: "As calibrated", apply: (/** @type {CleanParamsOut} */ p) => p },
   tighter: { label: "Tighter", apply: (/** @type {CleanParamsOut} */ p) => T.cleanParams({ ...p, mult: p.mult * 0.8, tightenFrom: p.tightenFrom - 0.5 }) },
   wider: { label: "Wider", apply: (/** @type {CleanParamsOut} */ p) => T.cleanParams({ ...p, mult: p.mult * 1.25, pct: p.pct + 0.1 }) },
@@ -87,13 +88,13 @@ class GuardianError extends Error {
   }
 }
 
-const keyOf = (/** @type {Shape} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
+const keyOf = (/** @type {{ exchange: string, symbol: string, product: string }} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
 
 /**
  * 6 Dec 2026: what is held of one stock in the HOLDINGS (settled + T1; an equity sells on either exchange). Counted generously:
  * a delivery sale beyond what is held is refused by the exchange, while a GTT removed from shares still held protects nothing.
  */
-const heldOf = (/** @type {CopyRow[]} */ holdings, /** @type {Shape2} */ x) => {
+const heldOf = (/** @type {HoldingRows} */ holdings, /** @type {{ exchange: string, symbol: string }} */ x) => {
   const eq = (/** @type {unknown} */ e) => e === "NSE" || e === "BSE";
   const rows = (holdings || []).filter((h) => h && h.symbol === x.symbol && (h.exchange === x.exchange || (eq(h.exchange) && eq(x.exchange))));
   const qty = rows.reduce((n, h) => n + Math.max(0, (Number(h.quantity) || 0) + (Number(h.t1) || 0)), 0);
@@ -130,19 +131,21 @@ const lagOf = (/** @type {CopyNetRow} */ p, /** @type {CopyRow[]} */ orders) => 
   }
   return buy > shownBuy || sell > shownSell ? { buy, sell, shownBuy, shownSell } : null;
 };
-const segmentOf = (/** @type {Shape2} */ p) => (L.kindOf(p.exchange, p.symbol) === "option" ? "options" : L.kindOf(p.exchange, p.symbol) === "future" ? "futures" : p.product === "MIS" ? "intraday" : "delivery");
-const rs = (/** @type {number} */ x) => `${x < 0 ? "−" : ""}₹${(Math.round(Math.abs(x) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const segmentOf = (/** @type {InstrumentRow} */ p) => (L.kindOf(p.exchange, p.symbol) === "option" ? "options" : L.kindOf(p.exchange, p.symbol) === "future" ? "futures" : p.product === "MIS" ? "intraday" : "delivery");
+const rs = (/** @type {number} */ x) => `${x < 0 ? "−" : ""}₹${with2(Math.round(Math.abs(x) * 100) / 100)}`;
 const better = (/** @type {string} */ side, /** @type {number} */ a, /** @type {number} */ b) => (side === "short" ? a < b : a > b);
 
+/** @returns {Settings} */
 function defaults() {
   return { v: VERSION, mode: "paper", preset: "balanced", limits: L.clean({}), trail: T.cleanParams({}), segments: {}, symbols: {}, engine: { ...ENGINE }, alerts: { app: true, telegram: false, email: false }, shadow: { on: true, autoPromote: true, variant: "base", since: null }, halt: null };
 }
 
-function cleanEngine(/** @type {Input} */ input, /** @type {Input} */ base) {
+function cleanEngine(/** @type {Input} */ input, /** @type {typeof ENGINE} */ base) {
   const out = { ...base };
   for (const k of Object.keys(ENGINE_RANGE)) {
-    const v = input && input[k] !== undefined && input[k] !== "" && input[k] !== null ? Number(input[k]) : NaN;
-    if (Number.isFinite(v)) out[k] = M.clamp(v, ENGINE_RANGE[k][0], ENGINE_RANGE[k][1]);
+    const given = /** @type {Record<string, unknown>} */ (input);
+    const v = given && given[k] !== undefined && given[k] !== "" && given[k] !== null ? Number(given[k]) : NaN;
+    if (Number.isFinite(v)) /** @type {Record<string, unknown>} */ (out)[k] = M.clamp(v, ENGINE_RANGE[k][0], ENGINE_RANGE[k][1]);
   }
   out.maxOrdersPerSecond = Math.round(out.maxOrdersPerSecond);
   if (input && (input.oversize === "reduce" || input.oversize === "alert")) out.oversize = input.oversize;
@@ -150,7 +153,7 @@ function cleanEngine(/** @type {Input} */ input, /** @type {Input} */ base) {
 }
 
 /** An override holds only the dials it names, each inside its range. */
-function cleanOverride(/** @type {{ mult?: number, riskPerTradePct?: number, nonsense?: number }} */ input) {
+function cleanOverride(/** @type {Record<string, unknown>} */ input) {
   /** @type {Record<string, number>} */ const out = {};
   if (!input || typeof input !== "object") return out;
   for (const k of Object.keys(T.DEFAULT_PARAMS)) {
@@ -163,7 +166,8 @@ function cleanOverride(/** @type {{ mult?: number, riskPerTradePct?: number, non
 }
 
 /** The settings after a change: a preset named in the change is laid down first, then the change's own figures over it. */
-function cleanSettings(/** @type {Input2} */ input = {}, /** @type {Input2 | null} */ prev = null) {
+/** @returns {Settings} */
+function cleanSettings(/** @type {Input2} */ input = {}, /** @type {Settings | null} */ prev = null) {
   const base = prev || defaults();
   const out = { ...base, limits: { ...base.limits }, trail: { ...base.trail }, engine: { ...base.engine }, alerts: { ...base.alerts }, shadow: { ...base.shadow }, segments: { ...base.segments }, symbols: { ...base.symbols } };
   if (input.preset && PRESETS[input.preset]) {
@@ -175,14 +179,14 @@ function cleanSettings(/** @type {Input2} */ input = {}, /** @type {Input2 | nul
   if (input.limits) out.limits = L.clean(input.limits, out.limits);
   if (input.trail) out.trail = T.cleanParams(input.trail, out.trail);
   if (input.engine) out.engine = cleanEngine(input.engine, out.engine);
-  if (input.alerts && typeof input.alerts === "object") for (const k of ["app", "telegram", "email"]) if (input.alerts[k] !== undefined) out.alerts[k] = Boolean(input.alerts[k]);
-  if (input.shadow && typeof input.shadow === "object") for (const k of ["on", "autoPromote"]) if (input.shadow[k] !== undefined) out.shadow[k] = Boolean(input.shadow[k]);
-  if (input.segments && typeof input.segments === "object") for (const k of Object.keys(SEGMENTS)) if (input.segments[k] !== undefined) out.segments[k] = cleanOverride(input.segments[k]);
+  if (input.alerts && typeof input.alerts === "object") for (const k of /** @type {const} */ (["app", "telegram", "email"])) if (input.alerts[k] !== undefined) out.alerts[k] = Boolean(input.alerts[k]);
+  if (input.shadow && typeof input.shadow === "object") for (const k of /** @type {const} */ (["on", "autoPromote"])) if (input.shadow[k] !== undefined) out.shadow[k] = Boolean(input.shadow[k]);
+  if (input.segments && typeof input.segments === "object") for (const k of Object.keys(SEGMENTS)) if (input.segments[k] !== undefined) out.segments[k] = cleanOverride(/** @type {Record<string, unknown>} */ (input.segments[k]));
   if (input.symbols && typeof input.symbols === "object") {
     for (const [sym, o] of Object.entries(input.symbols).slice(0, 200)) {
       const s = String(sym).toUpperCase();
       if (!/^[A-Z0-9][A-Z0-9&_.-]{0,39}$/.test(s)) continue;
-      const c = cleanOverride(o);
+      const c = cleanOverride(/** @type {Record<string, unknown>} */ (o));
       if (Object.keys(c).length) out.symbols[s] = c;
       else delete out.symbols[s];
     }
@@ -200,7 +204,7 @@ class RiskGuardian extends EventEmitter {
    * @param notify   (text) → Telegram/WhatsApp, optional · mail ({ subject, text }) → email, optional
    * @param journalDays ({ fromDay, toDay }) → [{ day, net }] finished days, for the week's and the month's limits
    */
-  constructor(/** @type {ConstructorArgs} */ { trading, feeds, docs, publish = null, notify = null, mail = null, isTradingDay = null, journalDays = null, lease = null, now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { trading, feeds, docs, publish = null, notify = null, mail = null, isTradingDay = null, journalDays = null, lease = null, now = () => Date.now(), log = console } = /** @type {ConstructorArgs} */ ({})) {
     super();
     this.trading = trading;
     this.feeds = feeds;
@@ -218,20 +222,20 @@ class RiskGuardian extends EventEmitter {
     // (`_standby`, server/trading/lease.js); an exit the Exit Guard is working is left to it (`_handover`); the last capital
     // that could be read stands in when Zerodha's funds cannot be (`_capitalGood`).
     this._epoch = 0;
-    this._halt = null;
-    this._standby = null;
-    this._standbyAlert = null;
-    this._offline = null;
+    /** @type {{ at: number, why: string } | null} */ this._halt = null;
+    /** @type {{ since: number, why: string } | null} */ this._standby = null;
+    /** @type {Alert | null} */ this._standbyAlert = null;
+    /** @type {{ since: number } | null} */ this._offline = null;
     /** @type {Map<string, Handover2>} */ this._handover = new Map();
     this._capitalGood = null;
     this._fundsFailedAt = 0;
     this._capitalSaid = "";
-    /** @type {Map<string, Shape2>} */ this.trackers = new Map();
-    this.dayRec = null;
-    this.periods = null;
+    /** @type {Map<string, Tracker>} */ this.trackers = new Map();
+    /** @type {import("./limits").Prev | null} */ this.dayRec = null;
+    /** @type {ReturnType<typeof L.periods> | null} */ this.periods = null;
     /** @type {Alert[]} */ this.alerts = [];
     /** @type {Map<string, number>} */ this._alertAt = new Map();
-    this._settings = null;
+    /** @type {Settings | null} */ this._settings = null;
     this._seq = 0;
     this._bucket = { tokens: 0, at: 0 };
     /** @type {CountsState} */ this._counts = { day: "", sent: 0, placed: 0, modified: 0, cancelled: 0, exits: 0, held: 0, minute: [] };
@@ -252,6 +256,7 @@ class RiskGuardian extends EventEmitter {
 
   /* --------------------------------------------------------------- settings */
 
+  /** @returns {Settings} */
   settings() {
     if (!this._settings) {
       let saved = null;
@@ -263,7 +268,7 @@ class RiskGuardian extends EventEmitter {
       const s = saved && saved.settings ? saved.settings : null;
       this._settings = s ? cleanSettings({ limits: s.limits, trail: s.trail, engine: s.engine, alerts: s.alerts, shadow: s.shadow, segments: s.segments, symbols: s.symbols }, { ...defaults(), mode: MODES.includes(s.mode) ? s.mode : "paper", preset: PRESETS[s.preset] ? s.preset : "balanced", halt: s.halt || null, left: s.left || null, shadow: { ...defaults().shadow, ...(s.shadow || {}) } }) : defaults();
     }
-    return this._settings;
+    return /** @type {Settings} */ (this._settings);
   }
 
   _saveSettings(/** @type {string} */ by) {
@@ -275,7 +280,7 @@ class RiskGuardian extends EventEmitter {
     const next = cleanSettings(patch, before);
     // a limit that is about to bite cannot be argued with in the heat of the session: it can be loosened after the close
     if (before.mode !== "off" && this._marketHours(this.now())) {
-      const looser = Object.keys(LOOSER).filter((k) => (next.limits[k] - before.limits[k]) * LOOSER[k] > 1e-9);
+      const looser = Object.keys(LOOSER).filter((k) => (/** @type {Record<string, number>} */ (/** @type {unknown} */ (next.limits))[k] - /** @type {Record<string, number>} */ (/** @type {unknown} */ (before.limits))[k]) * LOOSER[k] > 1e-9);
       if (before.limits.checkMargin && !next.limits.checkMargin) looser.push("checkMargin");
       if (looser.length) throw new GuardianError(`While the market is open a limit can be tightened but not loosened (${looser.join(", ")}). Change it after the close.`, "market_hours", 423);
     }
@@ -338,7 +343,7 @@ class RiskGuardian extends EventEmitter {
         /* the last reading stands in */
       }
       const orders = book.filter((/** @type {CopyRow} */ o) => V.isOurs(o.tag) && PL.LIVE.has(o.status) && PL.isStop(o)).map((/** @type {CopyRow} */ o) => ({ id: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, quantity: PL.pendingOf(o), trigger: o.trigger }));
-      const gtts = [...this.trackers.values()].filter((t) => t.gmem && t.gmem.gtt).map((t) => ({ id: t.gmem.gtt, symbol: t.symbol }));
+      const gtts = [...this.trackers.values()].filter((t) => t.gmem && t.gmem.gtt).map((t) => ({ id: /** @type {number} */ (t.gmem.gtt), symbol: t.symbol }));
       if (orders.length || gtts.length) {
         this._settings = { ...this._settings, left: { at: new Date(this.now()).toISOString(), orders, gtts } };
         this._saveSettings(by);
@@ -396,7 +401,7 @@ class RiskGuardian extends EventEmitter {
     const left = s.left || { at: new Date(this.now()).toISOString(), orders: [], gtts: [] };
     this._settings = { ...s, left: { ...left, orders: left.orders.concat(more) } };
     this._saveSettings(by || BY);
-    this._say(null, { level: "danger", title: "Stops left at Zerodha are no longer managed", text: `${this._settings.left.orders.length + this._settings.left.gtts.length} stop(s) placed by the engine stay at Zerodha. They still protect, but they are not moved any more and are NOT cancelled when you close those positions: cancel them yourself, or switch back to Live.`, key: "left", force: true });
+    this._say(null, { level: "danger", title: "Stops left at Zerodha are no longer managed", text: `${/** @type {Left} */ (/** @type {Settings} */ (this._settings).left).orders.length + /** @type {Left} */ (/** @type {Settings} */ (this._settings).left).gtts.length} stop(s) placed by the engine stay at Zerodha. They still protect, but they are not moved any more and are NOT cancelled when you close those positions: cancel them yourself, or switch back to Live.`, key: "left", force: true });
     this._changed();
   }
 
@@ -404,7 +409,7 @@ class RiskGuardian extends EventEmitter {
   _leftNow(/** @type {CopyRow[]} */ orders) {
     const s = this.settings();
     if (!s.left || s.mode === "live") return;
-    const still = s.left.orders.filter((/** @type {Order} */ x) => orders.some((o) => o.id === x.id && PL.LIVE.has(o.status)));
+    const still = s.left.orders.filter((/** @type {LeftOrder} */ x) => orders.some((o) => o.id === x.id && PL.LIVE.has(o.status)));
     if (still.length === s.left.orders.length) return;
     this._settings = { ...s, left: still.length || s.left.gtts.length ? { ...s.left, orders: still } : null };
     this._saveSettings(BY);
@@ -414,7 +419,7 @@ class RiskGuardian extends EventEmitter {
   async cancelLeft(/** @type {string} */ by = "") {
     const s = this.settings();
     if (!s.left) return { done: 0, failed: [] };
-    const failed = [];
+    /** @type {{ id: string | number, symbol: string, error: string }[]} */ const failed = [];
     let done = 0;
     for (const o of s.left.orders) {
       try {
@@ -460,12 +465,12 @@ class RiskGuardian extends EventEmitter {
     try {
       if (this._lastHash === undefined) {
         const last = this.docs.tail(AUDIT, 1)[0];
-        this._lastHash = last && last.hash ? last.hash : "";
+        /** @type {string | undefined} */ this._lastHash = last && last.hash ? last.hash : "";
         this._auditN = last && Number.isFinite(last.n) ? last.n : 0;
       }
-      const entry = { n: (this._auditN += 1), at: new Date(this.now()).toISOString(), v: VERSION, mode: this.settings().mode, kind, ...data, prev: this._lastHash };
+      /** @type {Record<string, unknown>} */ const entry = { n: (this._auditN += 1), at: new Date(this.now()).toISOString(), v: VERSION, mode: this.settings().mode, kind, ...data, prev: this._lastHash };
       entry.hash = crypto.createHash("sha256").update(JSON.stringify(entry)).digest("hex");
-      this._lastHash = entry.hash;
+      this._lastHash = /** @type {string} */ (entry.hash);
       this.docs.append(AUDIT, entry);
     } catch (err) {
       this.log.error("[risk guardian] could not write the audit log:", err && err.message ? err.message : err);
@@ -486,7 +491,7 @@ class RiskGuardian extends EventEmitter {
 
   /* ----------------------------------------------------------------- alerts */
 
-  _say(/** @type {Shape2 | null} */ tr, /** @type {{ level?: string, title: string, text: string, key?: string, force?: boolean }} */ { level = "info", title, text, key = "", force = false }) {
+  _say(/** @type {Tracker | null} */ tr, /** @type {{ level?: string, title: string, text: string, key?: string, force?: boolean }} */ { level = "info", title, text, key = "", force = false }) {
     const now = this.now();
     const k = `${tr ? tr.key : ""}|${key || title}`;
     if (!force && now - (this._alertAt.get(k) || -Infinity) < ALERT_GAP_MS) return;
@@ -506,8 +511,8 @@ class RiskGuardian extends EventEmitter {
     }
     if (level === "danger" || level === "warn") {
       const line = `${level === "danger" ? "🛑" : "⚠️"} Risk Guardian${paper ? " (paper)" : ""}: ${a.title}\n${a.text}`;
-      if (s.alerts.telegram && this.notify) Promise.resolve().then(() => this.notify(line)).catch(() => {});
-      if (s.alerts.email && this.mail && level === "danger") Promise.resolve().then(() => this.mail({ subject: `Risk Guardian: ${a.title}`, text: a.text })).catch(() => {});
+      if (s.alerts.telegram && this.notify) Promise.resolve().then(() => /** @type {(text: string) => unknown} */ (this.notify)(line)).catch(() => {});
+      if (s.alerts.email && this.mail && level === "danger") Promise.resolve().then(() => /** @type {(o: unknown) => unknown} */ (this.mail)({ subject: `Risk Guardian: ${a.title}`, text: a.text })).catch(() => {});
     }
   }
 
@@ -552,12 +557,12 @@ class RiskGuardian extends EventEmitter {
    * Carries out one action. Live: through TradingService. Paper: in the tracker's own pretend order book.
    * @returns {Promise<DoResult>}
    */
-  async _do(/** @type {Shape2} */ tr, /** @type {Shape3} */ a, /** @type {Env} */ env) {
+  async _do(/** @type {Tracker} */ tr, /** @type {Act} */ a, /** @type {Env} */ env) {
     const now = this.now();
     const paper = env.mode === "paper";
     const base = { key: tr.key, symbol: tr.symbol, exchange: tr.exchange, product: tr.product, action: a.kind, why: a.why || "", paper };
     if (a.kind === "alert") {
-      this._say(tr, { level: a.level || "warn", title: a.title, text: a.text, key: a.key || a.title });
+      this._say(tr, { level: a.level || "warn", title: /** @type {string} */ (a.title), text: /** @type {string} */ (a.text), key: a.key || a.title });
       return { ok: true };
     }
     if (paper) return this._paper(tr, a, base, now);
@@ -581,16 +586,16 @@ class RiskGuardian extends EventEmitter {
     }
     const pos = { exchange: tr.exchange, symbol: tr.symbol, product: tr.product };
     try {
-      let r = null;
+      /** @type {{ orderId?: string, gttId?: number | null } | null | undefined} */ let r = null;
       // 6 Dec 2026: reduceOnly — the trading service reads the position once more and refuses ("would_open") a stop that would
       // no longer close anything, so a stop worked out a moment ago can never land on a closed position
       if (a.kind === "place") r = await this.trading.place({ ...pos, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, ...(a.type === "SL" ? { price: a.price } : {}), validity: "DAY", variety: "regular", tag: tr.tag, confirm: true, reduceOnly: true, clientRef: this._ref() }, BY);
-      else if (a.kind === "modify") r = await this.trading.modify(a.variety || "regular", a.id, { ...(a.trigger !== undefined ? { trigger: a.trigger } : {}), ...(a.price !== undefined ? { price: a.price } : {}), ...(a.quantity !== undefined ? { quantity: a.quantity } : {}), confirm: true, clientRef: this._ref() }, BY);
-      else if (a.kind === "cancel") r = await this.trading.cancel(a.variety || "regular", a.id, { clientRef: this._ref() }, BY);
+      else if (a.kind === "modify") r = await this.trading.modify(a.variety || "regular", /** @type {string} */ (a.id), { ...(a.trigger !== undefined ? { trigger: a.trigger } : {}), ...(a.price !== undefined ? { price: a.price } : {}), ...(a.quantity !== undefined ? { quantity: a.quantity } : {}), confirm: true, clientRef: this._ref() }, BY);
+      else if (a.kind === "cancel") r = await this.trading.cancel(a.variety || "regular", /** @type {string} */ (a.id), { clientRef: this._ref() }, BY);
       else if (a.kind === "exit") r = await this.trading.exit({ ...pos, quantity: a.quantity, type: "MARKET", tag: tr.tag, confirm: true, reduceOnly: true, clientRef: this._ref() }, BY);
       else if (a.kind === "gtt-place") r = await this.trading.placeGtt({ ...pos, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, confirm: true, clientRef: this._ref() }, BY);
-      else if (a.kind === "gtt-modify") r = await this.trading.modifyGtt(a.id, { ...pos, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, confirm: true, clientRef: this._ref() }, BY);
-      else if (a.kind === "gtt-delete") r = await this.trading.deleteGtt(a.id, { clientRef: this._ref() }, BY);
+      else if (a.kind === "gtt-modify") r = await this.trading.modifyGtt(/** @type {number} */ (a.id), { ...pos, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, confirm: true, clientRef: this._ref() }, BY);
+      else if (a.kind === "gtt-delete") r = await this.trading.deleteGtt(/** @type {number} */ (a.id), { clientRef: this._ref() }, BY);
       const c = this._counts;
       if (a.kind === "place" || a.kind === "gtt-place") c.placed += 1;
       else if (a.kind === "modify" || a.kind === "gtt-modify") c.modified += 1;
@@ -615,35 +620,35 @@ class RiskGuardian extends EventEmitter {
    * Paper: the same action against a pretend order book. Nothing leaves this process.
    * @returns {{ ok: boolean, orderId?: string, gttId?: number }}
    */
-  _paper(/** @type {Shape2} */ tr, /** @type {Shape3} */ a, /** @type {Data} */ base, /** @type {number} */ now) {
+  _paper(/** @type {Tracker} */ tr, /** @type {Act} */ a, /** @type {Data} */ base, /** @type {number} */ now) {
     const pb = tr.paper;
-    const note = (/** @type {{ id: string }} */ extra) => this._audit(a.kind, { ...base, ...extra, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, price: a.price, stop: tr.state ? tr.state.stop : null, last: tr.last, ok: true, would: true });
+    const note = (/** @type {{ id?: string }} */ extra) => this._audit(a.kind, { ...base, ...extra, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, price: a.price, stop: tr.state ? tr.state.stop : null, last: tr.last, ok: true, would: true });
     if (a.kind === "place") {
       const id = `P${(pb.seq += 1)}`;
-      pb.orders.push({ id, status: "TRIGGER PENDING", variety: "paper", exchange: tr.exchange, symbol: tr.symbol, side: a.side, type: a.type, product: tr.product, quantity: a.quantity, pending: a.quantity, filled: 0, cancelled: 0, trigger: a.trigger, price: a.price || 0, tag: tr.tag });
+      pb.orders.push({ id, status: "TRIGGER PENDING", variety: "paper", exchange: tr.exchange, symbol: tr.symbol, side: /** @type {string} */ (a.side), type: /** @type {string} */ (a.type), product: tr.product, quantity: /** @type {number} */ (a.quantity), pending: /** @type {number} */ (a.quantity), filled: 0, cancelled: 0, trigger: /** @type {number} */ (a.trigger), price: a.price || 0, tag: tr.tag });
       note({ id });
       return { ok: true, orderId: id };
     }
     if (a.kind === "modify" || a.kind === "cancel") {
-      const o = pb.orders.find((/** @type {OverlayRow} */ x) => x.id === a.id);
+      const o = pb.orders.find((x) => x.id === a.id);
       if (o) {
         if (a.kind === "cancel") Object.assign(o, { status: "CANCELLED", cancelled: o.pending, pending: 0 });
         else {
           if (a.trigger !== undefined) o.trigger = a.trigger;
-          if (a.price !== undefined) o.price = a.price;
+          if (a.price !== undefined) o.price = /** @type {number} */ (a.price);
           if (a.quantity !== undefined) Object.assign(o, { quantity: a.quantity, pending: Math.max(0, a.quantity - o.filled) });
         }
-      } else pb.over[a.id] = a.kind === "cancel" ? { cancelled: true } : { ...(pb.over[a.id] || {}), ...(a.trigger !== undefined ? { trigger: a.trigger } : {}), ...(a.price !== undefined ? { price: a.price } : {}), ...(a.quantity !== undefined ? { quantity: a.quantity } : {}) }; // the owner's own order: what would have been done to it
+      } else pb.over[/** @type {string} */ (a.id)] = a.kind === "cancel" ? { cancelled: true } : { ...(pb.over[/** @type {string} */ (a.id)] || {}), ...(a.trigger !== undefined ? { trigger: a.trigger } : {}), ...(a.price !== undefined ? { price: a.price } : {}), ...(a.quantity !== undefined ? { quantity: a.quantity } : {}) }; // the owner's own order: what would have been done to it
       note({ id: String(a.id) });
       return { ok: true };
     }
     if (a.kind === "exit") {
-      this._paperFill(tr, Math.min(a.quantity, pb.qty), tr.last, a.how || "exit", now, a.why);
+      this._paperFill(tr, Math.min(/** @type {number} */ (a.quantity), pb.qty), tr.last, a.how || "exit", now, a.why);
       note({});
       return { ok: true };
     }
     if (a.kind === "gtt-place") {
-      pb.gtt = { id: -1, status: "active", legs: 1, exchange: tr.exchange, symbol: tr.symbol, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price };
+      pb.gtt = { id: -1, status: "active", legs: 1, exchange: tr.exchange, symbol: tr.symbol, side: /** @type {string} */ (a.side), quantity: /** @type {number} */ (a.quantity), trigger: /** @type {number} */ (a.trigger), price: /** @type {number | null} */ (a.price) };
       note({ id: "paper-gtt" });
       return { ok: true, gttId: -1 };
     }
@@ -653,7 +658,7 @@ class RiskGuardian extends EventEmitter {
     return { ok: true };
   }
 
-  _paperFill(/** @type {Shape2} */ tr, /** @type {number} */ qty, /** @type {number} */ price, /** @type {string} */ how, /** @type {number} */ now, /** @type {string} */ why = "") {
+  _paperFill(/** @type {Tracker} */ tr, /** @type {number} */ qty, /** @type {number} */ price, /** @type {string} */ how, /** @type {number} */ now, /** @type {string} */ why = "") {
     if (!(qty > 0) || !(price > 0)) return;
     const pb = tr.paper;
     pb.fills.push({ at: now, qty, price: M.round2(price), how, why });
@@ -677,7 +682,7 @@ class RiskGuardian extends EventEmitter {
   }
 
   /** The dials for one position: defaults → preset → the stock's accepted calibration → its segment → its own override → the model in use. */
-  paramsFor(/** @type {Shape2} */ p, /** @type {string | null} */ variant = null) {
+  paramsFor(/** @type {InstrumentRow} */ p, /** @type {string | null} */ variant = null) {
     const s = this.settings();
     const cal = p.exchange === "NSE" ? this.calibrationOf(p.symbol) : null;
     const accepted = Boolean(cal && cal.verdict && cal.verdict.accepted && cal.params);
@@ -697,9 +702,9 @@ class RiskGuardian extends EventEmitter {
     return { params: VARIANTS[v].apply(params), base: params, from, accepted, cal, riskPct: M.num(own.riskPerTradePct) ? own.riskPerTradePct : M.num(seg.riskPerTradePct) ? seg.riskPerTradePct : s.limits.riskPerTradePct };
   }
 
-  _costPerShare(/** @type {Shape2} */ p, /** @type {number} */ qty, /** @type {number} */ price) {
+  _costPerShare(/** @type {InstrumentRow} */ p, /** @type {number} */ qty, /** @type {number} */ price) {
     if (!(qty > 0) || !(price > 0)) return 0;
-    const mult = p.multiplier > 0 ? p.multiplier : 1;
+    const mult = Number(p.multiplier) > 0 ? Number(p.multiplier) : 1;
     const leg = (/** @type {string} */ side, /** @type {string} */ id) => ({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, quantity: qty, price, multiplier: mult, orderId: id });
     return L.chargesOf([leg("BUY", "a"), leg("SELL", "b")]).total / (qty * mult);
   }
@@ -737,7 +742,7 @@ class RiskGuardian extends EventEmitter {
   }
 
   start() {
-    if (!this._unsub && this.trading && typeof this.trading.stream === "function") this._unsub = this.trading.stream((/** @type {{ type: string, status: StatusOut }} */ ev) => ev && ev.type === "order" && this.cue());
+    if (!this._unsub && this.trading && typeof this.trading.stream === "function") this._unsub = this.trading.stream((/** @type {StreamEvent} */ ev) => ev && ev.type === "order" && this.cue());
     this._ensureTimer();
   }
 
@@ -745,7 +750,7 @@ class RiskGuardian extends EventEmitter {
     this._manual = true;
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
-    if (!this._unsub && this.trading && typeof this.trading.stream === "function") this._unsub = this.trading.stream((/** @type {{ type: string, status?: StatusOut, update?: Update }} */ ev) => ev && ev.type === "order" && this.cue());
+    if (!this._unsub && this.trading && typeof this.trading.stream === "function") this._unsub = this.trading.stream((/** @type {StreamEvent} */ ev) => ev && ev.type === "order" && this.cue());
   }
 
   stop() {
@@ -779,7 +784,7 @@ class RiskGuardian extends EventEmitter {
    * was hit (the real one kept) is not "unprotected" — it polled Zerodha every 0.7 s for the rest of the session. A position row
    * behind the order book is looked at again soon.
    */
-  _urgent(/** @type {number} */ now, /** @type {DefaultsOut} */ s = this.settings()) {
+  _urgent(/** @type {number} */ now, /** @type {Settings} */ s = this.settings()) {
     return [...this.trackers.values()].some((t) => (t.cover && t.cover.covered + (t.cover.leaving || 0) < (s.mode === "paper" ? t.paper.qty : t.qty)) || Boolean(t.lagging && now - t.lagging < 15000));
   }
 
@@ -798,7 +803,7 @@ class RiskGuardian extends EventEmitter {
     h.brokerOk = false;
     h.error = err && err.message ? String(err.message).slice(0, 200) : "no answer";
     this._why = "Zerodha cannot be reached. Stops already resting at Zerodha keep protecting; nothing can be moved until it answers.";
-    if (now - h.downSince >= 10000) this._say(null, { level: "danger", title: "Zerodha is not answering", text: `No answer for ${Math.round((now - h.downSince) / 1000)} seconds (${h.error}). The stop orders already at Zerodha still protect your positions; the engine cannot move them or place new ones until the connection is back. Check Kite directly.`, key: "broker-down" });
+    if (now - Number(h.downSince) >= 10000) this._say(null, { level: "danger", title: "Zerodha is not answering", text: `No answer for ${Math.round((now - Number(h.downSince)) / 1000)} seconds (${h.error}). The stop orders already at Zerodha still protect your positions; the engine cannot move them or place new ones until the connection is back. Check Kite directly.`, key: "broker-down" });
     this._changed();
   }
 
@@ -843,7 +848,7 @@ class RiskGuardian extends EventEmitter {
   }
 
   /** 6 Dec 2026: the Kite session went away while positions were being looked after — said once a spell, never silently. */
-  _offlineSpell(/** @type {number} */ now, /** @type {Input2} */ s) {
+  _offlineSpell(/** @type {number} */ now, /** @type {Settings} */ s) {
     if (this._offline) return;
     const open = [...this.trackers.values()];
     if (!open.length) return;
@@ -926,8 +931,8 @@ class RiskGuardian extends EventEmitter {
     }
     // 6 Dec 2026: delivery shares carried overnight leave Kite's positions for its HOLDINGS the next morning — they are still
     // held, so their GTT stays (it was deleted as if the shares had been sold). Read once a look, only when needed.
-    /** @type {CopyRow[] | undefined} */ let holdings;
-    const holdingOf = async (/** @type {Shape2} */ tr) => {
+    /** @type {HoldingRows | null | undefined} */ let holdings;
+    const holdingOf = async (/** @type {Tracker} */ tr) => {
       if (holdings === undefined) {
         try {
           holdings = await this.trading.holdings();
@@ -984,7 +989,7 @@ class RiskGuardian extends EventEmitter {
    * 6 Dec 2026: delivery shares carried into HOLDINGS keep their tracker and their GTT. A GTT of ours larger than what is held
    * now (some were sold) is cut to it, at its own trigger and price — it is never loosened, never removed while shares remain.
    */
-  async _keepHolding(/** @type {Shape2} */ tr, /** @type {Env} */ env, /** @type {HeldOfOut} */ h) {
+  async _keepHolding(/** @type {Tracker} */ tr, /** @type {Env} */ env, /** @type {HeldOfOut} */ h) {
     const { now } = env;
     if (!tr.holding) this._audit("holding", { key: tr.key, symbol: tr.symbol, quantity: h.qty, gtt: tr.gmem.gtt, why: "the delivery position moved to the holdings overnight: the shares are still held, so their GTT stays" });
     tr.holding = { qty: h.qty, at: now };
@@ -1015,7 +1020,7 @@ class RiskGuardian extends EventEmitter {
    * 6 Dec 2026: what was remembered from before a restart and is no longer open. Delivery shares now in the holdings are looked
    * after again; for everything else the stops and the GTT the engine had placed are withdrawn and the note is dropped.
    */
-  async _forgetSaved(/** @type {Env} */ env, /** @type {Set<string>} */ seen, /** @type {CopyNetRow[]} */ net, /** @type {(tr: Shape2) => Promise<HeldOfOut>} */ holdingOf) {
+  async _forgetSaved(/** @type {Env} */ env, /** @type {Set<string>} */ seen, /** @type {CopyNetRow[]} */ net, /** @type {(tr: Tracker) => Promise<HeldOfOut | null>} */ holdingOf) {
     if (!this._saved || !this._saved.size) return;
     const day = M.istDay(env.now);
     for (const [key, saved] of [...this._saved.entries()]) {
@@ -1053,7 +1058,8 @@ class RiskGuardian extends EventEmitter {
     }
   }
 
-  /** A tracker rebuilt from a saved note alone (no position row). */
+  /** A tracker rebuilt from a saved note alone (no position row).
+   *  @returns {Tracker} */
   _fromSaved(/** @type {string} */ key, /** @type {ReadTracker} */ saved, /** @type {number} */ now) {
     const parts = String(key).split(":");
     const exchange = parts[0];
@@ -1073,7 +1079,7 @@ class RiskGuardian extends EventEmitter {
     const saved = this._saved && this._saved.get(key);
     const side = p.quantity > 0 ? "long" : "short";
     const qty = Math.abs(p.quantity);
-    /** @type {Shape2} */ const tr = { key, exchange: p.exchange, symbol: p.symbol, product: p.product, side, qty, multiplier: p.multiplier > 0 ? p.multiplier : 1, entry: p.average, entryAt: now, seenAt: now, tag: V.tagFor(key, day), state: null, mem: PL.newMemory(), gmem: { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0 }, cover: null, sized: false, closing: null, last: p.last, shadows: null, paper: { seq: 0, orders: [], over: {}, gtt: null, qty, fills: [], outAt: null }, recovered: false, mfePeak: p.average, slice: 0, exitAt: 0, hitSince: null };
+    /** @type {Tracker} */ const tr = { key, exchange: p.exchange, symbol: p.symbol, product: p.product, side, qty, multiplier: p.multiplier > 0 ? p.multiplier : 1, entry: p.average, entryAt: now, seenAt: now, tag: V.tagFor(key, day), state: null, mem: PL.newMemory(), gmem: { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0 }, cover: null, sized: false, closing: null, last: p.last, shadows: null, paper: { seq: 0, orders: [], over: {}, gtt: null, qty, fills: [], outAt: null }, recovered: false, mfePeak: p.average, slice: 0, exitAt: 0, hitSince: null };
     // 6 Dec 2026 (in-depth review): a saved trail is the SAME trade only if it is today's (or one that carries over), at the
     // same entry and the same size. A note left from a trade that closed while the server was down was laid over a new trade
     // in the same stock — its stop stood above the new price and the new position was sold at once.
@@ -1100,7 +1106,7 @@ class RiskGuardian extends EventEmitter {
     const { now, s } = env;
     const key = keyOf(p);
     const paper = env.mode === "paper";
-    let tr = this.trackers.get(key);
+    /** @type {Tracker | null | undefined} */ let tr = this.trackers.get(key);
     const side = p.quantity > 0 ? "long" : "short";
     // 6 Dec 2026 (in-depth review): orders cancelled earlier in this look still show in the book read at its start
     if (env.cancelled && env.cancelled.size) env = { ...env, orders: env.orders.filter((o) => !env.cancelled.has(String(o.id))) };
@@ -1147,7 +1153,7 @@ class RiskGuardian extends EventEmitter {
     if (M.num(outNow)) tr.outSeen = outNow;
     const qty = Math.abs(p.quantity);
     const feed = await this.feeds.read({ key, exchange: p.exchange, symbol: p.symbol, product: p.product, quantity: p.quantity, average: p.average, last: p.last, readAt: now, entryAt: tr.entryAt });
-    tr.last = feed.last;
+    tr.last = /** @type {number} */ (feed.last);
     tr.feed = { stale: feed.stale, age: Number.isFinite(feed.age) ? feed.age : null, tick: feed.tick, tickFrom: feed.tickFrom, lot: feed.lot, kind: feed.kind, source: feed.source, bid: feed.bid, ask: feed.ask, squareOffAt: feed.squareOffAt, minutesLeft: feed.minutesLeft };
     const pf = this.paramsFor(p);
     tr.params = pf.params;
@@ -1183,7 +1189,7 @@ class RiskGuardian extends EventEmitter {
       // 6 Dec 2026 (in-depth review): only a stop on the CLOSING side, resting on the protective side of the price, is a level
       // reached so far — a stop of ours left from before the position reversed lay above the price and closed it at once
       const closing = side === "long" ? "SELL" : "BUY";
-      const mine = env.orders.filter((o) => o.tag === tr.tag && PL.isStop(o) && PL.LIVE.has(o.status) && o.symbol === p.symbol && o.product === p.product && o.side === closing && (!(feed.last > 0) || (side === "long" ? o.trigger < feed.last : o.trigger > feed.last)));
+      const mine = env.orders.filter((o) => o.tag === tr.tag && PL.isStop(o) && PL.LIVE.has(o.status) && o.symbol === p.symbol && o.product === p.product && o.side === closing && (!(Number(feed.last) > 0) || (side === "long" ? o.trigger < Number(feed.last) : o.trigger > Number(feed.last))));
       for (const o of mine) if (better(side, o.trigger, tr.state.stop)) tr.state.stop = o.trigger;
       this._audit("watch", { key, symbol: p.symbol, side, quantity: qty, entry: p.average, stop: tr.state.stop, distance: M.round2(Math.abs(p.average - tr.state.stop)), reason: tr.state.reason, profile: tr.profile.quality, params: tr.paramsFrom, tick: feed.tick, why: tr.recovered ? "picked up again after a restart" : mine.length ? "found with its stop already resting: adopted" : "a new position was seen" });
       tr.shadows = this._newShadows(p, tr, ctx);
@@ -1195,19 +1201,19 @@ class RiskGuardian extends EventEmitter {
     } else if (!feed.stale) {
       const before = tr.state.stop;
       tr.state = T.step(tr.state, ctx, tr.params);
-      if (tr.state.stop !== before) this._audit("trail", { key, symbol: p.symbol, from: before, to: tr.state.stop, stage: tr.state.stage, gainR: M.round2(tr.state.gainR), last: feed.last, reason: tr.state.reason, why: "the trail's level moved (the order follows when the step is worth one)" });
-      this._stepShadows(tr, ctx, feed.last, now);
+      if (tr.state.stop !== before) this._audit("trail", { key, symbol: p.symbol, from: before, to: tr.state.stop, stage: tr.state.stage, gainR: M.round2(/** @type {number} */ (tr.state.gainR)), last: feed.last, reason: tr.state.reason, why: "the trail's level moved (the order follows when the step is worth one)" });
+      this._stepShadows(tr, ctx, /** @type {number} */ (feed.last), now);
     } else {
       tr.state = { ...tr.state, stale: true, held: true };
     }
     if (better(side, tr.state.peak, tr.mfePeak)) tr.mfePeak = tr.state.peak;
-    if (!feed.stale) tr.mfePeak = better(side, feed.last, tr.mfePeak) ? feed.last : tr.mfePeak;
+    if (!feed.stale) tr.mfePeak = better(side, /** @type {number} */ (feed.last), tr.mfePeak) ? /** @type {number} */ (feed.last) : tr.mfePeak;
 
     // paper: the pretend stop fires when the price reaches it
     if (paper && !feed.stale) {
-      for (const o of tr.paper.orders.filter((/** @type {Order} */ x) => x.status === "TRIGGER PENDING" && x.pending > 0)) {
-        if (o.side === "SELL" ? feed.last <= o.trigger : feed.last >= o.trigger) {
-          const px = o.side === "SELL" ? Math.min(o.trigger, feed.last) : Math.max(o.trigger, feed.last);
+      for (const o of tr.paper.orders.filter((/** @type {PaperOrder} */ x) => x.status === "TRIGGER PENDING" && x.pending > 0)) {
+        if (o.side === "SELL" ? Number(feed.last) <= o.trigger : Number(feed.last) >= o.trigger) {
+          const px = o.side === "SELL" ? Math.min(o.trigger, /** @type {number} */ (feed.last)) : Math.max(o.trigger, /** @type {number} */ (feed.last));
           const q = Math.min(o.pending, tr.paper.qty);
           Object.assign(o, { status: "COMPLETE", filled: o.filled + o.pending, pending: 0 });
           this._paperFill(tr, q, px, "stop", now, "the paper stop was reached");
@@ -1224,8 +1230,8 @@ class RiskGuardian extends EventEmitter {
     }
 
     const cfg = { unprotectedSecs: s.engine.unprotectedSecs, stuckSecs: s.engine.stuckSecs, minImproveTicks: s.engine.minImproveTicks, minImprovePct: s.engine.minImprovePct, minGapMs: s.engine.minGapSecs * 1000, tick: feed.tick, slice: tr.slice };
-    /** @type {Shape3[]} */ const actions = [];
-    const through = !feed.stale && T.hit(tr.state, feed.last);
+    /** @type {Act[]} */ const actions = [];
+    const through = !feed.stale && T.hit(tr.state, /** @type {number} */ (feed.last));
     if (through && tr.hitSince === null) tr.hitSince = now;
     if (!through) tr.hitSince = null;
     const carry = V.carries(p.product);
@@ -1271,11 +1277,11 @@ class RiskGuardian extends EventEmitter {
     // the size against the per-trade risk limit: the size gives way, never the stop (not while an exit is handed over)
     if (!hand && !tr.sized && !tr.state.fallback && this._capital > 0 && tr.cover && tr.cover.covered >= held) {
       const maxRisk = (this._capital * pf.riskPct) / 100;
-      const allowed = T.sizeFor({ entry: p.average, stop: tr.state.initialStop, maxRisk: maxRisk / tr.multiplier, costPerShare: cost, lot: feed.lot });
+      const allowed = T.sizeFor({ entry: p.average, stop: /** @type {number} */ (tr.state.initialStop), maxRisk: maxRisk / tr.multiplier, costPerShare: cost, lot: feed.lot });
       tr.risk = { maxRisk: M.round2(maxRisk), allowed, pct: pf.riskPct };
       if (held > allowed) {
         const cut = held - allowed;
-        const text = `${held} ${p.symbol} risk about ${rs((Math.abs(p.average - tr.state.initialStop) + cost) * held * tr.multiplier)} at the adaptive stop; the limit is ${rs(maxRisk)} (${pf.riskPct}% of capital), which allows ${allowed}.`;
+        const text = `${held} ${p.symbol} risk about ${rs((Math.abs(p.average - /** @type {number} */ (tr.state.initialStop)) + cost) * held * tr.multiplier)} at the adaptive stop; the limit is ${rs(maxRisk)} (${pf.riskPct}% of capital), which allows ${allowed}.`;
         if (s.engine.oversize === "reduce") actions.push({ kind: "exit", quantity: cut, how: "resize", why: `larger than the risk limit allows at the adaptive stop: reduced by ${cut}. The stop is not pulled in to fit.` });
         this._say(tr, { level: "warn", title: `${p.symbol}: larger than the risk limit allows`, text: `${text} ${s.engine.oversize === "reduce" ? (paper ? `It would be reduced by ${cut} (Paper: nothing sent).` : `It is being reduced by ${cut}.`) : "Reduce it yourself, or raise the limit (the setting is on ‘alert only’)."}`, key: "oversize", force: true });
       }
@@ -1311,7 +1317,7 @@ class RiskGuardian extends EventEmitter {
         const extra = planOrders.filter((o) => PL.LIVE.has(o.status) && o.status === "TRIGGER PENDING" && PL.isStop(o) && o.side === closeSide && PL.pendingOf(o) > 0 && (tr.mem.ours.includes(o.id) || o.tag === tr.tag));
         res = { actions: extra.map((o) => ({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "an exit handed over by the Exit Guard sells all that is held: the stop beside it is withdrawn" })), mem: tr.mem, cover: { qty: 0, covered: 0, stop: tr.state.stop, by: "none" } };
       } else if (carry) {
-        const want = through ? null : V.gttOrder(pos, tr.state.stop, feed.last, { tick: feed.tick, gttBufferPct: s.engine.gttBufferPct, optionBufferPct: s.engine.optionBufferPct });
+        const want = through ? null : V.gttOrder(pos, tr.state.stop, /** @type {number} */ (feed.last), { tick: feed.tick, gttBufferPct: s.engine.gttBufferPct, optionBufferPct: s.engine.optionBufferPct });
         const gtts = paper ? (tr.paper.gtt ? [tr.paper.gtt] : []) : env.gtts;
         if (gtts === null) return; // the GTT list could not be read: nothing is touched blind
         res = PL.planGtt({ pos: posEff, gtts, want, mem: tr.gmem, cfg, now });
@@ -1331,15 +1337,15 @@ class RiskGuardian extends EventEmitter {
         const closeSide = side === "long" ? "SELL" : "BUY";
         // a stop of ours that has fired and is working: the planner gives it its few seconds, then withdraws it and closes.
         // 6 Dec 2026: a cancel of a stop on the wrong side (left from before a reversal) is not a stop that fired.
-        const fired = res.actions.some((/** @type {Shape4} */ a) => a.kind === "exit" || (a.kind === "cancel" && !a.wrongSide));
+        const fired = res.actions.some((/** @type {Act} */ a) => a.kind === "exit" || (a.kind === "cancel" && !a.wrongSide));
         const working = mineOrders.some((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)) && !this._restsAway(tr, o));
-        const waited = now - tr.hitSince >= s.engine.stuckSecs * 1000;
+        const waited = now - Number(tr.hitSince) >= s.engine.stuckSecs * 1000;
         if (fired) actions.push(...res.actions);
         // otherwise the price is past the stop and nothing at the broker stands in the way (a gap, a late start, a GTT that
         // could not be placed): there is no order to wait for
-        else if (working ? waited : !carry || waited) actions.push({ kind: "exit", quantity: uncovered, how: "through", critical: true, why: `the price (${rs(feed.last)}) is already through the stop (${rs(tr.state.stop)}) and no stop order stands: closing` });
+        else if (working ? waited : !carry || waited) actions.push({ kind: "exit", quantity: uncovered, how: "through", critical: true, why: `the price (${rs(/** @type {number} */ (feed.last))}) is already through the stop (${rs(tr.state.stop)}) and no stop order stands: closing` });
         // the wrong-side stops are withdrawn all the same (after the exit, which must not wait for them)
-        if (!fired) actions.push(...res.actions.filter((/** @type {Shape4} */ a) => a.kind === "cancel" && a.wrongSide));
+        if (!fired) actions.push(...res.actions.filter((/** @type {Act} */ a) => a.kind === "cancel" && a.wrongSide));
       } else actions.push(...res.actions);
     }
     await this._run(tr, pos, actions, mineOrders, env);
@@ -1357,16 +1363,16 @@ class RiskGuardian extends EventEmitter {
   }
 
   /** In Paper the planner sees the real order book as the engine WOULD have left it, plus the pretend orders. */
-  _overlay(/** @type {Shape2} */ tr, /** @type {CopyRow[]} */ orders) {
+  _overlay(/** @type {Tracker} */ tr, /** @type {CopyRow[]} */ orders) {
     const over = tr.paper.over;
     const real = orders
       .filter((o) => !(over[o.id] && over[o.id].cancelled))
-      .map((o) => (over[o.id] ? { ...o, ...(over[o.id].trigger !== undefined ? { trigger: over[o.id].trigger } : {}), ...(over[o.id].price !== undefined ? { price: over[o.id].price } : {}), ...(over[o.id].quantity !== undefined ? { quantity: over[o.id].quantity, pending: Math.max(0, over[o.id].quantity - o.filled) } : {}) } : o));
-    return real.concat(tr.paper.orders);
+      .map((o) => (over[o.id] ? { ...o, ...(over[o.id].trigger !== undefined ? { trigger: over[o.id].trigger } : {}), ...(over[o.id].price !== undefined ? { price: /** @type {number} */ (over[o.id].price) } : {}), ...(over[o.id].quantity !== undefined ? { quantity: over[o.id].quantity, pending: Math.max(0, Number(over[o.id].quantity) - o.filled) } : {}) } : o));
+    return real.concat(/** @type {CopyRow[]} */ (/** @type {unknown} */ (tr.paper.orders)));
   }
 
   /** Carries a list of actions out, in the planner's order, and remembers what happened. */
-  async _run(/** @type {Shape2} */ tr, /** @type {Pos} */ pos, /** @type {Shape3[]} */ actions, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
+  async _run(/** @type {Tracker} */ tr, /** @type {Pos} */ pos, /** @type {Act[]} */ actions, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
     const { now, s } = env;
     /** @type {Set<string>} */ const gone = new Set(); // orders cancelled a moment ago: the list read at the start of the tick still shows them
     for (const a of actions) {
@@ -1376,12 +1382,12 @@ class RiskGuardian extends EventEmitter {
         continue;
       }
       const r = await this._do(tr, a, env);
-      if (r.ok && a.kind === "cancel") gone.add(a.id);
+      if (r.ok && a.kind === "cancel") gone.add(/** @type {string} */ (a.id));
       if (r.ok && tr.cover) {
         const c = tr.cover;
-        if (a.kind === "place") tr.cover = { ...c, covered: Math.min(c.qty, c.covered + a.quantity), stop: c.stop === null ? a.trigger : c.stop, by: c.by === "yours" || c.by === "both" ? "both" : "ours" };
+        if (a.kind === "place") tr.cover = { ...c, covered: Math.min(c.qty, c.covered + /** @type {number} */ (a.quantity)), stop: c.stop === null ? /** @type {number} */ (a.trigger) : c.stop, by: c.by === "yours" || c.by === "both" ? "both" : "ours" };
         else if (a.kind === "modify") tr.cover = { ...c, ...(a.trigger !== undefined ? { stop: a.trigger } : {}), ...(a.quantity !== undefined && a.quantity > c.covered ? { covered: Math.min(c.qty, a.quantity) } : {}) };
-        else if (a.kind === "gtt-place" || a.kind === "gtt-modify") tr.cover = { ...c, covered: Math.min(c.qty, a.quantity), stop: a.trigger, by: c.by === "yours" && a.kind === "gtt-modify" ? "yours" : "ours" };
+        else if (a.kind === "gtt-place" || a.kind === "gtt-modify") tr.cover = { ...c, covered: Math.min(c.qty, /** @type {number} */ (a.quantity)), stop: /** @type {number} */ (a.trigger), by: c.by === "yours" && a.kind === "gtt-modify" ? "yours" : "ours" };
       }
       if (r.halted) break; // 6 Dec 2026: the Kill Switch or a mode change: nothing more of this look is sent
       if (r.blocked) break;
@@ -1407,10 +1413,10 @@ class RiskGuardian extends EventEmitter {
       if (!r.ok && r.uncertain && (a.kind === "place" || a.kind === "gtt-place")) {
         if (a.kind === "place") {
           tr.mem = PL.settle(tr.mem, a, { ok: false, now });
-          tr.mem.unsure = { at: now, clearAt: now + (r.waitMs || 2000), quantity: a.quantity, trigger: a.trigger };
+          tr.mem.unsure = { at: now, clearAt: now + (r.waitMs || 2000), quantity: /** @type {number} */ (a.quantity), trigger: /** @type {number} */ (a.trigger) };
         } else {
           tr.gmem.failures = (tr.gmem.failures || 0) + 1;
-          tr.gmem.unsure = { at: now, clearAt: now + ((r.waitMs || 2000) >= 2000 ? 5000 : 1000), side: a.side, quantity: a.quantity, trigger: a.trigger };
+          tr.gmem.unsure = { at: now, clearAt: now + ((r.waitMs || 2000) >= 2000 ? 5000 : 1000), side: a.side, quantity: /** @type {number} */ (a.quantity), trigger: /** @type {number} */ (a.trigger) };
         }
         this._say(tr, { level: "warn", title: `${tr.symbol}: Zerodha did not confirm the ${a.kind === "place" ? "stop" : "GTT"}`, text: `${r.error || "No answer."} It may have reached Zerodha: the order book is read for it before anything is sent again.`, key: "unsure" });
         break;
@@ -1418,7 +1424,7 @@ class RiskGuardian extends EventEmitter {
       // 6 Dec 2026: a stop Zerodha will not change any more (its modification limit, also after a restart that lost the count)
       // is replaced on the next look instead of being asked again and again
       if (!r.ok && a.kind === "modify" && /maximum allowed order modifications|modifications exceeded|modification limit/i.test(r.error || "")) {
-        tr.mem = { ...tr.mem, mods: { ...(tr.mem.mods || {}), [a.id]: PL.DEFAULTS.maxMods } };
+        tr.mem = { ...tr.mem, mods: { ...(tr.mem.mods || {}), [/** @type {string} */ (a.id)]: PL.DEFAULTS.maxMods } };
         this._audit("mods-exhausted", { key: tr.key, symbol: tr.symbol, id: String(a.id), why: "Zerodha refused another change of this stop: it is replaced instead" });
         break;
       }
@@ -1446,7 +1452,7 @@ class RiskGuardian extends EventEmitter {
         }
         // 8 Dec 2026 (additive): Zerodha's static-IP refusal says nothing about what it means here — every order from this server
         // is refused, the stop and the exit after the deadline alike — so the owner is told to protect the position in Kite.
-        if (a.kind === "place" && ipRefused(r.error)) this._say(tr, { level: "danger", title: `${tr.symbol}: the stop was refused (server address not allowed)`, text: `${r.error} Until this server's address is on the Kite app's IP whitelist (developers.kite.trade), Zerodha refuses every order from here: no stop can be placed and the exit after ${s.engine.unprotectedSecs} seconds is refused too. Protect this position in Kite yourself.`, key: "stop-refused" });
+        if (a.kind === "place" && ipRefused(/** @type {string} */ (r.error))) this._say(tr, { level: "danger", title: `${tr.symbol}: the stop was refused (server address not allowed)`, text: `${r.error} Until this server's address is on the Kite app's IP whitelist (developers.kite.trade), Zerodha refuses every order from here: no stop can be placed and the exit after ${s.engine.unprotectedSecs} seconds is refused too. Protect this position in Kite yourself.`, key: "stop-refused" });
         else if (a.kind === "place") this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was refused`, text: `${r.error || "No answer."} Attempt ${tr.mem.failures}; trying again. If it is still unprotected after ${s.engine.unprotectedSecs} seconds the position is closed.`, key: "stop-refused" });
         if (a.kind === "cancel") this._say(tr, { level: "danger", title: `${tr.symbol}: a stop could not be cancelled`, text: `${r.error || "No answer."} Order ${a.id} may still be resting at Zerodha. Check Kite: a stop left behind can open a new position.`, key: "cancel-failed" });
         break; // what follows depended on this one
@@ -1458,7 +1464,7 @@ class RiskGuardian extends EventEmitter {
    * Closes (part of) a position at the market. Never while another closing order of any kind is still working for it:
    * two closing orders that both fill would open a position the other way. Returns true when the exit was sent.
    */
-  async _exit(/** @type {Shape2} */ tr, /** @type {Pos} */ pos, /** @type {Shape3} */ a, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
+  async _exit(/** @type {Tracker} */ tr, /** @type {Pos} */ pos, /** @type {Act} */ a, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
     const { now } = env;
     const paper = env.mode === "paper";
     const closeSide = pos.quantity > 0 ? "SELL" : "BUY";
@@ -1495,12 +1501,12 @@ class RiskGuardian extends EventEmitter {
     } else if (!paper && working.length) {
       // a closing order is already in the market (ours a moment ago, a stop that fired, the owner's own): it gets a few seconds
       if (!tr.waitSince) tr.waitSince = now;
-      const old = working.filter((o) => now - tr.waitSince >= this.settings().engine.stuckSecs * 1000 || (tr.mem.triggeredAt[o.id] !== undefined && now - tr.mem.triggeredAt[o.id] >= this.settings().engine.stuckSecs * 1000));
+      const old = working.filter((o) => now - Number(tr.waitSince) >= this.settings().engine.stuckSecs * 1000 || (tr.mem.triggeredAt[o.id] !== undefined && now - tr.mem.triggeredAt[o.id] >= this.settings().engine.stuckSecs * 1000));
       for (const o of old) await this._do(tr, { kind: "cancel", id: o.id, variety: o.variety || "regular", why: "a closing order that is not filling is withdrawn before another is sent" }, env);
       return false;
     }
     tr.waitSince = 0;
-    const whole = a.quantity >= Math.abs(pos.quantity);
+    const whole = /** @type {number} */ (a.quantity) >= Math.abs(pos.quantity);
     if (whole && !paper) {
       // the stops that guard it are withdrawn first; if one cannot be, the exit waits (it would otherwise be sold twice)
       for (const o of orders.filter((x) => PL.LIVE.has(x.status) && PL.pendingOf(x) > 0 && x.side === closeSide && PL.isStop(x) && (tr.mem.ours.includes(x.id) || tr.mem.adopted.includes(x.id) || x.tag === tr.tag))) {
@@ -1509,7 +1515,7 @@ class RiskGuardian extends EventEmitter {
       }
     }
     if (!whole && !paper) {
-      const keep = Math.abs(pos.quantity) - a.quantity;
+      const keep = Math.abs(pos.quantity) - /** @type {number} */ (a.quantity);
       const stops = orders.filter((x) => PL.LIVE.has(x.status) && PL.pendingOf(x) > 0 && x.side === closeSide && PL.isStop(x) && x.status === "TRIGGER PENDING");
       let excess = stops.reduce((n, x) => n + PL.pendingOf(x), 0) - keep;
       for (const o of [...stops].reverse()) {
@@ -1526,7 +1532,7 @@ class RiskGuardian extends EventEmitter {
     // has not taken yet, or a stop that filled while it was being cancelled, would make the exit a second sale
     if (!paper && !(await this._cancelsSettled(tr, env))) return false;
     const slice = tr.slice > 0 ? tr.slice : Infinity;
-    let left = Math.min(a.quantity, Math.abs(pos.quantity));
+    let left = Math.min(/** @type {number} */ (a.quantity), Math.abs(pos.quantity));
     let sent = false;
     let guard = 0;
     // the engine's orders already known (by id) when this exit goes: an order of ours that shows later is this exit
@@ -1572,23 +1578,23 @@ class RiskGuardian extends EventEmitter {
    * a long that fell through its stop with a target waiting was closed 8 seconds later, twice the few seconds an order at work is given.
    * A stop that fired is not one of these, whatever Zerodha calls it by then.
    */
-  _restsAway(/** @type {Shape2} */ tr, /** @type {CopyRow} */ o) {
+  _restsAway(/** @type {Tracker} */ tr, /** @type {CopyRow} */ o) {
     if (o.type !== "LIMIT" || o.status !== "OPEN" || !(o.price > 0) || !(tr.last > 0) || !tr.feed || tr.feed.stale) return false;
     if (o.tag === tr.tag || tr.mem.ours.includes(o.id) || tr.mem.adopted.includes(o.id) || tr.mem.triggeredAt[o.id] !== undefined) return false;
     return o.side === "SELL" ? o.price > tr.last : o.price < tr.last;
   }
 
   /** A position on its way out (square-off, lock, kill): its stops are withdrawn, then it is closed. Retried until it is flat. */
-  async _close(/** @type {Shape2} */ tr, /** @type {Pos} */ pos, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
+  async _close(/** @type {Tracker} */ tr, /** @type {Pos} */ pos, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
     tr.cover = { qty: Math.abs(pos.quantity), covered: 0, stop: tr.state ? tr.state.stop : null, by: "closing" };
-    await this._exit(tr, pos, { kind: "exit", quantity: Math.abs(pos.quantity), how: tr.closing.how, why: tr.closing.why }, orders, env);
+    await this._exit(tr, pos, { kind: "exit", quantity: Math.abs(pos.quantity), how: /** @type {{ how: string, why: string }} */ (tr.closing).how, why: /** @type {{ how: string, why: string }} */ (tr.closing).why }, orders, env);
   }
 
   /**
    * 6 Dec 2026: the orders of this position cancelled in this look — are they really out, with nothing more filled? Zerodha
    * accepts a cancel before the exchange has acted on it, and a stop can fill in that moment. True when an exit may go.
    */
-  async _cancelsSettled(/** @type {Shape2} */ tr, /** @type {Env} */ env) {
+  async _cancelsSettled(/** @type {Tracker} */ tr, /** @type {Env} */ env) {
     if (!env.cancelled || !env.cancelled.size) return true;
     const mine = (env.book || []).filter((o) => env.cancelled.has(String(o.id)) && o.exchange === tr.exchange && o.symbol === tr.symbol && o.product === tr.product);
     if (!mine.length) return true;
@@ -1611,11 +1617,11 @@ class RiskGuardian extends EventEmitter {
 
   /* --------------------------------------------------------- a position gone */
 
-  async _gone(/** @type {Shape2} */ tr, /** @type {Env} */ env, /** @type {CopyNetRow | null} */ row) {
+  async _gone(/** @type {Tracker} */ tr, /** @type {Env} */ env, /** @type {CopyNetRow | null} */ row) {
     const { now } = env;
     const paper = env.mode === "paper";
     // 6 Dec 2026: orders already cancelled earlier in this look are not cancelled twice (the book read at its start shows them)
-    const orders = (paper ? tr.paper.orders : env.orders).filter((/** @type {CopyRow} */ o) => o.symbol === tr.symbol && o.product === tr.product && !(env.cancelled && env.cancelled.has(String(o.id))));
+    const orders = /** @type {CopyRow[]} */ (/** @type {unknown} */ (paper ? tr.paper.orders : env.orders)).filter((/** @type {CopyRow} */ o) => o.symbol === tr.symbol && o.product === tr.product && !(env.cancelled && env.cancelled.has(String(o.id))));
     const res = PL.plan({ pos: null, orders, mem: tr.mem, tag: tr.tag, now });
     const actions = [...res.actions];
     if (tr.gmem.gtt && !paper) {
@@ -1650,7 +1656,7 @@ class RiskGuardian extends EventEmitter {
 
   /* ----------------------------------------------------------- shadow models */
 
-  _newShadows(/** @type {CopyNetRow} */ p, /** @type {Shape2} */ tr, /** @type {Ctx} */ ctx) {
+  _newShadows(/** @type {CopyNetRow} */ p, /** @type {Tracker} */ tr, /** @type {Ctx} */ ctx) {
     const s = this.settings();
     if (!s.shadow.on) return null;
     /** @type {Record<string, { kind: string, state: State, out: { at: number, price: number } | null }>} */ const out = {};
@@ -1659,11 +1665,11 @@ class RiskGuardian extends EventEmitter {
       out[v] = { kind: "adaptive", state: T.start({ side: tr.side, entry: tr.entry, qty: tr.qty, entryAt: tr.entryAt }, ctx, params), out: null };
     }
     const stop = tr.side === "long" ? tr.entry * (1 - FIXED_PCT / 100) : tr.entry * (1 + FIXED_PCT / 100);
-    out.fixed = { kind: "fixed", state: { side: tr.side, stop, peak: tr.entry }, out: null };
+    out.fixed = { kind: "fixed", state: /** @type {State} */ ({ side: tr.side, stop, peak: tr.entry }), out: null };
     return out;
   }
 
-  _stepShadows(/** @type {Shape2} */ tr, /** @type {AtOut} */ ctx, /** @type {number} */ last, /** @type {number} */ now) {
+  _stepShadows(/** @type {Tracker} */ tr, /** @type {Ctx} */ ctx, /** @type {number} */ last, /** @type {number} */ now) {
     if (!tr.shadows) return;
     for (const [name, m] of Object.entries(tr.shadows)) {
       if (m.out) continue;
@@ -1719,31 +1725,31 @@ class RiskGuardian extends EventEmitter {
       if (name === s.shadow.variant) continue;
       const c = m[name];
       if (c.n < PROMOTE_MIN || cur.n < PROMOTE_MIN || c.capture === null || cur.capture === null) continue;
-      if (c.capture > cur.capture && c.maxDrawdown < cur.maxDrawdown && c.net > cur.net && (!best || c.capture > m[best].capture)) best = name;
+      if (c.capture > cur.capture && c.maxDrawdown < cur.maxDrawdown && c.net > cur.net && (!best || c.capture > Number(m[best].capture))) best = name;
     }
     if (!best) return;
     this._settings = { ...s, shadow: { ...s.shadow, variant: best, since: new Date(this.now()).toISOString() } };
     this._saveSettings(BY);
     this._audit("model-promoted", { from: cur.name, to: best, over: cur.n, capture: { from: cur.capture, to: m[best].capture }, maxDrawdown: { from: cur.maxDrawdown, to: m[best].maxDrawdown }, why: `over ${m[best].n} closed trades the “${m[best].label}” model kept more of the move and had the smaller drawdown` });
-    this._say(null, { level: "info", title: `Trail model changed to “${m[best].label}”`, text: `Over ${m[best].n} closed trades it kept ${Math.round(m[best].capture * 100)}% of the available move against ${Math.round(cur.capture * 100)}%, with a smaller drawdown. New positions use it; the count starts again.`, key: "promoted", force: true });
+    this._say(null, { level: "info", title: `Trail model changed to “${m[best].label}”`, text: `Over ${m[best].n} closed trades it kept ${Math.round(Number(m[best].capture) * 100)}% of the available move against ${Math.round(Number(cur.capture) * 100)}%, with a smaller drawdown. New positions use it; the count starts again.`, key: "promoted", force: true });
   }
 
   /* ----------------------------------------------------------------- record */
 
-  _record(/** @type {Shape2} */ tr, /** @type {CopyNetRow | null} */ row, /** @type {number} */ now, /** @type {Env} */ env) {
+  _record(/** @type {Tracker} */ tr, /** @type {CopyNetRow | null} */ row, /** @type {number} */ now, /** @type {Env} */ env) {
     if (!tr.state) return;
     try {
       const s = tr.side === "long" ? 1 : -1;
       const mult = tr.multiplier;
       let exit = null;
       if (row) exit = tr.side === "long" ? row.sellPrice || (row.sellQty ? row.sellValue / row.sellQty : null) : row.buyPrice || (row.buyQty ? row.buyValue / row.buyQty : null);
-      const trades = (this._trades || []).filter((/** @type {CopyRow} */ t) => t.symbol === tr.symbol && t.product === tr.product && t.side === (tr.side === "long" ? "SELL" : "BUY"));
-      const after = trades.filter((/** @type {CopyRow} */ t) => {
+      const trades = (this._trades || []).filter((/** @type {Fill2} */ t) => t.symbol === tr.symbol && t.product === tr.product && t.side === (tr.side === "long" ? "SELL" : "BUY"));
+      const after = trades.filter((/** @type {Fill2} */ t) => {
         const at = Date.parse(`${String(t.at || "").replace(" ", "T")}+05:30`);
         return Number.isFinite(at) && at >= tr.entryAt - 1000;
       });
-      if (after.length) exit = M.sum(after.map((/** @type {CopyRow} */ t) => t.price * t.quantity)) / M.sum(after.map((/** @type {CopyRow} */ t) => t.quantity));
-      if (!(exit > 0)) exit = tr.last;
+      if (after.length) exit = M.sum(after.map((/** @type {Fill2} */ t) => t.price * t.quantity)) / M.sum(after.map((/** @type {Fill2} */ t) => t.quantity));
+      if (!(Number(exit) > 0)) exit = tr.last;
       const qty = tr.state.qty;
       const cost = this._costPerShare(tr, qty, tr.entry) * qty * mult;
       const netAt = (/** @type {number} */ px) => M.round2((px - tr.entry) * s * qty * mult - cost);
@@ -1752,11 +1758,11 @@ class RiskGuardian extends EventEmitter {
       const paperQty = M.sum(pb.fills.map((/** @type {Fill} */ f) => f.qty));
       const paperExit = paperQty > 0 ? M.sum(pb.fills.map((/** @type {Fill} */ f) => f.price * f.qty)) / paperQty : null;
       /** @type {Record<string, { exit: number, stopped: boolean, net: number }>} */ const models = {};
-      if (tr.shadows) for (const [name, m] of Object.entries(tr.shadows)) models[name] = { exit: m.out ? m.out.price : M.round2(exit), stopped: Boolean(m.out), net: netAt(m.out ? m.out.price : exit) };
-      const rec = { id: `${tr.key}:${tr.seenAt}`, key: tr.key, symbol: tr.symbol, exchange: tr.exchange, product: tr.product, side: tr.side, qty, entry: tr.entry, entryAt: new Date(tr.entryAt).toISOString(), exitAt: new Date(now).toISOString(), day: M.istDay(now), mode: env.mode, exit: M.round2(exit), net: netAt(exit), charges: M.round2(cost), peak: tr.mfePeak, capturable: M.round2(capturable), capture: capturable > 0 ? Math.round((netAt(exit) / capturable) * 1000) / 1000 : null, initialStop: tr.state.initialStop, lastStop: tr.state.stop, R: M.round2(tr.state.R), stage: tr.state.stage, fallback: Boolean(tr.state.fallback), profile: tr.profile ? tr.profile.quality : "none", calibrated: Boolean(tr.calibrated && tr.calibrated.accepted), variant: this.settings().shadow.variant, models, paper: env.mode === "paper" ? { exit: paperExit !== null ? M.round2(paperExit) : null, out: paperQty > 0, net: paperExit !== null ? netAt(paperExit) : null, fills: pb.fills, would: paperExit !== null ? M.round2(netAt(paperExit) - netAt(exit)) : null } : null };
+      if (tr.shadows) for (const [name, m] of Object.entries(tr.shadows)) models[name] = { exit: m.out ? m.out.price : M.round2(/** @type {number} */ (exit)), stopped: Boolean(m.out), net: netAt(m.out ? m.out.price : /** @type {number} */ (exit)) };
+      const rec = { id: `${tr.key}:${tr.seenAt}`, key: tr.key, symbol: tr.symbol, exchange: tr.exchange, product: tr.product, side: tr.side, qty, entry: tr.entry, entryAt: new Date(tr.entryAt).toISOString(), exitAt: new Date(now).toISOString(), day: M.istDay(now), mode: env.mode, exit: M.round2(/** @type {number} */ (exit)), net: netAt(/** @type {number} */ (exit)), charges: M.round2(cost), peak: tr.mfePeak, capturable: M.round2(capturable), capture: capturable > 0 ? Math.round((netAt(/** @type {number} */ (exit)) / capturable) * 1000) / 1000 : null, initialStop: tr.state.initialStop, lastStop: tr.state.stop, R: M.round2(tr.state.R), stage: tr.state.stage, fallback: Boolean(tr.state.fallback), profile: tr.profile ? tr.profile.quality : "none", calibrated: Boolean(tr.calibrated && tr.calibrated.accepted), variant: this.settings().shadow.variant, models, paper: env.mode === "paper" ? { exit: paperExit !== null ? M.round2(paperExit) : null, out: paperQty > 0, net: paperExit !== null ? netAt(paperExit) : null, fills: pb.fills, would: paperExit !== null ? M.round2(netAt(paperExit) - netAt(/** @type {number} */ (exit))) : null } : null };
       this.docs.putItems(TRADES, [rec]);
       const all = this.docs.items(TRADES);
-      if (all.length > KEEP_TRADES) this.docs.removeItems(TRADES, all.sort((/** @type {number} */ a, b) => (a.exitAt < b.exitAt ? -1 : 1)).slice(0, all.length - KEEP_TRADES).map((r) => r.id));
+      if (all.length > KEEP_TRADES) this.docs.removeItems(TRADES, all.sort((/** @type {Shape5} */ a, /** @type {Shape5} */ b) => (a.exitAt < b.exitAt ? -1 : 1)).slice(0, all.length - KEEP_TRADES).map((r) => r.id));
       this._maybePromote();
     } catch (err) {
       this.log.error("[risk guardian] the trade record could not be written:", err && err.message ? err.message : err);
@@ -1792,7 +1798,7 @@ class RiskGuardian extends EventEmitter {
     if (this._daysCache && this._daysCache.day === today) return this._daysCache.days;
     const from = `${today.slice(0, 7)}-01`;
     const start = L.mondayOf(today) < from ? L.mondayOf(today) : from;
-    /** @type {Map<string, unknown>} */ const by = new Map();
+    /** @type {Map<string, FinishedDay>} */ const by = new Map();
     try {
       if (this.journalDays) for (const d of this.journalDays({ fromDay: start, toDay: today }) || []) if (d && d.day && M.num(d.net)) by.set(d.day, { day: d.day, net: d.net });
     } catch (_) {
@@ -1809,7 +1815,7 @@ class RiskGuardian extends EventEmitter {
   }
 
   /** The day's standing after every charge, and the limits around it. Returns a lock set by THIS reading, or null. */
-  async _money(/** @type {number} */ now, /** @type {CopyNetRow[]} */ net, /** @type {Input2} */ s) {
+  async _money(/** @type {number} */ now, /** @type {CopyNetRow[]} */ net, /** @type {Settings} */ s) {
     const day = M.istDay(now);
     if (s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0) this._capital = s.limits.capitalFixed;
     else if (!(this._capital > 0) || this._capitalFrom === "fallback" || now - this._fundsAt > FUNDS_MS) {
@@ -1818,10 +1824,10 @@ class RiskGuardian extends EventEmitter {
           const funds = await this.trading.funds();
           this._funds = funds;
           const base = baseOf(funds);
-          if (base > 0 && !(this._capital > 0)) this._capital = base; // the morning's figure stands for the day
+          if (Number(base) > 0 && !(this._capital > 0)) this._capital = base; // the morning's figure stands for the day
           // 6 Dec 2026: a figure read from Zerodha replaces the stand-in, and is kept (with its time) as the next stand-in
-          if (base > 0 && this._capitalFrom === "fallback") this._capital = base;
-          if (base > 0) {
+          if (Number(base) > 0 && this._capitalFrom === "fallback") this._capital = base;
+          if (Number(base) > 0) {
             this._capitalFrom = "funds";
             this._capitalGood = { value: base, at: now };
             this._fundsFailedAt = 0;
@@ -1838,14 +1844,14 @@ class RiskGuardian extends EventEmitter {
     // day's loss limit and profit floor were silently not enforced. The last capital read stands in, and the owner is told.
     if (!(this._capital > 0) && this._fundsFailedAt && !(s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0)) {
       const g = this._capitalGood;
-      if (g && g.value > 0) {
+      if (g && Number(g.value) > 0) {
         this._capital = g.value;
         this._capitalFrom = "fallback";
         if (this._capitalSaid !== `${day}:fallback`) {
           this._capitalSaid = `${day}:fallback`;
           const hours = Math.max(0, Math.round((now - g.at) / 3600000));
           this._audit("capital-fallback", { capital: g.value, readAt: new Date(g.at).toISOString(), why: "Zerodha's funds could not be read: the last capital read stands in for the day's limits" });
-          this._say(null, { level: "warn", title: "Capital: the last figure read stands in", text: `Zerodha's funds could not be read. The day's loss limit and profit floor use the last capital read, ${rs(g.value)} (${hours < 1 ? "less than an hour" : `${hours} hour${hours === 1 ? "" : "s"}`} ago), until Zerodha answers. Set a fixed capital in the settings if this persists.`, key: "capital-fallback", force: true });
+          this._say(null, { level: "warn", title: "Capital: the last figure read stands in", text: `Zerodha's funds could not be read. The day's loss limit and profit floor use the last capital read, ${rs(/** @type {number} */ (g.value))} (${hours < 1 ? "less than an hour" : `${hours} hour${hours === 1 ? "" : "s"}`} ago), until Zerodha answers. Set a fixed capital in the settings if this persists.`, key: "capital-fallback", force: true });
         }
       } else if (this._capitalSaid !== `${day}:none`) {
         this._capitalSaid = `${day}:none`;
@@ -1858,7 +1864,7 @@ class RiskGuardian extends EventEmitter {
         const trades = await this.trading.trades();
         const mult = new Map(net.map((p) => [keyOf(p), p.multiplier > 0 ? p.multiplier : 1]));
         this._trades = trades;
-        this._charges = L.chargesOf(trades.map((/** @type {CopyRow} */ t) => ({ ...t, multiplier: mult.get(keyOf(t)) || 1 })));
+        this._charges = L.chargesOf(trades.map((/** @type {Fill2} */ t) => ({ ...t, multiplier: mult.get(keyOf(t)) || 1 })));
         this._tradesDirty = false;
       } catch (_) {
         /* the last estimate stands */
@@ -1869,7 +1875,7 @@ class RiskGuardian extends EventEmitter {
     // closing now: the day's charges with the closing orders in, less the day's own (as the top bar works it out). Counted alone, a CNC
     // share bought today was charged as delivery on its way out: ₹1,795 where the sale cost ₹331 (31 Dec 2026)
     const mults = new Map(net.map((p) => [keyOf(p), p.multiplier > 0 ? p.multiplier : 1]));
-    const exitCharges = M.round2(L.chargesOf([...(this._trades || []).map((/** @type {CopyRow} */ t) => ({ ...t, multiplier: mults.get(keyOf(t)) || 1 })), ...closingLegs(net)]).total - this._charges.total);
+    const exitCharges = M.round2(L.chargesOf([...(this._trades || []).map((/** @type {Fill2} */ t) => ({ ...t, multiplier: mults.get(keyOf(t)) || 1 })), ...closingLegs(net)]).total - this._charges.total);
     const prev = this.dayRec && this.dayRec.day === day ? this.dayRec : this._savedDay && this._savedDay.day === day ? this._savedDay : null;
     this.dayRec = L.dayStep(prev, { day, now, capital: this._capital, gross, charges: this._charges.total, exitCharges }, s.limits);
     this.dayRec.chargeParts = this._charges;
@@ -1878,15 +1884,15 @@ class RiskGuardian extends EventEmitter {
       this._settings = { ...s, halt: { at: new Date(now).toISOString(), capital: this._capital, floor: s.limits.capitalFloor } };
       this._saveSettings(BY);
       this._audit("halt", { capital: this._capital, floor: s.limits.capitalFloor, why: "capital is below the floor: new entries are blocked until the owner resets this by hand" });
-      this._say(null, { level: "danger", title: "Capital is below the floor", text: this.periods.block.text, key: "capital-floor", force: true });
+      this._say(null, { level: "danger", title: "Capital is below the floor", text: /** @type {{ text: string }} */ (this.periods.block).text, key: "capital-floor", force: true });
     } else if (this.periods.block && this._blockKind !== this.periods.block.kind) {
       this._audit("block", { block: this.periods.block.kind, why: this.periods.block.text });
-      this._say(null, { level: "danger", title: "New entries are blocked", text: this.periods.block.text, key: `block-${this.periods.block.kind}`, force: true });
+      this._say(null, { level: "danger", title: "New entries are blocked", text: /** @type {{ text: string }} */ (this.periods.block).text, key: `block-${this.periods.block.kind}`, force: true });
     }
     this._blockKind = this.periods.block ? this.periods.block.kind : null;
     if (this.dayRec.activated && !this._floorSaid) {
       this._floorSaid = day;
-      this._say(null, { level: "ok", title: "The day's profit floor is on", text: `Day profit reached ${rs(this.dayRec.peak)}. From here ${this.dayRec.keepPct}% of the best figure is kept: if the day falls back to ${rs(this.dayRec.floor)}, everything is closed and the day is locked.`, key: "floor-on", force: true });
+      this._say(null, { level: "ok", title: "The day's profit floor is on", text: `Day profit reached ${rs(this.dayRec.peak)}. From here ${this.dayRec.keepPct}% of the best figure is kept: if the day falls back to ${rs(/** @type {number} */ (this.dayRec.floor))}, everything is closed and the day is locked.`, key: "floor-on", force: true });
     }
     if (this._floorSaid && this._floorSaid !== day) this._floorSaid = null;
     return this.dayRec.fresh || null;
@@ -2024,7 +2030,7 @@ class RiskGuardian extends EventEmitter {
    * Returns { ok: true, until } | { ok: false, reason }
    * @returns {ExitInProgressResult}
    */
-  exitInProgress(/** @type {{ exchange: string, symbol: string, product: string, orderId?: string | null, by?: string, until?: number | null }} */ { exchange, symbol, product, orderId = null, by = "", until = null } = {}) {
+  exitInProgress(/** @type {{ exchange: string, symbol: string, product: string, orderId?: string | null, by?: string, until?: number | null }} */ { exchange, symbol, product, orderId = null, by = "", until = null } = /** @type {{ exchange: string, symbol: string, product: string }} */ ({})) {
     const now = this.now();
     const ex = String(exchange || "").trim().toUpperCase();
     const sym = String(symbol || "").trim().toUpperCase();
@@ -2035,7 +2041,7 @@ class RiskGuardian extends EventEmitter {
     const asked = Number(until);
     const end = Math.min(now + HAND_MAX_MS, Number.isFinite(asked) && asked > now ? asked : now + HAND_DEFAULT_MS);
     const key = `${ex}:${sym}:${prod}`;
-    let h = this._handover.get(key);
+    /** @type {Handover2 | null | undefined} */ let h = this._handover.get(key);
     if (h && !(now < h.until)) {
       this._handover.delete(key);
       h = null;
@@ -2081,15 +2087,15 @@ class RiskGuardian extends EventEmitter {
    * Hung on TradingService.place(): would this order break a limit? Live: an order that does is refused. Paper: it is let
    * through with a warning. Orders that only close or reduce, and the engine's own orders, are never touched.
    */
-  async preTrade(/** @type {Order} */ order, /** @type {string} */ by) {
+  async preTrade(/** @type {AskOrder} */ order, /** @type {string} */ by) {
     const s = this.settings();
     if (by === BY || s.mode === "off") return null;
     const res = await this._limitsFor(order, s);
     if (res.ok || res.reduces) return res;
     this._audit("pre-trade", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, by, refused: s.mode === "live", would: s.mode !== "live", checks: res.checks.filter((/** @type {{ name: string, ok: boolean, text: string }} */ c) => !c.ok), why: res.message });
     if (s.mode === "live") {
-      const err = new GuardianError(res.message, "rg_rejected", 423);
-      err.checks = res.checks;
+      const err = new GuardianError(/** @type {string} */ (res.message), "rg_rejected", 423);
+      /** @type {GuardianError & { checks?: unknown }} */ (err).checks = res.checks;
       throw err;
     }
     this._say(null, { level: "warn", title: `${order.symbol}: this order breaks a limit`, text: `${res.message} In Live it would have been refused. Paper: it was let through.`, key: `pre-${order.symbol}`, force: true });
@@ -2103,7 +2109,7 @@ class RiskGuardian extends EventEmitter {
    * Returns { mode, ok, reduces, message, checks } — or { mode: "off" } when the Guardian is off
    * @returns {Promise<Res>}
    */
-  async check(/** @type {Omit<Order, "pending" | "filled"> & Partial<Order>} */ order) {
+  async check(/** @type {AskOrder} */ order) {
     const s = this.settings();
     if (s.mode === "off") return { mode: "off", ok: true, checks: [] };
     const res = await this._limitsFor(order, s);
@@ -2114,9 +2120,9 @@ class RiskGuardian extends EventEmitter {
    * The pre-trade limits for one order (shared by preTrade and check). Reads only.
    * @returns {Promise<Res>}
    */
-  async _limitsFor(/** @type {Order} */ order, /** @type {DefaultsOut} */ s) {
+  async _limitsFor(/** @type {AskOrder} */ order, /** @type {Settings} */ s) {
     const now = this.now();
-    let net = this._net && now - this._readAt < 3000 ? this._net : null;
+    let net = this._net && now - Number(this._readAt) < 3000 ? this._net : null;
     if (!net) {
       try {
         net = (await this.trading.positions()).net;
@@ -2124,25 +2130,25 @@ class RiskGuardian extends EventEmitter {
         net = this._net || [];
       }
     }
-    const px = order.price > 0 ? order.price : order.trigger > 0 ? order.trigger : order.refPrice > 0 ? order.refPrice : null;
+    const px = Number(order.price) > 0 ? order.price : Number(order.trigger) > 0 ? order.trigger : Number(order.refPrice) > 0 ? order.refPrice : null;
     /** @type {Snap} */ const snap = { capital: this._capital, positions: net, lock: this.dayRec && this.dayRec.day === M.istDay(now) ? this.dayRec.lock : null, block: this.periods ? this.periods.block : null, sector: sectorOf(order.symbol), sectorOf, lot: 1, multiplier: 1, stopDistance: null, costPerShare: 0, marginRequired: null, marginAvailable: null };
     let price = px;
     try {
       const side = order.side === "SELL" ? "short" : "long";
-      const feed = await this.feeds.read({ key: `${keyOf(order)}:pre`, exchange: order.exchange, symbol: order.symbol, product: order.product, quantity: order.side === "SELL" ? -order.quantity : order.quantity, average: px, last: px, readAt: now, entryAt: now });
+      const feed = await this.feeds.read({ key: `${keyOf(order)}:pre`, exchange: order.exchange, symbol: order.symbol, product: order.product, quantity: order.side === "SELL" ? -order.quantity : order.quantity, average: /** @type {number | null} */ (px), last: /** @type {number | null} */ (px), readAt: now, entryAt: now });
       this.feeds.forget(`${keyOf(order)}:pre`);
-      if (!price && feed.last > 0) price = feed.last;
+      if (!price && Number(feed.last) > 0) price = feed.last;
       snap.lot = feed.lot;
-      if (price > 0) {
-        snap.costPerShare = this._costPerShare(order, order.quantity, price);
-        const st = T.start({ side, entry: price, qty: order.quantity, entryAt: now }, feed.ctx(side, { costPerShare: snap.costPerShare, fallbackPct: s.engine.fallbackPct }), this.paramsFor(order).params);
+      if (Number(price) > 0) {
+        snap.costPerShare = this._costPerShare(order, order.quantity, /** @type {number} */ (price));
+        const st = T.start({ side, entry: /** @type {number} */ (price), qty: order.quantity, entryAt: now }, feed.ctx(side, { costPerShare: snap.costPerShare, fallbackPct: s.engine.fallbackPct }), this.paramsFor(order).params);
         if (!st.fallback) snap.stopDistance = st.R;
       }
     } catch (_) {
       /* without a reading the distance-based check is left out, and says so below */
     }
     const pf = this.paramsFor(order);
-    const res = L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
+    const res = L.preTrade({ ...order, price: /** @type {number} */ (price) }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
     if (res.reduces) return res;
     // 6 Dec 2026 (in-depth review): a delivery SELL of shares already held in the HOLDINGS only reduces risk — on a locked day it
     // was refused as a "new entry" (the holdings are not in Kite's positions)
@@ -2161,7 +2167,7 @@ class RiskGuardian extends EventEmitter {
    * 6 Dec 2026: Zerodha's funds could not be read and no capital is known — a new entry cannot be checked against the limits.
    * @returns {Res}
    */
-  _capitalCheck(/** @type {Res} */ res, /** @type {DefaultsOut} */ s) {
+  _capitalCheck(/** @type {Res} */ res, /** @type {Settings} */ s) {
     if (!res || res.ok === undefined || res.reduces) return res;
     if (this._capital > 0 || !this._fundsFailedAt || (s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0)) return res;
     const text = "Zerodha's funds could not be read and no capital is known, so the loss limit and the risk per trade cannot be checked. New entries wait until Zerodha answers (or set a fixed capital in the settings).";
@@ -2225,13 +2231,13 @@ class RiskGuardian extends EventEmitter {
       const out = t.paper.fills.length ? { qty: M.sum(t.paper.fills.map((/** @type {Fill} */ f) => f.qty)), price: M.round2(M.sum(t.paper.fills.map((/** @type {Fill} */ f) => f.price * f.qty)) / M.sum(t.paper.fills.map((/** @type {Fill} */ f) => f.qty))), how: t.paper.fills[t.paper.fills.length - 1].how, at: t.paper.fills[t.paper.fills.length - 1].at } : null;
       return {
         key: t.key, symbol: t.symbol, exchange: t.exchange, product: t.product, segment: segmentOf(t), side: t.side, qty: t.qty, entry: t.entry, last: t.last,
-        stop: stt ? stt.stop : null, initialStop: stt ? stt.initialStop : null, stage: stt ? stt.stage : "none", gainR: stt ? M.round2(stt.gainR) : null, k: stt ? M.round2(stt.k) : null,
+        stop: stt ? stt.stop : null, initialStop: stt ? stt.initialStop : null, stage: stt ? stt.stage : "none", gainR: stt ? M.round2(/** @type {number} */ (stt.gainR)) : null, k: stt ? M.round2(/** @type {number} */ (stt.k)) : null,
         atRisk: money.atRisk, locked: money.locked, distance: dist !== null ? { rs: M.round2(dist), pct: Math.round((dist / t.last) * 10000) / 100 } : null,
         reason: stt ? stt.reason : "", fallback: Boolean(stt && stt.fallback), illiquid: Boolean(stt && stt.illiquid), clamped: Boolean(stt && stt.clamped), stale: Boolean(t.feed && t.feed.stale),
         profile: t.profile || null, calibrated: t.calibrated || null, paramsFrom: t.paramsFrom || [], params: t.params || null,
         cover: { ...cover, kind: V.carries(t.product) ? "GTT" : "stop order" }, protected: s.mode === "paper" ? cover.covered >= (t.paper.qty || 0) && t.paper.qty > 0 : cover.covered >= t.qty,
         want: t.want || null, closing: t.closing ? t.closing.why : "", risk: t.risk || null, tick: t.feed ? t.feed.tick : null, source: t.feed ? t.feed.source : "",
-        paper: s.mode === "paper" ? { qty: t.paper.qty, out, orders: t.paper.orders.filter((/** @type {Order} */ o) => o.pending > 0).map((/** @type {Order} */ o) => ({ id: o.id, type: o.type, trigger: o.trigger, price: o.price, quantity: o.pending })) } : null,
+        paper: s.mode === "paper" ? { qty: t.paper.qty, out, orders: t.paper.orders.filter((/** @type {PaperOrder} */ o) => o.pending > 0).map((/** @type {Order} */ o) => ({ id: o.id, type: o.type, trigger: o.trigger, price: o.price, quantity: o.pending })) } : null,
         // 6 Dec 2026 (additive): a row behind the order book, shares carried in the holdings, an exit handed over to the Exit Guard
         lagging: t.lagging ? new Date(t.lagging).toISOString() : null, holding: t.holding ? t.holding.qty : null, handover: t.handover || null,
       };
@@ -2255,8 +2261,8 @@ class RiskGuardian extends EventEmitter {
 
   /** Closed trades, newest first, with what each model would have done. */
   record(/** @type {{ limit?: number }} */ { limit = 100 } = {}) {
-    const all = this.docs.items(TRADES).sort((/** @type {number} */ a, b) => (a.exitAt < b.exitAt ? 1 : -1));
-    return { total: all.length, trades: all.slice(0, Math.max(1, Math.min(500, Number(limit) || 100))), models: this.models(), days: this.docs.items(DAYS).sort((/** @type {number} */ a, b) => (a.day < b.day ? 1 : -1)).slice(0, 60) };
+    const all = this.docs.items(TRADES).sort((/** @type {Shape5} */ a, /** @type {Shape5} */ b) => (a.exitAt < b.exitAt ? 1 : -1));
+    return { total: all.length, trades: all.slice(0, Math.max(1, Math.min(500, Number(limit) || 100))), models: this.models(), days: this.docs.items(DAYS).sort((/** @type {{ day: string }} */ a, /** @type {{ day: string }} */ b) => (a.day < b.day ? 1 : -1)).slice(0, 60) };
   }
 
   /** For the live channel: changes exactly when a page should read again. */
@@ -2289,65 +2295,73 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {import("./profile").TableOut} TableOut */
 /** @typedef {import("./trail").CleanParamsOut} CleanParamsOut */
 /** @typedef {import("./trail").FloorOfOut} FloorOfOut */
-/** @typedef {NonNullable<ReturnType<typeof defaults>> & { left?: { at: string, orders: object[], gtts: GttOut[] } | null }} DefaultsOut */
-/** @typedef {NonNullable<ReturnType<typeof cleanOverride>>} CleanOverrideOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof defaults>>["segments"]> & { options?: CleanOverrideOut }} DefaultsSegments */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof defaults>>["symbols"]> & { SBIN?: CleanOverrideOut }} DefaultsSymbols */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof defaults>>["engine"]>} DefaultsEngine */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof defaults>>["alerts"]>} DefaultsAlerts */
+/** @typedef {Record<string, number>} CleanOverrideOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["presets"]>} StatePresets */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["segments"]>} StateSegments */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["ranges"]>} StateRanges */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["defaults"]>} StateDefaults */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["health"]>} StateHealth */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_overlay"]>>[number]} OverlayRow */
-/** @typedef {{ exchange: string, symbol: string, side?: string, product: string, quantity: number, type?: string, price?: number | null, trigger: number | null, refPrice: number | null, token?: number, overnight?: number, multiplier: number, average?: number, last: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, id?: string, orderId?: string, at?: string, soldHolding?: number }} Shape */
-/** @typedef {{ key?: string, exchange: string, symbol: string, product: string, side?: string, qty: number, multiplier?: number, entry?: number, entryAt: number, seenAt: number, tag?: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized?: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: Feed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: boolean | null, profile?: Profile, want?: Want, holding?: { qty: number, at: number }, quantity?: number, type?: string, price: number | null, trigger?: number | null, refPrice: number | null, token?: number, overnight?: number, average?: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging: number }} Shape2 */
-/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number, peak: number, k?: number, gainR: number, stage?: string, booked?: boolean, at?: number, noise?: NoiseAtOut, held?: boolean, stale?: boolean, initialStop: number, stop: number, R?: number, unit?: number | null, band?: number | null, dist?: number, floor?: FloorOfOut, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string }} State */
-/** @typedef {{ ours: string[], adopted: string[], mods: Record<string, number>, sentAt: Record<string, number>, triggeredAt: Record<string, number>, unprotectedSince: number | null, failures: number, retryAt: number, unsure?: Unsure | null }} Mem */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number }} Tracker */
+/** @typedef {import("./trail").State} State */
+/** @typedef {import("./plan").Memory} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger?: number, side?: string, known?: string[] }} Unsure */
-/** @typedef {{ gtt: number | null, sentAt: number, unprotectedSince: number | null, failures: number, retryAt: number, unsure?: Unsure | null }} Gmem */
-/** @typedef {{ qty: number, covered: number, stop: number | null, by: string, leaving?: number }} Cover */
+/** @typedef {import("./plan").GttMem} Gmem */
+/** @typedef {import("./plan").Cover} Cover */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_newShadows"]>>} NewShadowsOut */
-/** @typedef {{ seq: number, orders: Order[], over: Record<string, never>, gtt: Order | null, qty: number, fills: Fill[], outAt: number | null }} Paper */
+/** @typedef {{ seq: number, orders: PaperOrder[], over: Record<string, OverRow>, gtt: PaperGtt | null, qty: number, fills: Fill[], outAt: number | null }} Paper */
 /** @typedef {{ id?: string | number, status?: string, variety?: string, exchange?: string, symbol: string, side: string, type?: string, product?: string, quantity: number, pending: number, filled: number, cancelled?: number, trigger: number | null, price?: number | null, tag?: string, legs?: number, refPrice?: number | null }} Order */
 /** @typedef {{ at: number, qty: number, price: number, how: string, why: string }} Fill */
-/** @typedef {{ stale: boolean, age: number, tick: number, tickFrom: string, lot: number, kind: string, source: string, bid: number | null, ask: number | null, squareOffAt: number, minutesLeft: number }} Feed */
-/** @typedef {{ quality: string, sessions: number | null, asOf: string | null, pullbacks: null }} Profile */
+/** @typedef {import("./feeds").Feed} Feed */
+/** @typedef {import("./profile").Profile} Profile */
 /** @typedef {{ kind: string, trigger: number, price: number | null, why: string, ok: boolean }} Want */
 /** @typedef {{ by: string, until: number, ids: string[], pending: number }} Handover */
-/** @typedef {{ unprotectedSecs?: number, stuckSecs?: number, minImproveTicks?: number, minImprovePct?: number, minGapSecs?: number, squareOffLeadMin?: number, oversize?: string, limitBufferPct?: number, optionBufferPct?: number, gttBufferPct?: number, maxOrdersPerSecond: number, fallbackPct?: number }} Input */
-/** @typedef {{ symbols?: DefaultsSymbols, limits?: CleanOut, trail?: CleanParamsOut, engine?: DefaultsEngine, alerts?: DefaultsAlerts, shadow?: Shadow, segments?: DefaultsSegments, preset?: string, v?: string, mode?: string, halt?: null, left?: number | null }} Input2 */
-/** @typedef {{ on: boolean, autoPromote: boolean, variant: string, since: null }} Shadow */
-/** @typedef {{ trading: TradingService, feeds: Feeds, docs: FileDocs, publish?: (() => PublishOut) | null, notify?: ((text: string) => unknown) | null, mail?: ((o: unknown) => unknown) | null, isTradingDay?: ((d: string) => boolean) | null, journalDays?: ((o: { fromDay: string, toDay: string }) => unknown[]) | null, lease?: TradingLease | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ by?: string, preset?: string, limits?: Limits, trail?: Trail, engine?: Input, why: string, from?: string | number, to?: string | number, key?: string, symbol?: string, side?: string, quantity?: number, entry?: number, stop?: number, distance?: number, reason?: string, profile?: string, params: string[], tick?: number, exchange?: string, product?: string, action?: string, paper: boolean, id: string, type?: string, trigger: number, price: number | null, last: number, ok?: boolean, buy?: number, sell?: number, shownBuy?: number, shownSell?: number, orderId?: string | null, until?: string, live?: boolean, would?: boolean, lock?: string, net?: number, level?: number, results: Result[], positions?: string[], stage?: string, gainR: number, day?: string, saved?: { day: string, entry?: number, qty: number }, now?: { entry?: number, qty: number }, gtt: number }} Data */
-/** @typedef {{ capitalSource?: string, capitalFixed?: number, riskPerTradePct?: number, maxOpen?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots?: number, checkMargin?: boolean, dailyLossPct?: number, lockActivatePct?: number, lockKeepPct?: number, lockStepPct?: number, lockKeepStepPct?: number, targetPct?: number, targetAction?: string, targetTighten?: number, weeklyLossPct?: number, monthlyLossPct?: number, capitalFloor?: number }} Limits */
-/** @typedef {{ pct: number, mult: number, buffer: number, snap: number, beAt: number, tightenFrom: number, tightenFull: number, tightenTo: number, fade: number, lastMin: number, lastMult: number, minTicks: number, spreadMult: number, slipTicks: number, minK: number, bookAt: number, bookFraction: number }} Trail */
-/** @typedef {{ kind: string, symbol: string, quantity: number, ok: boolean, error?: undefined, orderId?: string, product?: string, side?: string, stopsWithdrawn?: string[] }} Result */
-/** @typedef {{ kind: string, quantity: number, side?: string, type?: string, trigger?: number, price?: number | null, why: string, id?: string | number, variety?: string, critical?: boolean, how?: string }} Shape3 */
-/** @typedef {{ now: number, s: Input2, mode: string, canSend: boolean, orders: CopyRow[], book: CopyRow[], gtts: GttOut[] | null, epoch: number, leased: boolean, cancelled: Set<string> }} Env */
+/** @typedef {Partial<Omit<typeof ENGINE, 'oversize'>> & { oversize?: string }} Input */
+/** @typedef {Partial<Omit<Settings, 'limits' | 'trail' | 'engine' | 'alerts' | 'shadow' | 'segments' | 'symbols' | 'preset'>> & { preset?: string, limits?: Partial<CleanOut>, trail?: import("./trail").Input, engine?: Input, alerts?: Partial<Settings['alerts']>, shadow?: Partial<Shadow>, segments?: Record<string, object>, symbols?: Record<string, object> }} Input2 */
+/** @typedef {{ on: boolean, autoPromote: boolean, variant: string, since: string | null }} Shadow */
+/** @typedef {{ trading: TradingService, feeds: Feeds, docs: FileDocs, publish?: (() => PublishOut) | null, notify?: ((text: string) => unknown) | null, mail?: ((o: unknown) => unknown) | null, isTradingDay?: ((d: string) => boolean) | null, journalDays?: ((o: { fromDay: string, toDay: string }) => FinishedDay[]) | null, lease?: TradingLease | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {Record<string, unknown>} Data */
+/** @typedef {Partial<import("./limits").CleanOut>} Limits */
+/** @typedef {import("./trail").Input} Trail */
+/** @typedef {{ kind: string, symbol: string, quantity?: number, ok: boolean, error?: string, orderId?: string, product?: string, side?: string, stopsWithdrawn?: string[] }} Result */
+/** @typedef {{ now: number, s: Settings, mode: string, canSend: boolean, orders: CopyRow[], book: CopyRow[], gtts: GttOut[] | null, epoch: number, leased: boolean, cancelled: Set<string> }} Env */
 /** @typedef {{ at: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, exchange: string, product: string, seq: number }} Update */
 /** @typedef {NonNullable<ReturnType<typeof heldOf>>} HeldOfOut */
-/** @typedef {{ kind: string, id: string, variety?: string, why?: string, level?: string, title?: string, text?: string }} Shape4 */
 /** @typedef {{ exchange: string, symbol: string, product: string, quantity: number }} Pos */
-/** @typedef {{ t: number, high: number, low: number, atr?: number, atrHigher?: number | null, higherRatio?: number, usualPct?: number | null, regime?: null, levels: { price: number, name: string, major: boolean }[], fading: { on: boolean, why: string[] }, profile: Profile2 | null, last: number, tick: number, bid: number | null, ask: number | null, upperCircuit: number | null, lowerCircuit: number | null, implied: null, minutesLeft: number | null, costPerShare: number, fallbackPct: number, tightenAll: number | null }} Ctx */
-/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile2 */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {import("./trail").Ctx} Ctx */
+/** @typedef {import("./profile").Profile} Profile2 */
+/** @typedef {import("./profile").Profile["noise"]} Noise */
 /** @typedef {{ id: string, key: string, symbol: string, exchange: string, product: string, side: string, qty: number, entry: number, entryAt: string, exitAt: string, day: string, mode: string, exit: number, net: number, charges: number, peak: number, capturable: number, capture: number | null, initialStop: number, lastStop: number, R: number, stage: string, fallback: boolean, profile: string, calibrated: boolean, variant: string, models: Models, paper: Paper2 | null }} Shape5 */
 /** @typedef {{ base: { exit: number, stopped: boolean, net: number }, tighter: { exit: number, stopped: boolean, net: number }, wider: { exit: number, stopped: boolean, net: number }, fixed: { exit: number, stopped: boolean, net: number } }} Models */
 /** @typedef {{ exit: number | null, out: boolean, net: number | null, fills: Fill[], would: number | null }} Paper2 */
-/** @typedef {{ kind: string, at: number, net: number, level: number }} Lock */
+/** @typedef {import("./limits").Lock} Lock */
 /** @typedef {NonNullable<Awaited<ReturnType<RiskGuardian["_killNow"]>>>} KillNowOut */
-/** @typedef {{ ok: boolean, code: string, message: string, checks: { name: string, ok: boolean, text: string }[], maxQty: number | null, reduces: boolean, mode?: string }} Res */
-/** @typedef {NonNullable<ReturnType<RiskGuardian["_finishedDays"]>>[number]} FinishedDay */
+/** @typedef {{ ok: boolean, code?: string, message?: string, checks: { name: string, ok: boolean, text: string }[], maxQty?: number | null, reduces?: boolean, mode?: string }} Res */
+/** @typedef {import("./limits").DayNet} FinishedDay */
 /** @typedef {{ label: string, note: string, limits: Limits, trail: { tightenFrom?: number, fade?: number, lastMult?: number } }} Conservative */
 /** @typedef {{ key: string, ids: Set<string>, by: string, at: number, until: number }} Handover2 */
 /** @typedef {{ at: string, level: string, title: string, text: string, symbol: string, paper: boolean }} Alert */
-/** @typedef {{ day: string, sent: number, placed: number, modified: number, cancelled: number, exits: number, held: number, minute: unknown[] }} CountsState */
-/** @typedef {{ brokerOk: boolean, downSince: null, lastOkAt: number | null, lastTickAt: number | null, lastUpdateAt: number | null, error: string }} HealthState */
+/** @typedef {{ day: string, sent: number, placed: number, modified: number, cancelled: number, exits: number, held: number, minute: number[] }} CountsState */
+/** @typedef {{ brokerOk: boolean, downSince: number | null, lastOkAt: number | null, lastTickAt: number | null, lastUpdateAt: number | null, error: string }} HealthState */
 /** @typedef {{ name: string, label: string, n: number, net: number, capture: number | null, maxDrawdown: number, inUse: boolean }} Out */
 /** @typedef {{ sent: boolean, results: Result[], mode: string, text: string }} Out2 */
-/** @typedef {{ capital: number | null, positions: CopyNetRow[], lock: Lock | null, block: null, sector: string, sectorOf: (symbol: string) => string, lot: number, multiplier: number, stopDistance: number | null, costPerShare: number, marginRequired: null, marginAvailable: number | null }} Snap */
+/** @typedef {import("./limits").Snap} Snap */
 /** @typedef {{ buy: number, sell: number, shownBuy: number, shownSell: number }} LagOfResult */
 /** @typedef {{ ok: boolean, orderId?: string, gttId?: number | null, held?: boolean, standby?: boolean, urgent?: boolean, budget?: boolean, blocked?: boolean, halted?: boolean, error?: string, code?: string, uncertain?: boolean, waitMs?: number }} DoResult */
 /** @typedef {{ ok: boolean, until?: number, noop?: boolean, reason?: string }} ExitInProgressResult */
+/** @typedef {{ v: string, mode: string, preset: string, limits: CleanOut, trail: CleanParamsOut, segments: Record<string, CleanOverrideOut>, symbols: Record<string, CleanOverrideOut>, engine: typeof ENGINE, alerts: { app: boolean, telegram: boolean, email: boolean }, shadow: Shadow, halt?: Halt | null, left?: Left | null }} Settings the whole of the stored settings */
+/** @typedef {{ at: string, capital: number | null, floor: number }} Halt the capital-floor halt, lifted only by hand */
+/** @typedef {{ at: string, orders: LeftOrder[], gtts: { id: number, symbol: string }[] }} Left the stops left at Zerodha when the engine was taken out of Live */
+/** @typedef {{ id: string, variety: string, symbol: string, side: string, quantity: number, trigger: number }} LeftOrder */
+/** @typedef {import("./plan").Action & { how?: string }} Act one thing the planner asks to be done */
+/** @typedef {{ id: string, status: string, variety: string, exchange: string, symbol: string, side: string, type: string, product: string, quantity: number, pending: number, filled: number, cancelled: number, trigger: number, price: number, tag: string }} PaperOrder an order of the pretend book */
+/** @typedef {{ cancelled?: boolean, trigger?: number, price?: number | null, quantity?: number }} OverRow what Paper would have done to a real order */
+/** @typedef {{ id: number, status: string, legs: number, exchange: string, symbol: string, side: string, quantity: number, trigger: number, price: number | null }} PaperGtt */
+/** @typedef {Awaited<ReturnType<TradingService["holdings"]>>} HoldingRows */
+/** @typedef {Parameters<Parameters<TradingService["stream"]>[0]>[0]} StreamEvent */
+/** @typedef {{ exchange: string, symbol: string, product: string, multiplier?: number }} InstrumentRow */
+/** @typedef {{ accepted: boolean, at: number | string | null, reasons: string[], trades: number | null }} Calibrated what the calibration said of this stock */
+/** @typedef {{ quality: string, sessions: number | null, asOf: number | string | null, pullbacks: number | null }} TrackerProfile */
+/** @typedef {{ stale: boolean, age: number | null, tick: number, tickFrom: string, lot: number, kind: string, source: string, bid: number | null, ask: number | null, squareOffAt: number, minutesLeft: number }} TrackerFeed */
+/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type?: string, price?: number | null, trigger?: number | null, refPrice?: number | null }} AskOrder the order a person asks to place */
+/** @typedef {import("../types/trading").Trade} Fill2 one fill at the broker */

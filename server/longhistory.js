@@ -60,7 +60,7 @@ class LongHistory {
       const saved = this.docs.read(this.index, null);
       for (const [s, k] of Object.entries((saved && saved.stocks) || {})) if (k && typeof k.to === "string") this.last.set(s, { to: k.to, sessions: k.sessions || 0 });
     }
-    this.job = null; // { at, trigger, total, done, failed, finishedAt, error }
+    /** @type {{ at: string, trigger: string, total: number, done: number, failed: number, finishedAt: string | null, error: string } | null} */ this.job = null; // { at, trigger, total, done, failed, finishedAt, error }
     this.filledAt = null; // when the last fill that changed something finished (ms)
   }
 

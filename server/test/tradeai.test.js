@@ -696,3 +696,18 @@ test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job th
   assert.equal(job.error, "");
   assert.equal(job.reply.meta.unsaved, undefined);
 });
+
+test("a paid news search reaches the reply's data (it never did), and one that gave no answer is said to have given none", async () => {
+  const { TradeAI } = require("../ai/tradeai");
+  const at = Date.parse("2027-01-01T10:30:00+05:30");
+  const make = (news) => new TradeAI({ market: {}, now: () => at, docs: null, _searchProvider: () => "anthropic", news });
+  const ask = (t) => t.gather({ symbols: ["SBIN"], tools: ["news"], positions: [] }, { owner: false, onStep: () => {}, only: ["news"] });
+  const good = await ask(make(async (symbol) => ({ symbol, tone: "negative", headline: "A fall after results.", items: Array.from({ length: 7 }, (_, i) => ({ date: "31 Dec", what: `item ${i}`, read: "neutral" })) })));
+  assert.equal(good.data.news.headline, "A fall after results.");
+  assert.equal(good.data.news.tone, "negative");
+  assert.equal(good.data.news.items.length, 5);
+  assert.deepEqual(good.used, ["news SBIN"]);
+  const bad = await ask(make(async () => { throw new Error("no search today"); }));
+  assert.equal(bad.data.news.available, false);
+  assert.deepEqual(bad.used, []);
+});

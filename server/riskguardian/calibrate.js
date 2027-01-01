@@ -20,7 +20,7 @@ class Calibrator {
    * @param history  (symbol) → stored 5-minute bars, oldest first (sync or async)
    * @param symbols  () → the symbols to calibrate (the watchlist + what is held)
    */
-  constructor(/** @type {ConstructorArgs} */ { docs, history, symbols, now = () => Date.now(), log = console, minutes = 5, options = {} } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs, history, symbols, now = () => Date.now(), log = console, minutes = 5, options = {} } = /** @type {ConstructorArgs} */ ({})) {
     this.docs = docs;
     this.history = history;
     this.symbols = symbols;
@@ -89,7 +89,7 @@ class Calibrator {
    * Calibrates what is due, one stock at a time, until the list or the time budget ends.
    * @param o - { max (stocks), budgetMs, symbols (only these), trigger }
    */
-  run(/** @type {{ max?: number, budgetMs?: unknown, symbols?: unknown, trigger?: unknown }} */ { max = Infinity, budgetMs = 20 * 60000, symbols = null, trigger = "itself" } = {}) {
+  run(/** @type {{ max?: number, budgetMs?: number, symbols?: string[] | null, trigger?: string }} */ { max = Infinity, budgetMs = 20 * 60000, symbols = null, trigger = "itself" } = {}) {
     if (this._running) return this._running;
     this._running = this._run({ max, budgetMs, symbols, trigger }).finally(() => {
       this._running = null;
@@ -98,7 +98,7 @@ class Calibrator {
     return this._running;
   }
 
-  async _run(/** @type {{ max: number, budgetMs: unknown, symbols: unknown, trigger: unknown }} */ { max, budgetMs, symbols, trigger }) {
+  async _run(/** @type {{ max: number, budgetMs: number, symbols: string[] | null, trigger: string }} */ { max, budgetMs, symbols, trigger }) {
     const started = Date.now();
     const list = (symbols && symbols.length ? symbols : this.dueList()).slice(0, max);
     const done = [];
@@ -143,4 +143,4 @@ module.exports = { Calibrator, NAME, INDEX, WEEK };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, history: (symbol: string) => Promise<Promise<unknown>>, symbols: () => string[], now?: () => number, log?: Log, minutes?: number, options?: Record<string, never> }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, history: (symbol: string) => Promise<import("./math").Bar[] | null>, symbols: () => string[], now?: () => number, log?: Log, minutes?: number, options?: Record<string, unknown> }} ConstructorArgs */

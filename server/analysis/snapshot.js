@@ -25,13 +25,13 @@ const { FLAGS } = require("./lab");
 const { ACTION } = require("./compare");
 
 const IST = 5.5 * 3600 * 1000;
-const { num, r2 } = require("../figures");
+const { num, r2, with2 } = require("../figures");
 const OPEN = (/** @type {string} */ date) => Date.parse(`${date}T03:45:00Z`); // 9:15 AM IST
 const CLOSE = (/** @type {string} */ date) => Date.parse(`${date}T10:00:00Z`); // 3:30 PM IST
 const clockOf = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const rs = (/** @type {number} */ x) => (num(x) ? `₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 const sg = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
-const px = (/** @type {number} */ x) => (num(x) ? `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const px = (/** @type {number} */ x) => (num(x) ? `₹${with2(x)}` : "—");
 const cut = (/** @type {string} */ s, /** @type {number} */ n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n);
 
 const VER = 1;
@@ -211,7 +211,7 @@ function momentsOf(/** @type {Shape3} */ t, /** @type {Flight | null} */ flight)
  * @param flights the flight recorder's flights for the day (optional)
  */
 function buildSnapshot(/** @type {{ date: string, lab: Lab, bars?: BarsOut, flights?: Flight[] }} */ { date, lab, bars = {}, flights = [] }) {
-  const trades = (lab && lab.trades ? lab.trades : []).map((/** @type {Shape3} */ t) => ({ ...t }));
+  const trades = /** @type {Shape3[]} */ (/** @type {unknown} */ (lab && lab.trades ? lab.trades : [])).map((t) => ({ ...t }));
   for (const t of trades) t.outcome = classify(t);
   const curve = readCurve(dayCurve(trades, bars, date), lab ? lab.limits : null, trades);
   const notes = lab && lab.notes ? [...lab.notes] : [];
@@ -435,12 +435,12 @@ module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, classify, buildSnapshot, o
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readCurve>>["peak"]>} ReadCurvePeak */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readCurve>>["trough"]>} ReadCurveTrough */
 /** @typedef {NonNullable<ReturnType<typeof readCurve>>} ReadCurveOut */
-/** @typedef {{ ver: number, date: string, summary: Summary, headline: string[], day: ReadCurveOut, trades: Shape[], moments: Shape2[], notes: string[] }} Snap */
-/** @typedef {{ trades: number, net: number, leftOnTable: number, booked: number, gaveBack: number, leftEarly: number, neverPaid: number, cutInTime: number, score: number, peak: ReadCurvePeak | null, trough: ReadCurveTrough | null, givenBack: number | null }} Summary */
-/** @typedef {{ key: string, n: number, symbol: string, side: string, qty: number, entryAt: number, exitAt: number, entryClock: string, exitClock: string, entryAvg: number, exitAvg: number, holdMin: number, pnl: number, charges: number, net: number, peak: BestExit | null, worst: BestExit | null, booked: number, leftOnTable: number | null, gapMin: number | null, efficiency: number | null, ranOn: number | null, avoided: number | null, missed: number, afterPeak: AfterPeak | null, coach: AfterPeak | null, context: Context | null, flags: string[], outcome: ClassifyOut }} Shape */
-/** @typedef {{ at: number, clock: string, price: number, pnl: number, kind?: string, why?: string, said?: boolean, state?: string, pct?: number }} BestExit */
+/** @typedef {{ ver: number, date: string, summary: Summary, headline: string[], day: ReadCurveOut | null, trades: Shape[], moments: Shape2[], notes: string[] }} Snap */
+/** @typedef {{ trades: number, net: number, leftOnTable: number, booked: number, gaveBack: number, leftEarly: number, neverPaid: number, cutInTime: number, score: number | null, peak: ReadCurvePeak | null, trough: ReadCurveTrough | null, givenBack: number | null }} Summary */
+/** @typedef {{ key?: string, n?: number, symbol: string, side?: string, qty: number, entryAt: number, exitAt: number, entryClock?: string, exitClock: string, entryAvg?: number | null, exitAvg?: number | null, holdMin?: number, pnl: number, charges?: number, net: number, peak: BestExit | null, worst: BestExit | null, booked?: number, leftOnTable: number | null, gapMin: number | null, efficiency: number | null, ranOn: number | null, avoided: number | null, missed: number, afterPeak: AfterPeak | null, coach: AfterPeak | null, context: Context | null, flags: string[], outcome: ClassifyOut }} Shape */
+/** @typedef {{ at: number, clock: string, price: number, pnl: number, kind?: string, why?: string, said?: boolean, state?: string, pct?: number | null }} BestExit */
 /** @typedef {{ at: number, clock: string, price: number, pnl: number, said?: boolean, vsYours?: number }} AfterPeak */
-/** @typedef {{ vsVwapPct: number, opening: string, rangePos: number, minutesIn: number }} Context */
+/** @typedef {{ vsVwapPct: number | null, opening: string | null, rangePos: number | null, minutesIn: number | null }} Context */
 /** @typedef {NonNullable<ReturnType<typeof classify>>} ClassifyOut */
 /** @typedef {{ at: number, clock: string, kind: string, key?: string, symbol?: string, side?: string, text: string, price?: number | null, pnl?: number, outcome?: string | null, flags?: string[], state?: string | null }} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof outcomeRows>>[number] & { ver?: number, sig?: string, at?: string, snap?: Snap, kind?: string, title?: string, rule?: string, status?: string, note?: string, masteredAt?: string | null, createdAt?: string, updatedAt?: string }} OutcomeRow */
@@ -455,7 +455,7 @@ module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, classify, buildSnapshot, o
 /** What classify reads of a trade, from the Execution Lab or the paper robot. @typedef {{ pnl: number, net: number, exitAt: number, exitClock?: string, intraday?: boolean, read?: { bestExit?: { pnl: number, at: number, clock?: string } | null, bestExitDay?: { pnl: number, at: number, clock?: string } | null, timing?: { gapMin: number, leftOnTable: number, efficiency: number | null } | null, mfePct?: number, avoided?: number | null } | null }} Judged */
 /** @typedef {NonNullable<ReadTradeBestExitDay>} DayBest */
 /** The day's limits in ₹. @typedef {{ stop?: number | null, target?: number | null }} DayLimits */
-/** @typedef {{ date: string, trades: Shape3[], summary: Summary2, rules: Rule[], best: Rule | null, flags: Flag[], limits: DayLimits | null, notes: string[], available?: boolean, cachedAt?: string }} Lab */
+/** @typedef {import("./lab").Lab} Lab */
 /** @typedef {{ trades: number, replayed: number, gross: number, charges: number, net: number, capture: number | null, ranOn: number, avoided: number, score: number, label: string, bestPossible: number | null, efficiency: number | null, leftOnTable: number | null, early: number, late: number, onTime: number, avgGapMin: number | null, coachNet: number | null, coachVsYours: number | null }} Summary2 */
 /** @typedef {{ id: string, name: string, net: number, trades: number, vsActual: number }} Rule */
 /** @typedef {{ id: string, name: string, major: boolean, text: string, count: number, net: number }} Flag */

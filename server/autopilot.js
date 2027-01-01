@@ -176,7 +176,7 @@ class Autopilot {
   /* ---------------------------------------------------------------------------------------- the universe */
   universe() {
     const s = this.settings();
-    let list = [];
+    /** @type {string[]} */ let list = [];
     try {
       list = this.market.watchlist ? this.market.watchlist() : [];
     } catch (_) {
@@ -790,7 +790,7 @@ module.exports = { Autopilot, SECTION, COLLECTION, sectorOf };
 /** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan */
 /** @typedef {{ how: string, price?: number, gross?: number, net?: number, r?: number, end?: number, at: string }} Outcome */
 /** @typedef {NonNullable<ReturnType<Autopilot["_state"]>>} StateOut */
-/** @typedef {{ id: string, label: string, kind?: string, side?: string, trigger?: Trigger, plan?: Plan2 | null, sizeFactor: number, sizeNotes?: string[], with?: boolean, measured: string, edge?: EdgeOfOut | null, why: string, cancels?: string[], tags?: string[], then?: string[], event?: boolean, status?: { state: string, note: string, distancePct?: number } | null, learned?: { n: number, avgR: number, winRate?: number, paused: boolean } | null, near?: boolean }} Sc */
+/** @typedef {{ id: string, label: string, kind?: string, side?: string, trigger?: Trigger, plan?: Plan2 | null, sizeFactor: number, sizeNotes?: string[], with?: boolean | null, measured: string, edge?: EdgeOfOut | null, why: string, cancels?: string[], tags?: string[], then?: string[], event?: boolean, status?: { state: string, note: string, distancePct?: number } | null, learned?: { n: number, avgR: number, winRate?: number | null, paused: boolean } | null, near?: boolean }} Sc */
 /** @typedef {{ type: string, side: string, level?: number, after: string, before: string, hold: number, dayRs?: number }} Trigger */
 /** @typedef {{ entry: number, stop: number, targets: number[], riskPerShare: number, riskPct?: number, rewardToRisk?: number, side?: string }} Plan2 */
 /** @typedef {{ date: string, at: number, plan?: Plan3, regime: RegimeOfOut | null, scenarios: Sc[], events: EventsOnOut | null, script?: ScriptForRow[], upcoming?: UpcomingRow[] }} Prep */

@@ -15,7 +15,7 @@ function nameOf(name, labels) {
   if (!labels) return name;
   const parts = Object.keys(labels)
     .sort()
-    .map((k) => `${k}=${labels[k]}`);
+    .map((k) => `${k}=${labels[/** @type {keyof Labels} */ (k)]}`);
   return parts.length ? `${name}{${parts.join(",")}}` : name;
 }
 
@@ -43,12 +43,12 @@ class Metrics {
     this.counters.set(k, (this.counters.get(k) || 0) + n);
   }
 
-  set(/** @type {string} */ name, /** @type {unknown} */ value, /** @type {unknown} */ labels) {
+  set(/** @type {string} */ name, /** @type {unknown} */ value, /** @type {Labels | undefined} */ labels = undefined) {
     this.gauges.set(nameOf(name, labels), value);
   }
 
   /** A gauge read only when the snapshot is taken. */
-  gauge(/** @type {string} */ name, /** @type {unknown} */ fn, /** @type {unknown} */ labels) {
+  gauge(/** @type {string} */ name, /** @type {unknown} */ fn, /** @type {Labels | undefined} */ labels = undefined) {
     this.gauges.set(nameOf(name, labels), fn);
   }
 
@@ -68,7 +68,8 @@ class Metrics {
   }
 
   /** Time an async job into a histogram (ms). */
-  async time(/** @type {string} */ name, /** @type {unknown} */ fn, /** @type {unknown} */ labels) {
+  /** @template T @param {string} name @param {() => T | Promise<T>} fn @param {Labels} [labels] */
+  async time(name, fn, labels) {
     const t0 = process.hrtime.bigint();
     try {
       return await fn();
@@ -131,4 +132,4 @@ module.exports = { Metrics, metrics, nameOf };
 /** @typedef {NonNullable<ReturnType<Metrics["snapshot"]>>} SnapshotOut */
 /** @typedef {{ values: number[], i: number, count: number, sum: number }} Hist */
 /** @typedef {NonNullable<ReturnType<typeof summary>>} SummaryOut */
-/** @typedef {{ n: number, recent: number, p50: number, p95: number, p99: number, max: number, mean: number }} SummaryResult */
+/** @typedef {{ n: number, recent?: number, p50?: number | null, p95?: number | null, p99?: number | null, max?: number | null, mean?: number | null }} SummaryResult */

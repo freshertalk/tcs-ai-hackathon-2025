@@ -56,7 +56,7 @@ const at = (/** @type {string} */ date, /** @type {number} */ min) => Date.parse
 const OPEN_MIN = 555;
 
 /** What a round trip costs, in % of the money put in: the charges of an intraday share trade and the slippage of both legs. */
-function costPct(/** @type {number} */ entry, /** @type {number} */ exit = entry, /** @type {boolean} */ long = true, /** @type {((t: FinishOut) => number) | null} */ charges = null) {
+function costPct(/** @type {number} */ entry, /** @type {number} */ exit = entry, /** @type {boolean} */ long = true, /** @type {Charges | null} */ charges = null) {
   if (!charges) return CHARGES_PCT + 2 * COSTS.slipPct();
   const qty = Math.max(1, Math.floor(NOTIONAL / entry));
   const rs = charges({ exchange: "NSE", turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, intraday: true });
@@ -78,43 +78,43 @@ function sessionOf(/** @type {number} */ ms) {
  * Returns { status: "stop"|"target"|"time", net (% after costs) } | { status: "never reached" } | null without bars
  * @returns {{ status: string, net?: number } | null}
  */
-function follow(/** @type {Shape} */ t, /** @type {Bar[]} */ bars, /** @type {number} */ fromMs, /** @type {number} */ untilMs, /** @type {number | null} */ charges = null) {
+function follow(/** @type {Engine} */ t, /** @type {Bar[]} */ bars, /** @type {number} */ fromMs, /** @type {number} */ untilMs, /** @type {Charges | null} */ charges = null) {
   const s = t.side === "short" ? -1 : 1;
   const run = bars.filter((b) => b.t > fromMs && b.t < untilMs);
   if (!run.length) return null;
   const { stop, target } = t;
   let i = 0;
   let entry = run[0].o;
-  if (px(t.entry) && Math.abs(t.entry / run[0].o - 1) * 100 > NEAR_PCT) {
-    const above = t.entry > run[0].o; // the price has to come up to it, or down to it
-    i = run.findIndex((b) => (above ? b.h >= t.entry : b.l <= t.entry));
+  if (px(t.entry) && Math.abs(Number(t.entry) / run[0].o - 1) * 100 > NEAR_PCT) {
+    const above = Number(t.entry) > run[0].o; // the price has to come up to it, or down to it
+    i = run.findIndex((b) => (above ? b.h >= Number(t.entry) : b.l <= Number(t.entry)));
     if (i < 0) return { status: "never reached" };
-    entry = above ? Math.max(t.entry, run[i].o) : Math.min(t.entry, run[i].o);
+    entry = above ? Math.max(Number(t.entry), run[i].o) : Math.min(Number(t.entry), run[i].o);
   }
   // a stop or a target already behind the entry is no longer a plan
-  if ((px(stop) && (entry - stop) * s <= 0) || (px(target) && (target - entry) * s <= 0)) return { status: "never reached" };
-  let exit = null;
+  if ((px(stop) && (entry - Number(stop)) * s <= 0) || (px(target) && (Number(target) - entry) * s <= 0)) return { status: "never reached" };
+  let exit = /** @type {number | null | undefined} */ (null);
   let status = "time";
   for (let k = i; k < run.length; k += 1) {
     const b = run[k];
-    if (px(stop) && (s > 0 ? b.l <= stop : b.h >= stop)) {
+    if (px(stop) && (s > 0 ? b.l <= Number(stop) : b.h >= Number(stop))) {
       // a later bar that opens beyond the stop is filled at its open
-      exit = k === i ? stop : s > 0 ? Math.min(b.o, stop) : Math.max(b.o, stop);
+      exit = k === i ? stop : s > 0 ? Math.min(b.o, Number(stop)) : Math.max(b.o, Number(stop));
       status = "stop";
       break;
     }
-    if (px(target) && (s > 0 ? b.h >= target : b.l <= target)) {
+    if (px(target) && (s > 0 ? b.h >= Number(target) : b.l <= Number(target))) {
       exit = target;
       status = "target";
       break;
     }
     exit = b.c;
   }
-  return { status, net: r3((((exit - entry) * s) / entry) * 100 - costPct(entry, exit, s > 0, charges)) };
+  return { status, net: r3((((Number(exit) - entry) * s) / entry) * 100 - costPct(entry, /** @type {number} */ (exit), s > 0, charges)) };
 }
 
 /** A verdict's live call as a trade, or null when the desk has none in play. */
-function engineTrade(/** @type {Shape2} */ v) {
+function engineTrade(/** @type {VerdictLike | null | undefined} */ v) {
   const d = v && v.day;
   if (!d || !d.available || (d.state !== "long" && d.state !== "short") || !d.plan) return null;
   const t0 = (d.plan.targets || [])[0];
@@ -123,7 +123,7 @@ function engineTrade(/** @type {Shape2} */ v) {
 
 const blank = () => ({ n: 0, right: 0, trades: 0, net: 0, deskN: 0, desk: 0 });
 const addTo = (/** @type {BlankOut} */ a, /** @type {Shape3} */ b) => {
-  for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k];
+  for (const k of /** @type {(keyof BlankOut)[]} */ (Object.keys(b))) a[k] = (a[k] || 0) + b[k];
   return a;
 };
 
@@ -275,9 +275,9 @@ class Opinions {
 
   /**
    * The note beside an answer: the feature's record with this model, or what the model does elsewhere when that is already clear.
-   * @returns {Out}
+   * @returns {Out & { text: string }}
    */
-  noteFor(/** @type {string | null} */ feature, /** @type {string} */ by) {
+  noteFor(/** @type {string | null} */ feature, /** @type {string | null} */ by) {
     const own = this.track({ feature, by });
     if (own.helps !== null || !by) return own;
     const model = this.track({ by });
@@ -302,7 +302,7 @@ const pct = (/** @type {number} */ x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).t
 
 /**
  * Sums to the figures shown, and the one line said beside an answer.
- * @returns {Out}
+ * @returns {Out & { text: string }}
  */
 function describe(/** @type {BlankOut} */ sum, /** @type {number} */ days) {
   const n = sum.n;
@@ -310,13 +310,13 @@ function describe(/** @type {BlankOut} */ sum, /** @type {number} */ days) {
   /** @type {Out} */ const out = { n, trades: sum.trades, days, rightPct: n ? Math.round((sum.right / n) * 100) : null, net, deskNet: sum.deskN ? r3(sum.desk / sum.deskN) : null, helps: null };
   if (n < ENOUGH || days < ENOUGH_DAYS) return { ...out, text: `Not enough yet: ${n} opinion${n === 1 ? "" : "s"} scored after costs${n >= ENOUGH ? ` over ${days} session${days === 1 ? "" : "s"}` : ` of the ${ENOUGH} needed`}.` };
   // "leave it" only: judged by whether leaving was right; otherwise by what its trades earned against doing nothing
-  const helps = net === null ? out.rightPct >= 50 : net >= 0;
+  const helps = net === null ? Number(out.rightPct) >= 50 : net >= 0;
   const words = `right after costs ${out.rightPct}% of ${n}${net === null ? "" : `, average ${pct(net)} a trade`}${out.deskNet === null ? "" : ` (the desk's own calls then: ${pct(out.deskNet)})`}.`;
   return { ...out, helps, text: helps ? `${words[0].toUpperCase()}${words.slice(1)}` : `Has not helped so far: ${words}` };
 }
 
 /** For the features: one opinion written down (a stand-in service in a test has no store). */
-const tell = (/** @type {AiService} */ ai, /** @type {Shape} */ o) => (ai && ai.opinions ? ai.opinions.add(o) : Promise.resolve(null));
+const tell = (/** @type {{ opinions?: Opinions | null } | null | undefined} */ ai, /** @type {Shape} */ o) => (ai && ai.opinions ? ai.opinions.add(o) : Promise.resolve(null));
 /**
  * A reviewer's list: a stock it keeps is the desk's own trade, a stock it drops is left alone. Beside each: the desk's trade, so
  * the two averages say whether the review earned anything.
@@ -332,7 +332,7 @@ function tellPicks(/** @type {{ opinions: Opinions }} */ ai, /** @type {string} 
   return Promise.all(jobs);
 }
 /** The record shown beside an answer, or null. */
-const trackOf = (/** @type {AiService} */ ai, /** @type {string | null} */ feature, /** @type {string | null} */ by) => (ai && ai.opinions ? ai.opinions.noteFor(feature, by) : null);
+const trackOf = (/** @type {{ opinions?: Opinions | null } | null | undefined} */ ai, /** @type {string | null} */ feature, /** @type {string | null} */ by) => (ai && ai.opinions ? ai.opinions.noteFor(feature, by) : null);
 /** A plan as this store wants it. */
 const planOf = (/** @type {{ entry?: number | null, stop?: number | null, targets?: number[], target?: number | null, t1?: number } | null} */ p) => (p ? { entry: p.entry, stop: p.stop, target: Array.isArray(p.targets) ? p.targets[0] : (p.target ?? p.t1) } : {});
 
@@ -343,36 +343,15 @@ module.exports = { tell, tellPicks, trackOf, planOf, Opinions, follow, costPct, 
 /** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../types/records").Stored} ReadRow2 */
-/** @typedef {import("../market/intraday").TapeBar} TapeBar */
-/** @typedef {import("../market/picture").PictureOfLadderRow} PictureOfLadderRow */
-/** @typedef {import("../market/standing").StandingOut} StandingOut */
-/** @typedef {import("../market/verdict").FrameOut} FrameOut */
-/** @typedef {import("../market/verdict").VerdictCircuit} VerdictCircuit */
-/** @typedef {import("../market/verdict").VerdictIntraday} VerdictIntraday */
-/** @typedef {import("../market/verdict").VerdictMovement} VerdictMovement */
-/** @typedef {import("../market/verdict").VerdictPicture} VerdictPicture */
-/** @typedef {import("../market/verdict").VerdictSwing} VerdictSwing */
-/** @typedef {import("../trading/journal").FinishOut} FinishOut */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {import("./ensemble").CleanVoteLong} CleanVoteLong */
-/** @typedef {import("./journal").AddPlan} AddPlan */
-/** @typedef {{ side: string, entry?: number | null, stop?: number | null, target?: number | null, id?: string, at?: number, feature?: string, by?: string | null, symbol?: string, price?: number, minutes?: number | null, engine?: Engine | null, out?: { status: string, net?: number, desk: number } | null }} Shape */
+/** The journal's charges calculation, handed in by the app. @typedef {(t: { exchange: string, turnoverBuy: number, turnoverSell: number, intraday: boolean }) => number} Charges */
+/** What engineTrade reads of a live verdict. @typedef {{ day?: { available?: boolean, state?: string, plan?: { stop?: number | null, targets?: any[] } | null } | null, last?: number }} VerdictLike */
+/** @typedef {{ side: string, entry?: number | null, stop?: number | null, target?: number | null, id?: string, at?: number, feature?: string, by?: string | null, symbol?: string, price?: number | null, minutes?: number | null, engine?: Engine | null, out?: { status: string, net?: number, desk: number } | null }} Shape */
 /** @typedef {{ side: string, entry?: number | null, stop?: number | null, target?: number | null }} Engine */
-/** @typedef {{ symbol?: string, source?: string, stale?: boolean, staleReason?: string, at?: string, quoteLive?: boolean, quoteNote?: string, tape?: Tape, available?: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, last?: number, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: VerdictSwing, intraday?: VerdictIntraday, day: Day, longTerm?: LongTerm, circuit?: VerdictCircuit | null, movement?: VerdictMovement, ladder?: PictureOfLadderRow[], picture?: VerdictPicture, against?: string[], activeSetups?: string[], warnings?: unknown[] }} Shape2 */
-/** @typedef {{ date: string, bars: TapeBar[], orHigh: number, orLow: number, prevClose: number, today: boolean }} Tape */
-/** @typedef {{ available: boolean, session?: Session, state: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: unknown[], weakening?: boolean, tapeSpeed?: null, fast?: Fast | null, plan: { stop: number, targets: { price: number }[] } | null, triggers?: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number }} Day */
-/** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
-/** @typedef {{ name: string, reading: string, pts: number, max: number }} MarketFactor */
-/** @typedef {{ available: boolean, trend: string, structure: string, swingLow: number, swingHigh: number }} Fast */
-/** @typedef {{ long: number, short: number, rangeSet: boolean, closedAbove: boolean, closedBelow: boolean, shut: string }} Triggers */
-/** @typedef {{ last: number, changePct?: number, gapPct?: number, fromOpenPct?: number, open?: number, vwap: number, vsVwapPct: number, dayHigh?: number, dayLow?: number, dayPosPct?: number, rangeUsedPct?: number, atr: number, m15Pct: number, m30Pct: number, orHigh: number, orLow: number, orSet?: boolean, rsi5: number, volume?: number, volumePace: number, volumeSurge?: number, bars?: number, lastBarAt: string, quoteAgeSec: number | null }} Movement */
-/** @typedef {{ available: boolean, trend: string, stance: string, met: number, total: number, checks: { name: string, ok: boolean, reading: string }[], rule: string, notes: string[], levels: Levels, returns: Returns, risk: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number }, caveat: string }} LongTerm */
-/** @typedef {{ ema200: number, ema50: number, week30: number, week40: number, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
-/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
 /** @typedef {NonNullable<ReturnType<typeof blank>>} BlankOut */
 /** @typedef {{ n: number, right: number, trades: number, net: number, deskN: number, desk: number }} Shape3 */
-/** @typedef {{ docs: FileDocs, market: MarketService, charges: ((t: FinishOut) => number) | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ symbol: string, side: string, last?: number, plan: Plan, eligible?: boolean }} Candidate */
+/** @typedef {{ docs: FileDocs, market: MarketService, charges?: Charges | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ symbol: string, side: string, last?: number, plan: Plan, eligible?: boolean, data?: { last?: number } }} Candidate */
 /** @typedef {{ entry: number, stop?: number, t1?: number, kind?: string }} Plan */
 /** @typedef {{ n: number, trades: number, days: number, rightPct: number | null, net: number | null, deskNet: number | null, helps: boolean | null, text?: string }} Out */

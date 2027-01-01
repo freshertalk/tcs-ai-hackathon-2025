@@ -62,7 +62,7 @@ const KEEP = 80;
 const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 /** The brief a model is shown: the plan and the readings, and nothing of the account. */
-function briefOf(/** @type {Card} */ card, /** @type {{ name?: string, news?: string | null, why?: string[] }} */ { name = "", news = null, why = [] } = {}) {
+function briefOf(/** @type {Card} */ card, /** @type {{ name?: string, news?: NewsBrief | null, why?: string[] }} */ { name = "", news = null, why = [] } = {}) {
   const p = card.plan;
   return {
     stock: card.symbol,
@@ -168,13 +168,13 @@ class TradeDecider {
   /** A press: the person asked for the AI's decision on this card. Needs a graded plan; the cool-down does not apply. */
   async ask(/** @type {string} */ symbol, /** @type {Card} */ card) {
     if (!card || !card.available || !card.plan || card.grade === "none") {
-      const e = new Error("There is no graded trade plan for this stock now.");
+      const e = /** @type {Failure} */ (new Error("There is no graded trade plan for this stock now."));
       e.status = 409;
       e.code = "no_plan";
       throw e;
     }
     if (this._busy.has(symbol)) {
-      const e = new Error("The AI is already reading this stock.");
+      const e = /** @type {Failure} */ (new Error("The AI is already reading this stock."));
       e.status = 409;
       e.code = "busy";
       throw e;
@@ -198,7 +198,7 @@ class TradeDecider {
     } catch (_) {
       name = "";
     }
-    let news = null;
+    /** @type {NewsBrief | null} */ let news = null;
     try {
       news = typeof this.news === "function" ? this.news(symbol) : null;
     } catch (_) {
@@ -207,12 +207,12 @@ class TradeDecider {
     const brief = briefOf(card, { name, news, why });
     const user = `The trade plan and its readings, as JSON:\n${JSON.stringify(markOutside(brief))}\n\nTake, wait or avoid?`;
     const request = { system: SYSTEM, user, schema: SCHEMA, maxTokens: 900, effort: "low", timeoutSec: 30, fresh: true, cache: true, subject: { symbol, last: card.last } };
-    const noteOf = (/** @type {string} */ kind, /** @type {Shape2} */ r, /** @type {number} */ t0, /** @type {string} */ error = "") => {
+    const noteOf = (/** @type {string} */ kind, /** @type {import("./mixture").AskOneResult | null} */ r, /** @type {number} */ t0, /** @type {string} */ error = "") => {
       const spec = r && r.spec ? r.spec : null;
       this.gate.note({ kind, symbol, why: why[0] || "", auto, provider: spec ? spec.provider : "", model: spec ? spec.model : "", name: spec ? spec.name : "", usage: (r && r.usage) || {}, ms: this.now() - t0, ok: Boolean(r && r.data), error });
     };
-    let d = null;
-    let by = null;
+    let d = /** @type {ReturnType<typeof clean>} */ (null);
+    let by = /** @type {import("./mixture").AskOneResult["spec"] | null} */ (null);
     // 1. a free model, when one is set up and may run on its own (or on a press)
     const freeOk = free.length && (!auto || (this.ai.guard && typeof this.ai.guard.freeOk === "function" && this.ai.guard.freeOk()));
     if (freeOk) {
@@ -222,30 +222,30 @@ class TradeDecider {
       noteOf("triage", r, t0, c ? "" : "no usable answer");
       if (c && (!c.escalate || !paid.length)) {
         d = c;
-        by = r.spec;
+        by = /** @type {NonNullable<typeof r>} */ (r).spec;
       }
     }
     // 2. the owner's paid model: when there is no free model, it failed, or it passed the question on
     if (!d && paid.length) {
       const t0 = this.now();
       const run = () => askOne(this.ai, paid.slice(0, 2), request);
-      const r = await (auto && this.ai.guard ? this.ai.guard.run({ need: true, route: "the trade decision" }, run) : run()).catch(() => null);
+      const r = /** @type {import("./mixture").AskOneResult | null} */ (await (auto && this.ai.guard ? this.ai.guard.run({ need: true, route: "the trade decision" }, run) : run()).catch(() => null));
       const c = r && r.data ? clean(r.data) : null;
       noteOf("decision", r, t0, c ? "" : (r && r.tried && r.tried.length && r.tried[r.tried.length - 1].error) || "no usable answer");
       if (c) {
         d = c;
-        by = r.spec;
+        by = /** @type {NonNullable<typeof r>} */ (r).spec;
       }
     }
     if (!d) {
-      const e = new Error("No AI model answered.");
+      const e = /** @type {Failure} */ (new Error("No AI model answered."));
       e.status = 502;
       e.code = "no_answer";
       throw e;
     }
     const decision = { symbol, side: card.plan.side, grade: card.grade, action: d.action, confidence: d.confidence, why: d.why, risks: d.risks, unless: d.unless, model: by ? by.name : "AI", free: Boolean(by && by.free), auto, askedBecause: why, at: new Date(this.now()).toISOString() };
     this._latest.set(symbol, decision);
-    if (this._latest.size > KEEP) this._latest.delete(this._latest.keys().next().value);
+    if (this._latest.size > KEEP) this._latest.delete(/** @type {string} */ (this._latest.keys().next().value));
     if (typeof this.attach === "function" && card.callId) {
       try {
         this.attach(card.callId, decision);
@@ -261,24 +261,17 @@ class TradeDecider {
 module.exports = { TradeDecider, SYSTEM, SCHEMA, briefOf, clean };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** What the desk's news says of a stock, for the brief. @typedef {ReturnType<InstanceType<typeof import("../desknews").DeskNews>["briefFor"]> | string} NewsBrief */
 /** @typedef {InstanceType<typeof import("./need").NeedGate>} NeedGate */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../market/standing").StandingOut} StandingOut */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {{ symbol: string, available: boolean, grade: string, score: number, last: number, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], setup: Setup | null, plan: Plan, size: Size, facts: Facts, clock: Clock, event: string | null, callId: string, at?: string, reason?: string, core?: Setup[], rule?: string, action?: string, max?: number, headline?: string, state?: string, stand?: StandingOut, side?: string, losing?: null, alone?: boolean, setupsNote?: string, odds?: Odds, gate?: { allowed: boolean, reasons: { level: string, text: string }[] }, ai?: null, record?: RecordT, management?: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket?: Ticket, margin?: null }} Card */
-/** @typedef {{ id: string, name: string, what: string, proof: string, why?: string }} Setup */
-/** @typedef {{ side: string, entry: number, stop: number, target: number, riskPct: number, rr: number, source: string }} Plan */
-/** @typedef {{ qty: number, value: number, riskRs: number, capital: number, rrAfterCosts: number, charges?: number, atTarget?: number, atStop?: number, capitalFrom?: string, riskPct?: number }} Size */
-/** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct: number, changePct: number, gapPct: number, usualPct: number, rsi5: number | null, marketLean: number, dailyTrend: string, rr: number, spreadR: number | null, chaseR: number }} Facts */
-/** @typedef {{ minsToSquareOff: number, squareOffClock: string, minsToCutoff: number, bucket: string }} Clock */
-/** @typedef {{ target: number, stop: number, neither: number, need: number, costRs: number, setup: string | null }} Odds */
-/** @typedef {{ setup: string | null, grade: string | null, gradesNote: string, settled: number, own: string }} RecordT */
-/** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan2, proven: boolean, note: string }} Ticket */
-/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan2 */
+/** @typedef {import("./need").Card} Card */
 /** @typedef {{ action: string, confidence: string, why: string, risks: string[], unless: string, escalate: boolean }} Shape */
-/** @typedef {{ ai: AiService, gate: NeedGate, attach?: ((id: string, d: string) => unknown) | null, news?: ((symbol: string) => unknown) | null, nameOf?: ((symbol: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ ai: AiService, gate: NeedGate, attach?: ((id: string, d: RunOut) => unknown) | null, news?: ((symbol: string) => NewsBrief | null) | null, nameOf?: ((symbol: string) => string | Promise<string>) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ data: Shape | null, by: string[], spec?: ChainPaidRow | ChainFreeRow, note?: string, mergedBy: string | null, answers: Answer[], tried: Answer[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} Shape2 */
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["paid"]>[number]} ChainPaidRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["free"]>[number]} ChainFreeRow */
 /** @typedef {{ id: string, name: string, ok: boolean, ms: number, error?: string }} Answer */
 /** @typedef {NonNullable<Awaited<ReturnType<TradeDecider["_run"]>>>} RunOut */
+/** @typedef {Error & { status?: number, code?: string }} Failure */

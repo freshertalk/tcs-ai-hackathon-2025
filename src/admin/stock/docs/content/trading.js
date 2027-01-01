@@ -626,7 +626,7 @@ export const TRADING = [
       { h: "Live market, history and auto mode" },
       { ul: [
         "**Live market:** “Paper-trade today now”, or auto mode. Each run replays the live call on today’s 5-minute bars so far for every stock and **replaces today’s list**; only today’s calls count. Auto runs at most once every 4 minutes. When a new session starts or at the close, finished trades move to a **ledger** (up to 3,000, de-duplicated).",
-        "**History:** “Test on the last N sessions” (one run at a time; needs Zerodha) replays the same engine over the last N finished sessions per stock, each session judged only on what was known before it. Open trades are excluded. Results show by stock and by day, the latest 80 trades and per-session bars.",
+        "**History:** “Test last N sessions” (one run at a time; needs Zerodha) replays the same engine over the last N finished sessions per stock, each session judged only on what was known before it. Open trades are excluded. Results show by stock and by day, the latest 80 trades and per-session bars.",
         "**Auto mode** (any admin): while ON, it ticks every minute on weekdays — 9:20 AM to 3:31 PM live paper trades; from 3:40 PM to 8:00 PM one last forced look at the day, which then becomes final; then, once a day, a history test. Switching ON runs the live step at once. It never affects real trading. (No exchange-holiday skip is wired; on a holiday it just finds no data.)",
       ] },
       { h: "The setup fingerprint" },

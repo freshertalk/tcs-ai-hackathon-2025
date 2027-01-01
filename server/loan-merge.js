@@ -31,7 +31,7 @@ const AGREED = ["agreement", "kfs", "sanction", "schedule", "statement", "certif
 };
 const LATEST = new Set(DETAILS.filter((d) => d.group === "latest").map((d) => d.key));
 
-const tierOf = (/** @type {Shape} */ v) => (v.from === "schedule" ? 0 : v.from === "document" ? 1 : v.from === "ai" && v.checked === true ? 2 : v.from === "scan" ? 3 : v.from === "suggested" ? 5 : 4);
+const tierOf = (/** @type {Cand} */ v) => (v.from === "schedule" ? 0 : v.from === "document" ? 1 : v.from === "ai" && v.checked === true ? 2 : v.from === "scan" ? 3 : v.from === "suggested" ? 5 : 4);
 const placeOf = (/** @type {string} */ key, /** @type {string} */ type) => {
   const order = ORDERS[key] || (LATEST.has(key) ? ORDERS.latest : AGREED);
   const at = order.indexOf(type);
@@ -43,7 +43,7 @@ const same = (/** @type {string | number} */ a, /** @type {string | number} */ b
  * @param candidates - [{ value, from, line, checked, token, docType, docLabel, file, asOn }]
  * @returns the winner, with `others`: the different values the other papers give
  */
-function choose(/** @type {string} */ key, /** @type {Shape[]} */ candidates) {
+function choose(/** @type {string} */ key, /** @type {Cand[]} */ candidates) {
   const list = [...candidates].sort((a, b) => {
     const t = tierOf(a) - tierOf(b);
     if (t) return t;
@@ -52,7 +52,7 @@ function choose(/** @type {string} */ key, /** @type {Shape[]} */ candidates) {
     return placeOf(key, a.docType) - placeOf(key, b.docType);
   });
   const best = list[0];
-  /** @type {{ value: string, from: string, token: string, file: string, docLabel: string }[]} */ const others = [];
+  /** @type {Other[]} */ const others = [];
   const agree = [best.file];
   for (const c of list.slice(1)) {
     if (same(c.value, best.value)) {
@@ -64,7 +64,7 @@ function choose(/** @type {string} */ key, /** @type {Shape[]} */ candidates) {
 
 /** The schedule to use among the files: a paper that is a schedule, with the lender's own split, complete, the longest. */
 function chooseSchedule(/** @type {ViewOut[]} */ views) {
-  const score = (/** @type {unknown} */ v) => (v.docType.id === "schedule" ? 1000 : 0) + (v.schedule.how === "lender" ? 300 : v.schedule.how === "balance" ? 200 : 100) + (v.schedule.needs.length ? 0 : 50) + Math.min(49, v.schedule.count / 10);
+  const score = (/** @type {ViewOut} */ v) => (v.docType.id === "schedule" ? 1000 : 0) + (v.schedule.how === "lender" ? 300 : v.schedule.how === "balance" ? 200 : 100) + (/** @type {string[]} */ (v.schedule.needs).length ? 0 : 50) + Math.min(49, Number(v.schedule.count) / 10);
   return views.filter((v) => v.schedule.found).sort((a, b) => score(b) - score(a));
 }
 
@@ -84,11 +84,11 @@ function differentLoans(/** @type {ViewOut[]} */ views) {
     // whose loan number is the usual one, then the one with the schedule's arithmetic
     const near = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) <= b * 0.15;
     const odd = new Set(out.map((x) => x.token));
-    const weight = (/** @type {Shape2} */ v) => amounts.filter((o) => near(o.values.totalAmount.value, v.values.totalAmount.value)).length * 100 + (odd.has(v.token) ? 0 : 10) + (v.values.totalAmount.from === "schedule" ? 1 : 0);
+    const weight = (/** @type {ViewOut} */ v) => amounts.filter((o) => near(/** @type {number} */ (o.values.totalAmount.value), /** @type {number} */ (v.values.totalAmount.value))).length * 100 + (odd.has(v.token) ? 0 : 10) + (v.values.totalAmount.from === "schedule" ? 1 : 0);
     const usual = [...amounts].sort((a, b) => weight(b) - weight(a))[0];
-    const base = usual.values.totalAmount.value;
+    const base = /** @type {number} */ (usual.values.totalAmount.value);
     for (const v of amounts) {
-      const a = v.values.totalAmount.value;
+      const a = /** @type {number} */ (v.values.totalAmount.value);
       if (!odd.has(v.token) && !near(a, base)) out.push({ token: v.token, why: `${v.file.name} is for ₹${a.toLocaleString("en-IN")}; ${usual.file.name} is for ₹${base.toLocaleString("en-IN")}.` });
     }
   }
@@ -176,13 +176,13 @@ function paidMonths(/** @type {{ receipts: Receipt[], count: { value: number, fi
  * Returns { values, details, paidEvidence input, warnings, terms, watch, summaries }
  */
 function combine(/** @type {ViewOut[]} */ views) {
-  /** @type {Record<string, Shape>} */ const values = {};
-  /** @type {Record<string, Shape>} */ const details = {};
-  /** @type {Map<string, Shape[]>} */ const candidates = new Map();
-  const add = (/** @type {string} */ key, /** @type {TotalAmount} */ v, /** @type {ViewOut} */ view) => {
+  /** @type {Record<string, Picked>} */ const values = {};
+  /** @type {Record<string, Picked>} */ const details = {};
+  /** @type {Map<string, Cand[]>} */ const candidates = new Map();
+  const add = (/** @type {string} */ key, /** @type {ViewOut["values"][string]} */ v, /** @type {ViewOut} */ view) => {
     if (!candidates.has(key)) candidates.set(key, []);
     const asOn = view.values.asOnDate ? view.values.asOnDate.value : "";
-    candidates.get(key).push({ value: v.value, from: v.from, line: v.line || "", checked: v.checked, token: view.token, docType: view.docType.id, docLabel: view.docType.label, file: view.file.name, asOn });
+    /** @type {Cand[]} */ (candidates.get(key)).push({ value: v.value, from: v.from, line: v.line || "", checked: v.checked, token: view.token, docType: view.docType.id, docLabel: view.docType.label, file: view.file.name, asOn });
   };
   for (const view of views) {
     for (const [k, v] of Object.entries(view.values)) {
@@ -191,7 +191,7 @@ function combine(/** @type {ViewOut[]} */ views) {
     }
   }
   for (const key of CORE) {
-    if (candidates.has(key)) values[key] = choose(key, candidates.get(key));
+    if (candidates.has(key)) values[key] = choose(key, /** @type {Cand[]} */ (candidates.get(key)));
   }
   // the day money was paid out is the day the loan opened; what was paid out is the loan, when no schedule says otherwise
   const disbursed = candidates.get("disbursementDate");
@@ -206,8 +206,8 @@ function combine(/** @type {ViewOut[]} */ views) {
   }
   for (const d of DETAILS) {
     if (!candidates.has(d.key)) continue;
-    const fit = candidates.get(d.key).map((c) => ({ ...c, value: cleanValue(d.key, c.value) })).filter((c) => c.value !== null);
-    if (fit.length) details[d.key] = { label: d.label, group: d.group, type: d.type, ...choose(d.key, fit) };
+    const fit = /** @type {Cand[]} */ (candidates.get(d.key)).map((c) => ({ ...c, value: cleanValue(d.key, c.value) })).filter((c) => c.value !== null);
+    if (fit.length) details[d.key] = { label: d.label, group: d.group, type: d.type, ...choose(d.key, /** @type {Cand[]} */ (fit)) };
   }
   /** @type {Shape3[]} */ const terms = [];
   for (const view of views) for (const t of view.terms) if (!terms.some((/** @type {Shape3} */ x) => x.quote === t.quote)) terms.push({ ...t, file: view.file.name });
@@ -224,30 +224,10 @@ function combine(/** @type {ViewOut[]} */ views) {
 module.exports = { combine, choose, chooseSchedule, paidMonths, instalmentsOf, differentLoans, BY_KEY };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("./loan-intake").ValuesBounceCharge} ValuesBounceCharge */
-/** @typedef {import("./loan-intake").ValuesEmiAmount} ValuesEmiAmount */
-/** @typedef {import("./loan-intake").ValuesFirstEmiDate} ValuesFirstEmiDate */
-/** @typedef {import("./loan-intake").ValuesForeclosureCharge} ValuesForeclosureCharge */
-/** @typedef {import("./loan-intake").ValuesKind} ValuesKind */
-/** @typedef {import("./loan-intake").ValuesLender} ValuesLender */
-/** @typedef {import("./loan-intake").ValuesName} ValuesName */
-/** @typedef {import("./loan-intake").ValuesOpeningDate} ValuesOpeningDate */
-/** @typedef {import("./loan-intake").ValuesProcessingFee} ValuesProcessingFee */
-/** @typedef {import("./loan-intake").ValuesRateType} ValuesRateType */
-/** @typedef {import("./loan-intake").ValuesRate} ValuesRate */
-/** @typedef {import("./loan-intake").ValuesSanctionAmount} ValuesSanctionAmount */
-/** @typedef {import("./loan-intake").ValuesSanctionDate} ValuesSanctionDate */
-/** @typedef {import("./loan-intake").ValuesTenureMonths} ValuesTenureMonths */
-/** @typedef {import("./loan-intake").ViewAi} ViewAi */
 /** @typedef {import("./loan-intake").ViewOut} ViewOut */
-/** @typedef {import("./loan-intake").ViewScan} ViewScan */
-/** @typedef {import("./loan-intake").ViewSchedule} ViewSchedule */
-/** @typedef {import("./loan-intake").ViewTerm} ViewTerm */
-/** @typedef {{ value: string | number, from: string, line?: string, checked?: undefined, token?: string, docType: string, docLabel?: string, file?: string, asOn?: string, agree?: number, others: { value: string, from: string, token: string, file: string, docLabel: string }[], label?: string, group?: string, type?: string }} Shape */
-/** @typedef {{ token: string, loanId?: string, matchId?: string, file: File, docType: { id: string, label?: string }, schedule?: ViewSchedule, values: Values, accountLast4: string, terms?: ViewTerm[], summary?: string, watch?: unknown[], ai?: ViewAi, scan?: ViewScan, words?: boolean }} Shape2 */
-/** @typedef {{ name: string, size?: number, kind?: string, pages?: number, locked?: boolean, note?: string, unread?: string }} File */
-/** @typedef {{ emiAmount?: ValuesEmiAmount, firstEmiDate?: ValuesFirstEmiDate, totalAmount: TotalAmount, rate?: ValuesRate, tenureMonths?: ValuesTenureMonths, name?: ValuesName, lender?: ValuesLender, kind?: ValuesKind, openingDate?: ValuesOpeningDate, rateType?: ValuesRateType, sanctionAmount?: ValuesSanctionAmount, sanctionDate?: ValuesSanctionDate, processingFee?: ValuesProcessingFee, foreclosureCharge?: ValuesForeclosureCharge, bounceCharge?: ValuesBounceCharge }} Values */
-/** @typedef {{ label?: string, value: string | number, from: string, line?: string }} TotalAmount */
+/** @typedef {{ value: string | number, from: string, line?: string, checked?: boolean | null, token: string, docType: string, docLabel?: string, file: string, asOn?: string | number }} Cand  what one paper says of a figure */
+/** @typedef {{ value: string | number, from: string, token: string, file: string, docLabel?: string }} Other */
+/** @typedef {Cand & { agree: number, others: Other[], label?: string, group?: string, type?: string }} Picked  the figure that is used, and what the other papers say */
 /** @typedef {{ no?: number, date: string, emi: number, principal: number, interest: number, closing?: number, rate?: number | null, month?: string, paid?: boolean, paidAt?: string | null, paidBy?: string, extra?: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, before?: number, reduced?: number, outstanding?: number, state?: string }} Row */
 /** @typedef {{ month: string, date: string, emi: number, parts: number[] }} Inst */
 /** @typedef {{ date: string, amounts: number[], undone: boolean, file: string }} Receipt */

@@ -73,6 +73,12 @@ test("sizing is play money from the paper capital and the risk per trade; totals
   assert.deepEqual([sum.trades, sum.finished, sum.open, sum.wins, sum.losses, sum.pnl, sum.netR, sum.profitFactor, sum.deepestDip], [4, 3, 1, 2, 1, 60, 0.5, 1.75, -80]);
 });
 
+test("the daily-trend slices read the live call's words (they were always empty), and an older trade's true and false", () => {
+  const list = [trade("long", "10:00", 1, { withDaily: "with" }), trade("short", "10:05", 1, { withDaily: "with" }), trade("long", "10:10", 1, { withDaily: true }), trade("long", "10:15", -1, { withDaily: "against" }), trade("short", "10:20", -1, { withDaily: false }), trade("long", "10:25", 1, { withDaily: "neutral" })];
+  const n = Object.fromEntries(findingsOf(list).slices.map((s) => [s.id, s.n]));
+  assert.deepEqual([n.with, n.against, n["long-with"], n["short-with"]], [3, 2, 2, 1]);
+});
+
 test("a finding needs 30+ trades and a clear edge; noise and small samples say nothing", () => {
   const good = Array.from({ length: 60 }, (_, i) => trade("long", "10:00", i % 5 === 0 ? -1 : 0.6, { date: `d${Math.floor(i / 3)}` }));
   const few = Array.from({ length: 12 }, () => trade("short", "13:30", 1, { withDaily: false }));

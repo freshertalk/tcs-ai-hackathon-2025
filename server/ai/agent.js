@@ -148,17 +148,17 @@ class DeskAgent {
     const sym = String(symbol || "").toUpperCase().trim();
     if (r.needs === "symbol" && sym && !SYMBOL.test(sym)) return [];
     /** @type {Partial<NonNullable<typeof this.t.desk>>} */ const desk = this.t.desk || {};
-    const put = (/** @type {string} */ key, /** @type {Value | null} */ value, /** @type {string} */ label) => {
+    const put = (/** @type {string} */ key, /** @type {unknown} */ value, /** @type {string} */ label) => {
       if (value === null || value === undefined) return [];
       data[key] = value;
       if (label) used.push(label);
       return [key];
     };
-    const within = (/** @type {Promise<unknown>} */ p, /** @type {number} */ ms) => this.t._within(Promise.resolve(p), ms).then((x) => (x && x.__timeout ? null : x)).catch(() => null);
+    const within = (/** @type {any} */ p, /** @type {number} */ ms) => this.t._within(Promise.resolve(p), ms).then((x) => (x && x.__timeout ? null : x)).catch(() => null);
 
     if (r.via) {
       if (r.needs === "symbol" && !sym && !["options"].includes(r.id)) return [];
-      const got = await this.t.gather({ symbols: sym ? [sym] : [], tools: r.via, positions: [] }, { owner, onStep, only: r.via });
+      const got = await this.t.gather(/** @type {PlanOut} */ (/** @type {unknown} */ ({ symbols: sym ? [sym] : [], tools: r.via, positions: [] })), { owner, onStep, only: r.via });
       const keys = [];
       for (const [k, v] of Object.entries(got.data)) {
         if (k === "asOf" || k === "plan" || data[k] !== undefined) continue;
@@ -233,7 +233,7 @@ class DeskAgent {
       if (!sym || typeof desk.callcard !== "function") return [];
       onStep(`Reading ${sym}'s call card, level map and range lines`);
       // one read for everyone who wants this card in the same ten seconds (a scan, a comparison and a forecast often do)
-      return put(`card_${sym}`, await this.t._memo(`card:${sym}`, 10000, () => within(desk.callcard(sym), 15000)).catch(() => null), `call card ${sym}`);
+      return put(`card_${sym}`, await this.t._memo(`card:${sym}`, 10000, () => within(/** @type {Required<typeof desk>} */ (desk).callcard(sym), 15000)).catch(() => null), `call card ${sym}`);
     }
     if (r.id === "morning") {
       if (!sym || typeof desk.morning !== "function") return [];
@@ -258,7 +258,7 @@ class DeskAgent {
       const found = await within(this.ai._searchClient().search({ system: WEB_SYSTEM, user: `It is ${stamp} India time. Research: ${q}`, maxUses: 3, maxTokens: 3000, effort: "low" }), 90000);
       if (!found || !found.text) return [];
       const n = Object.keys(data).filter((k) => k.startsWith("web_")).length + 1;
-      return put(`web_${n}`, { query: q, findings: String(found.text).slice(0, 4000), sources: (found.sources || []).slice(0, 6).map((s) => ({ title: s.title, url: s.url })) }, `web: ${q.slice(0, 40)}`);
+      return put(`web_${n}`, { query: q, findings: String(found.text).slice(0, 4000), sources: (found.sources || []).slice(0, 6).map((/** @type {{ title?: string, url?: string }} */ s) => ({ title: s.title, url: s.url })) }, `web: ${q.slice(0, 40)}`);
     }
     return [];
   }
@@ -267,7 +267,7 @@ class DeskAgent {
    * What is free and nearly always matters, read without asking a model.
    * @param want - { exit: the question is about managing a position }
    */
-  async seed(/** @type {PlanOut} */ plan, /** @type {Record<string, never>} */ data, /** @type {unknown[]} */ used, /** @type {{ owner: boolean, onStep: (s: string) => void, exit?: boolean, shared?: boolean }} */ { owner, onStep, exit = false, shared = true }) {
+  async seed(/** @type {PlanOut} */ plan, /** @type {Data} */ data, /** @type {string[]} */ used, /** @type {{ owner: boolean, onStep: (s: string) => void, exit?: boolean, shared?: boolean }} */ { owner, onStep, exit = false, shared = true }) {
     const held = owner ? (plan.positions || []).filter((p) => p.exchange === "NSE" || p.exchange === "BSE").map((p) => p.symbol) : [];
     const asked = plan.named || plan.symbols || []; // what the question names, not every stock held
     // the positions the question is about: the ones it names, or all of them when it names none
@@ -301,10 +301,10 @@ class DeskAgent {
    * Returns { steps: [{ n, thought, calls: [{ tool, symbol, query, ok, keys }] }], usage, tried }
    */
   async run(/** @type {string} */ question, /** @type {RunArgs} */ { data, used, models, level, owner, history = [], onStep = () => {}, fresh = false }) {
-    /** @type {{ steps: unknown[], usage: { input: number, output: number }, tried: unknown[] }} */ const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
+    /** @type {{ steps: Step[], usage: { input: number, output: number }, tried: unknown[] }} */ const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
     if (!models.length || !level || !(level.steps > 0)) return out;
     let paid = 0;
-    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 400)}`).join("\n");
+    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(/** @type {string} */ (m.text))).slice(0, 400)}`).join("\n");
     for (let n = 1; n <= level.steps; n += 1) {
       const readers = this.catalogue({ owner, web: Boolean(level.web) && paid === 0 });
       const have = Object.keys(data).filter((k) => k !== "asOf" && k !== "plan");
@@ -320,15 +320,15 @@ class DeskAgent {
       out.tried.push(...(r.tried || []));
       if (!r.data) break;
       const offered = new Set(readers.map((x) => x.id));
-      const calls = (Array.isArray(r.data.calls) ? r.data.calls : []).filter((c) => c && offered.has(String(c.tool))).slice(0, 4);
-      const step = { n, thought: String(r.data.thought || "").replace(/\s+/g, " ").trim().slice(0, 240), calls: [] };
+      const calls = (Array.isArray(r.data.calls) ? r.data.calls : []).filter((/** @type {any} */ c) => c && offered.has(String(c.tool))).slice(0, 4);
+      const step = /** @type {Step} */ ({ n, thought: String(r.data.thought || "").replace(/\s+/g, " ").trim().slice(0, 240), calls: [] });
       if (step.thought) onStep(`Agent: ${step.thought}`);
       const jobs = [];
       for (const c of calls) {
-        const reader = BY_ID.get(String(c.tool));
-        const entry = { tool: reader.id, symbol: String(c.symbol || "").toUpperCase().slice(0, 20), query: String(c.query || "").slice(0, 240), ok: false, keys: [] };
+        const reader = /** @type {typeof READERS[number]} */ (BY_ID.get(String(c.tool)));
+        /** @type {Call} */ const entry = { tool: reader.id, symbol: String(c.symbol || "").toUpperCase().slice(0, 20), query: String(c.query || "").slice(0, 240), ok: false, keys: [] };
         // what is already there is not read twice
-        const key = { position: "position", tape: "tape", levels: "levels", shared: "shared", learned: "learned", snapshot: "stock", callcard: "card", morning: "morning", autopilot: "autopilot" }[reader.id];
+        const key = /** @type {Record<string, string>} */ ({ position: "position", tape: "tape", levels: "levels", shared: "shared", learned: "learned", snapshot: "stock", callcard: "card", morning: "morning", autopilot: "autopilot" })[reader.id];
         if (key && entry.symbol && data[`${key}_${entry.symbol}`] !== undefined) continue;
         if (step.calls.some((x) => x.tool === entry.tool && x.symbol === entry.symbol && x.query === entry.query)) continue;
         if (reader.paid) {
@@ -359,33 +359,12 @@ require("./brains").register("tradeai", WEB_SYSTEM, "TradeAI agent: web research
 module.exports = { DeskAgent, READERS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("./tradeai").TradeAI>} TradeAI */
-/** @typedef {import("../callcard").LiveRow} LiveRow */
-/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
-/** @typedef {import("../recorder").WorkMHistoryRow} WorkMHistoryRow */
-/** @typedef {import("../setup").BriefOut} BriefOut */
-/** @typedef {import("./tradeai").GatherDataPlan} GatherDataPlan */
 /** @typedef {import("./tradeai").GatherData} GatherData */
 /** @typedef {import("./tradeai").LevelOut} LevelOut */
 /** @typedef {import("./tradeai").PlanOut} PlanOut */
-/** @typedef {import("./tradeai").SnapshotOut} SnapshotOut */
-/** @typedef {import("./verdict").PartsOfCardRangeHigh} PartsOfCardRangeHigh */
-/** @typedef {import("./verdict").PartsOfCardRangeLow} PartsOfCardRangeLow */
-/** @typedef {import("./verdict").PartsOfCard} PartsOfCard */
-/** @typedef {import("./verdict").PartsOfLiveRow} PartsOfLiveRow */
-/** @typedef {import("./verdict").PartsOfLive} PartsOfLive */
-/** @typedef {{ asOf?: string, plan?: GatherDataPlan, stock_SBIN?: SnapshotOut, card_SBIN?: { card: Card, live: Live }, autopilot_SBIN?: Autopilot_SBIN, card_INFY?: { card: PartsOfCard, live: PartsOfLive }, setup?: BriefOut, market?: MarketService }} Data */
-/** @typedef {{ symbol: string, version?: string, available: boolean, reason?: string, horizons: Horizon[], price?: number, trend?: { available: boolean }, levels?: Levels, range?: RangeT }} Card */
-/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: { price: number, rr?: number }[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
-/** @typedef {{ available: boolean, price: number, resistances: Resistance[], supports: Resistance[], forSession?: string }} Levels */
-/** @typedef {{ price: number, names: string[], awayPct: number, proven: boolean, holdPct: number | null, tests: number }} Resistance */
-/** @typedef {{ available: boolean, forSession?: string, fromWhat?: string, high?: PartsOfCardRangeHigh, low?: PartsOfCardRangeLow, proven?: boolean }} RangeT */
-/** @typedef {{ rows: (PartsOfLiveRow | LiveRow)[], trend?: LiveTrendRow[], from?: string | null }} Live */
-/** @typedef {{ available: boolean, symbol: string, lean: { call: string, score?: number }, scenarios: Scenario[] }} Autopilot_SBIN */
-/** @typedef {{ id: string, label: string, kind: string, side: string, plan: { entry: number, stop: number, targets: number[] }, status: { state: string } }} Scenario */
-/** @typedef {{ card?: Card, live?: Live, available?: boolean, symbol?: string, lean?: { call: string, score?: number }, scenarios?: Scenario[], morning?: { available: boolean, reason?: string }, open?: null, session?: string, picks?: PickT[], phase?: string, callsToday?: CallsTodayRow[], record?: Record<string, never> }} Value */
-/** @typedef {{ symbol: string, side: string, score?: number, entry?: number, stop?: number, target?: number, reasons?: string[] }} PickT */
-/** @typedef {{ symbol: string, side: string, at: string, result: string, netR: number }} CallsTodayRow */
+/** The blocks read so far, by key. @typedef {import("./tradeai").GatherData & { [key: string]: any }} Data */
 /** @typedef {{ data: Data, used: string[], owner: boolean, onStep: (s: string) => void }} Ctx */
-/** @typedef {{ data: GatherData, used: string[], models: { id: string, name: string, note: string }[], level: LevelOut, owner: boolean, history?: WorkMHistoryRow[], onStep?: (s: string) => void, fresh?: boolean }} RunArgs */
+/** @typedef {{ data: Data, used: string[], models: Parameters<typeof askOne>[1], level: LevelOut, owner: boolean, history?: { role: string, text?: string }[], onStep?: (s: string) => void, fresh?: boolean }} RunArgs */
+/** @typedef {{ tool: string, symbol: string, query: string, ok: boolean, keys: string[] }} Call */
+/** @typedef {{ n: number, thought: string, calls: Call[] }} Step */

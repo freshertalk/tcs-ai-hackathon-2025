@@ -149,5 +149,5 @@ module.exports = { ChatStore, ID_RE };
 /** @typedef {import("../types/records").Stored} ReadConv */
 /** @typedef {import("./tradeai").AnswerOut} AnswerOut */
 /** @typedef {{ id: string, owner: string, title: string, createdAt: string, updatedAt: string, pinned: boolean, messages?: Message[], count?: number, preview?: string, trade?: { chat: string, chats: string[] }, temp?: boolean }} Shape */
-/** @typedef {{ id: string, role: string, text: string, at: string, reply?: AnswerOut }} Message */
+/** @typedef {{ id: string, role: string, text: string, at: string, reply?: AnswerOut, files?: import("../types/records").Stored[] }} Message */
 /** @typedef {NonNullable<ReturnType<typeof meta>>} MetaOut */

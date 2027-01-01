@@ -41,10 +41,10 @@ const DEFAULT_SETTINGS = {
   modelTimeoutSec: 30,
 };
 
-const rs = (/** @type {number | null | undefined} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const rs = (/** @type {number | null | undefined} */ x) => `₹${upTo2(Math.round(Number(x) * 100) / 100)}`;
 const rs0 = (/** @type {number | null | undefined} */ x) => `₹${Math.round(Number(x)).toLocaleString("en-IN")}`;
 const sh = (/** @type {number} */ n) => `${n} share${n === 1 ? "" : "s"}`;
-const { num: isNum } = require("../figures");
+const { num: isNum, upTo2 } = require("../figures");
 const paise = (/** @type {number} */ x) => Math.round(Number(x) * 100);
 
 /** A price put on the tick. mode: "down" | "up" | "near". Worked in paise, so 0.05 steps do not drift. */

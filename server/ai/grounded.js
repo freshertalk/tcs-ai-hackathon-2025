@@ -454,8 +454,8 @@ module.exports = { checkedPlanProblems, contextOf, wasSent, planProblems, planIn
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** What an answer is checked against. @typedef {NonNullable<ReturnType<typeof contextOf>>} ContextOfOut */
-/** @typedef {{ upper?: number, lower?: number }} Circuit */
-/** @typedef {{ side?: string, entry?: number | null, stop?: number | null, targets?: (number | null)[] }} Plan */
+/** @typedef {{ upper?: number | null, lower?: number | null }} Circuit */
+/** @typedef {{ side?: string | null, entry?: number | null, stop?: number | null, targets?: (number | null)[] }} Plan */
 /** A plan after service.js checkPlan. @typedef {{ plan?: Plan | null, checks: { name: string, ok: boolean, detail: string }[] }} Checked */
 /** @typedef {{ symbol: string, last?: number, data?: { last?: number } }} Candidate */
 /** @typedef {{ symbol?: string, thesis: string, risk: string }} Pick */

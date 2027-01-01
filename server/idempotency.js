@@ -23,14 +23,14 @@ const KEY_RE = /^[A-Za-z0-9._:-]{8,120}$/;
 const hashOf = (/** @type {Shape} */ v) => crypto.createHash("sha256").update(JSON.stringify(v === undefined ? null : v)).digest("hex").slice(0, 32);
 
 class Idempotency {
-  constructor(/** @type {ConstructorArgs} */ { docs = null, now = () => Date.now(), flags = null, metrics = null, ttlMs = TTL_MS, userOf = (req) => req.user || null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs = null, now = () => Date.now(), flags = null, metrics = null, ttlMs = TTL_MS, userOf = (/** @type {Req} */ req) => req.user || null } = {}) {
     this.docs = docs;
     this.now = now;
     this.flags = flags;
     this.metrics = metrics;
     this.ttlMs = ttlMs;
     this.userOf = userOf;
-    /** @type {Map<string, unknown>} */ this.inflight = new Map(); // full key → { hash, waiters: [] }
+    /** @type {Map<string, Slot>} */ this.inflight = new Map(); // full key → { hash, waiters: [] }
     this._s = null;
   }
 
@@ -89,10 +89,10 @@ class Idempotency {
       const running = this.inflight.get(full);
       if (running) {
         if (running.hash !== hash) return res.status(422).json({ error: "idempotency_mismatch", message: "This action is already being sent with different details. Nothing was done this time." });
-        running.waiters.push((/** @type {Rec} */ rec) => (rec ? send(rec, "waited") : res.status(409).json({ error: "in_progress", message: "The same action was sent from another tab and its answer cannot be repeated here. Look at the order book before trying again." })));
+        running.waiters.push((/** @type {Rec | null} */ rec) => (rec ? send(rec, "waited") : res.status(409).json({ error: "in_progress", message: "The same action was sent from another tab and its answer cannot be repeated here. Look at the order book before trying again." })));
         return undefined;
       }
-      /** @type {{ hash: string, waiters: ((rec: Rec) => Response2)[] }} */ const slot = { hash, waiters: [] };
+      /** @type {Slot} */ const slot = { hash, waiters: [] };
       this.inflight.set(full, slot);
       const json = res.json.bind(res);
       /** @type {Body | null} */ let captured = null;
@@ -135,14 +135,6 @@ module.exports = { Idempotency, hashOf };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./flags").Flags>} Flags */
 /** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
-/** @typedef {import("./trading/exitguard").ViewApproval} ViewApproval */
-/** @typedef {import("./trading/exitguard").ViewEvent} ViewEvent */
-/** @typedef {import("./trading/exitguard").ViewMoney} ViewMoney */
-/** @typedef {import("./trading/exitguard").ViewOrder} ViewOrder */
-/** @typedef {import("./trading/exitguard").ViewPrice} ViewPrice */
-/** @typedef {import("./trading/exitguard").ViewSending} ViewSending */
-/** @typedef {import("./trading/exitguard").ViewTrigger} ViewTrigger */
-/** @typedef {import("./trading/exitguard-rules").PlanForOut} PlanForOut */
 /** @typedef {import("./trading/lossshield").CleanOut} CleanOut */
 /** @typedef {import("./trading/risk").CleanConfigOut} CleanConfigOut */
 /** @typedef {import("./trading/service").AutoSwitchOut} AutoSwitchOut */
@@ -153,7 +145,8 @@ module.exports = { Idempotency, hashOf };
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {{ clientRef?: string, seen?: number, confirm?: boolean, quantity?: number, on?: boolean }} Shape */
 /** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} UserOf */
-/** @typedef {{ docs?: FileDocs | null, now?: () => number, flags?: Flags | null, metrics?: Metrics | null, ttlMs?: number, userOf?: (req: Req) => UserOf }} ConstructorArgs */
+/** @typedef {{ docs?: FileDocs | null, now?: () => number, flags?: Flags | null, metrics?: Metrics | null, ttlMs?: number, userOf?: (req: Req) => ({ email?: string } | null | undefined) }} ConstructorArgs */
 /** @typedef {{ status: number, body: Body, hash: string, at: number }} Rec */
-/** @typedef {{ id?: string, key?: string, symbol?: string, exchange?: string, product?: string, side?: string, action?: string, qty?: number, avg?: number, overnight?: number, entryAt?: number, state?: string, kind?: string, protect?: Protect | null, createdAt?: number, expiresAt?: number, endAt?: number | null, mode?: string, sensitivity?: string, trigger?: ViewTrigger, reasons?: string[], price?: ViewPrice, money?: ViewMoney, plan?: PlanForOut, result?: null, outcome?: null, why?: string, alert?: string, events?: ViewEvent[], sending?: ViewSending, word?: string, secondsLeft?: number, approval?: ViewApproval | null, order?: ViewOrder | null, closed?: number, run?: number, orderId?: string, ok?: boolean, enabled?: boolean, changedAt?: string, changedBy?: string, limits?: StatusLimits, protection?: number, connected?: boolean, user?: string, updates?: StatusUpdate[], streaming?: boolean, risk?: CleanConfigOut, riskLock?: null, shield?: CleanOut, shieldLock?: null, shieldDay?: ShieldLimitsOut, auto?: AutoSwitchOut, repriced?: boolean, error?: string, message?: string }} Body */
+/** @typedef {{ hash: string, waiters: ((rec: Rec | null) => unknown)[] }} Slot  a request that is running */
+/** @typedef {{ id?: string, key?: string, symbol?: string, exchange?: string, product?: string, side?: string, action?: string, qty?: number, avg?: number, overnight?: number, entryAt?: number, state?: string, kind?: string, protect?: Protect | null, createdAt?: number, expiresAt?: number, endAt?: number | null, mode?: string, sensitivity?: string, trigger?: unknown, reasons?: string[], price?: unknown, money?: unknown, plan?: unknown, result?: null, outcome?: null, why?: string, alert?: string, events?: unknown[], sending?: unknown, word?: string, secondsLeft?: number, approval?: unknown | null, order?: unknown | null, closed?: number, run?: number, orderId?: string, ok?: boolean, enabled?: boolean, changedAt?: string, changedBy?: string, limits?: StatusLimits, protection?: number, connected?: boolean, user?: string, updates?: StatusUpdate[], streaming?: boolean, risk?: CleanConfigOut, riskLock?: null, shield?: CleanOut, shieldLock?: null, shieldDay?: ShieldLimitsOut, auto?: AutoSwitchOut, repriced?: boolean, error?: string, message?: string }} Body */
 /** @typedef {{ rule: string, loss: number, cap: number, stop: number | null }} Protect */

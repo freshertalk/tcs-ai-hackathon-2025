@@ -15,8 +15,8 @@
 
 const { backdropOf, bucketOf, bandOf, DEAD } = require("./shotodds");
 
-const { num, r2 } = require("../figures");
-const px = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const { num, r2, with2 } = require("../figures");
+const px = (/** @type {number} */ x) => `₹${with2(Number(x))}`;
 const hm = (/** @type {number} */ min) => `${Math.floor(min / 60) > 12 ? Math.floor(min / 60) - 12 : Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
 const pc = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
 

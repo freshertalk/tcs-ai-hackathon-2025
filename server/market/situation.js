@@ -71,10 +71,10 @@ const CHECKS = [
     run(/** @type {Shape} */ f) {
       if (!f.live) return null;
       const byAtr = num(f.vsVwapAtr);
-      const far = byAtr ? Math.abs(f.vsVwapAtr) >= 2 : num(f.vsVwapPct) && Math.abs(f.vsVwapPct) >= 2.5;
+      const far = byAtr ? Math.abs(/** @type {number} */ (f.vsVwapAtr)) >= 2 : num(f.vsVwapPct) && Math.abs(/** @type {number} */ (f.vsVwapPct)) >= 2.5;
       if (!far) return null;
-      const up = (byAtr ? f.vsVwapAtr : f.vsVwapPct) > 0;
-      const how = byAtr ? `${r1(Math.abs(f.vsVwapAtr))} ATR` : `${r2(Math.abs(f.vsVwapPct))}%`;
+      const up = Number(byAtr ? f.vsVwapAtr : f.vsVwapPct) > 0;
+      const how = byAtr ? `${r1(Math.abs(/** @type {number} */ (f.vsVwapAtr)))} ATR` : `${r2(Math.abs(/** @type {number} */ (f.vsVwapPct)))}%`;
       return { stance: "against", side: up ? "long" : "short", text: `Stretched ${how} ${up ? "above" : "below"} VWAP: an entry this far out needs a wide stop and price often snaps back toward VWAP — the textbook waits for a pullback.` };
     },
   },
@@ -338,7 +338,7 @@ const CHECKS = [
     counts: true,
     weight: 2,
     run(/** @type {Shape} */ f) {
-      const c = f.circuit;
+      const c = /** @type {VerdictCircuit | null | undefined} */ (f.circuit);
       if (!c) return null;
       if (num(c.toUpperPct) && c.toUpperPct >= 0 && c.toUpperPct < 2) return { stance: "against", side: "long", text: `Only ${r2(c.toUpperPct)}% below its upper price band (${c.upper}): the band caps the rise, leaving a long little room — and a short is trapped if it locks there (no sellers at the band).` };
       if (num(c.toLowerPct) && c.toLowerPct <= 0 && c.toLowerPct > -2) return { stance: "against", side: "short", text: `Only ${r2(Math.abs(c.toLowerPct))}% above its lower price band (${c.lower}): the band caps the fall, leaving a short little room — and a long is trapped if it locks there (no buyers at the band).` };
@@ -402,22 +402,22 @@ function check(/** @type {Shape} */ facts, /** @type {{ skip?: string[] }} */ { 
     }
     if (!r || !r.text) continue;
     const directional = (r.stance === "for" || r.stance === "against") && (r.side === "long" || r.side === "short");
-    notes.push({ id: c.id, topic: c.topic, title: TITLES.get(c.topic) || c.topic, stance: r.stance, side: r.side, text: r.text, weight: num(r.weight) ? r.weight : num(c.weight) ? c.weight : 1, counts: Boolean(c.counts) && directional && !skip.includes(c.id) });
+    notes.push({ id: c.id, topic: c.topic, title: TITLES.get(c.topic) || c.topic, stance: r.stance, side: r.side, text: r.text, weight: num(/** @type {{ weight?: number }} */ (r).weight) ? /** @type {{ weight?: number }} */ (r).weight : num(c.weight) ? c.weight : 1, counts: Boolean(c.counts) && directional && !skip.includes(c.id) });
   }
   let long = 0;
   let short = 0;
   for (const n of notes) {
     if (!n.counts) continue;
-    const v = n.stance === "for" ? n.weight : -n.weight;
-    if (n.side === "long") long += v;
-    else short += v;
+    const v = n.stance === "for" ? n.weight : -Number(n.weight);
+    if (n.side === "long") long += Number(v);
+    else short += Number(v);
   }
   const counted = notes.filter((/** @type {Shape2} */ n) => n.counts);
   const vote = counted.length ? r2(clamp((long - short) / 3, -1, 1)) : null;
   // the reason in words: the counted notes that push the way the vote points, the heaviest first
   const way = num(vote) && vote !== 0 ? (vote > 0 ? "long" : "short") : null;
-  const pushing = way ? counted.filter((/** @type {Shape2} */ n) => (n.side === way && n.stance === "for") || (n.side === OPPOSITE[way] && n.stance === "against")).sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => b.weight - a.weight) : [];
-  notes.sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || Number(b.counts) - Number(a.counts) || b.weight - a.weight);
+  const pushing = way ? counted.filter((/** @type {Shape2} */ n) => (n.side === way && n.stance === "for") || (n.side === OPPOSITE[way] && n.stance === "against")).sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => Number(b.weight) - Number(a.weight)) : [];
+  notes.sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || Number(b.counts) - Number(a.counts) || Number(b.weight) - Number(a.weight));
   return {
     notes,
     vote,
@@ -459,8 +459,8 @@ const HOW = "KNOWLEDGE CHECKS: the desk's knowledge base (the rules of the India
 function forAi(/** @type {Result} */ result, /** @type {{ maxTopicChars?: number }} */ { maxTopicChars = 2400 } = {}) {
   if (!result || !result.notes.length) return null;
   /** @type {string[]} */ const order = [];
-  for (const n of result.notes) if (n.stance !== "info" && !order.includes(n.topic)) order.push(n.topic);
-  for (const n of result.notes) if (!order.includes(n.topic)) order.push(n.topic);
+  for (const n of result.notes) if (n.stance !== "info" && !order.includes(/** @type {string} */ (n.topic))) order.push(/** @type {string} */ (n.topic));
+  for (const n of result.notes) if (!order.includes(/** @type {string} */ (n.topic))) order.push(/** @type {string} */ (n.topic));
   /** @type {string[]} */ const topics = [];
   let used = 0;
   for (const id of order) {
@@ -485,7 +485,7 @@ function forAi(/** @type {Result} */ result, /** @type {{ maxTopicChars?: number
  * From the live scanner's readings (market/scan.js features).
  * @returns {Shape}
  */
-function fromScan(/** @type {Shape3} */ f, /** @type {{ market?: MarketService | null, vix?: null, plan?: PlanOut | null }} */ { market = null, vix = null, plan = null } = {}) {
+function fromScan(/** @type {Shape3} */ f, /** @type {{ market?: { score?: number | null } | null, vix?: number | null, plan?: PlanOut | null }} */ { market = null, vix = null, plan = null } = {}) {
   if (!f) return {};
   const pv = f.pivots;
   return {
@@ -519,7 +519,7 @@ function fromScan(/** @type {Shape3} */ f, /** @type {{ market?: MarketService |
 /** From the Top 10's daily and live features (market/picks.js). */
 function fromPick(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | null} */ lf, /** @type {Ctx} */ ctx = {}) {
   /** @type {Partial<NonNullable<typeof df>>} */ const d = df || {};
-  const l = (ctx.live && lf) || {};
+  /** @type {Partial<LiveFeaturesOut>} */ const l = (ctx.live && lf) || {};
   const live = Boolean(ctx.live && lf);
   return {
     horizon: "intraday",
@@ -556,7 +556,7 @@ function fromPick(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut
  * the analysis itself — whichever the caller has.
  * @param x - { price, indicators, movingAverages, week52, liquidity, circuit, session, market, vix, plan, events }
  */
-function fromDaily(/** @type {Shape4} */ x = {}) {
+function fromDaily(/** @type {Shape4} */ x = /** @type {Shape4} */ ({})) {
   /** @type {Partial<NonNullable<typeof x.price>>} */ const p = x.price || {};
   /** @type {Partial<NonNullable<typeof x.indicators>>} */ const ind = x.indicators || {};
   /** @type {Partial<NonNullable<typeof x.movingAverages>>} */ const ma = x.movingAverages || {};
@@ -574,8 +574,8 @@ function fromDaily(/** @type {Shape4} */ x = {}) {
     chgPct: live ? r2(pct(last, p.prevClose)) : null,
     gapPct: live ? r2(pct(p.open, p.prevClose)) : null,
     vsOpenPct: live ? r2(pct(last, p.open)) : null,
-    vsVwapPct: live && num(x.vwap) ? r2(pct(last, x.vwap)) : null,
-    rangePos: live && range ? r2((last - p.dayLow) / range) : null,
+    vsVwapPct: live && num(x.vwap) ? r2(pct(last, /** @type {number} */ (x.vwap))) : null,
+    rangePos: live && range ? r2((Number(last) - Number(p.dayLow)) / range) : null,
     rsi: ind.rsi14,
     adx: ind.adx,
     plusDI: ind.plusDI,
@@ -605,15 +605,15 @@ function fromDaily(/** @type {Shape4} */ x = {}) {
  * @param market the market's tide score (−100…+100); vix the India VIX; niftyChangePct the NIFTY today
  * @returns {Shape}
  */
-function fromVerdict(/** @type {Shape5} */ v, /** @type {{ market?: number | null, vix?: number | null, niftyChangePct?: number | null, plan?: PlanOut | ObjOut | null }} */ { market = null, vix = null, niftyChangePct = null, plan = null } = {}) {
+function fromVerdict(/** @type {Shape5} */ v, /** @type {{ market?: number | null, vix?: number | null, niftyChangePct?: number | null, plan?: PlanOut | null }} */ { market = null, vix = null, niftyChangePct = null, plan = null } = {}) {
   if (!v || v.available === false) return {};
   const day = v.day && v.day.available ? v.day : null;
-  const m = (day && day.movement) || {};
+  /** @type {Partial<NonNullable<NonNullable<typeof day>["movement"]>>} */ const m = (day && day.movement) || {};
   const ses = day ? day.session : null;
   const live = Boolean(day && ses && ses.open);
-  const minsIn = live && typeof ses.ist === "string" && /^\d{2}:\d{2}$/.test(ses.ist) ? clamp(Number(ses.ist.slice(0, 2)) * 60 + Number(ses.ist.slice(3)) - 555, 0, 375) : null;
+  const minsIn = live && typeof /** @type {SessionAtOut} */ (ses).ist === "string" && /^\d{2}:\d{2}$/.test(/** @type {SessionAtOut} */ (ses).ist) ? clamp(Number(/** @type {SessionAtOut} */ (ses).ist.slice(0, 2)) * 60 + Number(/** @type {SessionAtOut} */ (ses).ist.slice(3)) - 555, 0, 375) : null;
   const last = num(m.last) ? m.last : v.last;
-  const orb = live && num(m.orHigh) && num(m.orLow) && num(minsIn) ? (minsIn < 15 ? "forming" : last > m.orHigh ? "above" : last < m.orLow ? "below" : "inside") : null;
+  const orb = live && num(m.orHigh) && num(m.orLow) && num(minsIn) ? (minsIn < 15 ? "forming" : Number(last) > m.orHigh ? "above" : Number(last) < m.orLow ? "below" : "inside") : null;
   const atr = v.movement && num(v.movement.atr) ? v.movement.atr : null;
   return {
     horizon: "intraday",
@@ -639,10 +639,10 @@ function fromVerdict(/** @type {Shape5} */ v, /** @type {{ market?: number | nul
 
 /**
  * The India context (market/context.js) as the facts above take it.
- * @returns {{ market: number, vix: number | null, niftyChangePct: number | null }}
+ * @returns {{ market: number | null, vix: number | null, niftyChangePct: number | null }}
  */
-function marketOf(/** @type {Shape6} */ c) {
-  if (!c) return {};
+function marketOf(/** @type {Shape6 | null} */ c) {
+  if (!c) return /** @type {ReturnType<typeof marketOf>} */ ({});
   return {
     market: c.tide && num(c.tide.score) ? c.tide.score : null,
     vix: c.vix && num(c.vix.last) ? c.vix.last : c.indiaVix && num(c.indiaVix.last) ? c.indiaVix.last : null,
@@ -654,7 +654,7 @@ function marketOf(/** @type {Shape6} */ c) {
  * From the AI brief of one stock (ai/service.js brief()): its daily reading plus the live session.
  * @returns {Shape}
  */
-function fromBrief(/** @type {Shape7} */ b, /** @type {{ horizon?: string, plan?: PlanOut | ObjOut | null }} */ { horizon = "intraday", plan = null } = {}) {
+function fromBrief(/** @type {Shape7} */ b, /** @type {{ horizon?: string, plan?: PlanOut | null }} */ { horizon = "intraday", plan = null } = {}) {
   if (!b) return {};
   /** @type {Partial<NonNullable<typeof b.daily>>} */ const d = b.daily || {};
   /** @type {Partial<NonNullable<typeof d.levels>>} */ const lv = d.levels || {};
@@ -680,13 +680,14 @@ function fromBrief(/** @type {Shape7} */ b, /** @type {{ horizon?: string, plan?
     events: b.companyNews && b.companyNews.scheduled ? b.companyNews.scheduled : null,
   });
   if (live && nifty && num(nifty.changePct) && num(facts.chgPct)) facts.rsNifty = r2(facts.chgPct - nifty.changePct);
-  if (lv.pivots && num(lv.pivots.cprTop) && num(lv.pivots.cprBottom) && num(facts.last) && facts.last > 0) facts.cprWidthPct = r2((Math.abs(lv.pivots.cprTop - lv.pivots.cprBottom) / facts.last) * 100);
+  const pv = /** @type {Record<string, number> | undefined} */ (/** @type {unknown} */ (lv.pivots));
+  if (pv && num(pv.cprTop) && num(pv.cprBottom) && num(facts.last) && facts.last > 0) /** @type {Shape} */ (facts).cprWidthPct = r2((Math.abs(pv.cprTop - pv.cprBottom) / facts.last) * 100);
   return facts;
 }
 
 /** Several sets of facts as one: a later set's value wins wherever it has one (null and undefined never do). */
 function merge(/** @type {(FromVerdictOut | FromDailyOut | null)[]} */ ...list) {
-  /** @type {Record<string, string | number | boolean>} */ const out = {};
+  /** @type {Record<string, any>} */ const out = {};
   for (const f of list) for (const [k, x] of Object.entries(f || {})) if (x !== null && x !== undefined) out[k] = x;
   return out;
 }
@@ -695,7 +696,7 @@ function merge(/** @type {(FromVerdictOut | FromDailyOut | null)[]} */ ...list) 
  * For an AI request about a stock in the session: the checks from its verdict and the India context, with
  * the rules behind them (null when nothing speaks, or the facts cannot be read).
  */
-function forVerdict(/** @type {Shape5} */ v, /** @type {Shape6 | null} */ india = null, /** @type {{ plan?: PlanOut | ObjOut | null }} */ opts = {}) {
+function forVerdict(/** @type {Shape5} */ v, /** @type {Shape6 | null} */ india = null, /** @type {{ plan?: PlanOut | null }} */ opts = {}) {
   try {
     return forAi(check(fromVerdict(v, { ...marketOf(india), ...opts })), { maxTopicChars: 1800 });
   } catch (_) {
@@ -708,7 +709,6 @@ module.exports = { CHECKS, check, forSide, brief, forAi, forVerdict, merge, from
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
 /** @typedef {import("../ai/journal").SummarizeOut} SummarizeOut */
-/** @typedef {import("../ai/stockdesk").ObjOut} ObjOut */
 /** @typedef {import("../types/records").Stored} ReadCue */
 /** @typedef {import("../types/records").Stored} ReadSBINItem */
 /** @typedef {import("../evidence").BriefOut} BriefOut2 */
@@ -734,20 +734,20 @@ module.exports = { CHECKS, check, forSide, brief, forAi, forVerdict, merge, from
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof brief>>["notes"]>[number]} BriefNote */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof forAi>>["checks"]>[number] & { reading?: string, verdict?: string }} ForAiCheck */
 /** @typedef {NonNullable<ReturnType<typeof brief>>} BriefOut */
-/** @typedef {{ horizon?: string, live?: boolean, minsIn?: number | null, last?: number, chgPct?: number | null, gapPct?: number | null, vsOpenPct?: number | null, vsVwapPct?: number | null, rangePos?: number | null, relVol?: number | null, relVolDaily?: number, rsi?: number, vsEma20?: number | null, vsEma50?: number | null, vsEma200?: number | null, toHi20Pct?: number | null, toLo20Pct?: number | null, fromHi52Pct?: number | null, fromLo52Pct?: number | null, nr7?: boolean, inside?: boolean, closeLoc?: number, atrPct?: number | null, turnoverCr?: number | null, rsNifty?: number | null, market?: number | null, adx?: number, plusDI?: number, minusDI?: number, circuit?: string | VerdictCircuit | null, vix?: number | null, plan?: PlanOut | null, events?: number | string[] | null, cprWidthPct?: number | null, orb?: string | null, dailyTrend?: number | null, vsVwapAtr?: number, squeeze?: boolean }} Shape */
-/** @typedef {{ id?: string, topic?: string, title?: string, stance: string, side: string, text: string, weight: number, counts?: boolean }} Shape2 */
+/** @typedef {{ horizon?: string, live?: boolean, minsIn?: number | null, last?: number | null, chgPct?: number | null, gapPct?: number | null, vsOpenPct?: number | null, vsVwapPct?: number | null, rangePos?: number | null, relVol?: number | null, relVolDaily?: number, rsi?: number, vsEma20?: number | null, vsEma50?: number | null, vsEma200?: number | null, toHi20Pct?: number | null, toLo20Pct?: number | null, fromHi52Pct?: number | null, fromLo52Pct?: number | null, nr7?: boolean, inside?: boolean, closeLoc?: number, atrPct?: number | null, turnoverCr?: number | null, rsNifty?: number | null, market?: number | null, adx?: number, plusDI?: number, minusDI?: number, circuit?: string | VerdictCircuit | null, vix?: number | null, plan?: PlanOut | null, events?: number | string[] | null, cprWidthPct?: number | null, orb?: string | null, dailyTrend?: number | null, vsVwapAtr?: number, squeeze?: boolean }} Shape */
+/** @typedef {{ id?: string, topic?: string, title?: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Shape2 */
 /** @typedef {{ notes: Shape2[], vote: number | null, long: number, short: number, cautions: number, voteWhy: string }} Result */
 /** @typedef {{ ready: boolean, symbol: string, at: number, last: number, prevClose: number, chgPct: number, gapPct: number, dayOpen: number, dayHigh: number, dayLow: number, rangePos: number, vwap: number, vsVwapPct: number, vsVwapAtr: number, ema9: number, ema21: number, ema9Slope: number, rsi: number, macdHist: number, macdHistPrev: number, supertrend: number, supertrendLine: number, adx: number, plusDI: number, minusDI: number, atr5: number, dayAtr: number | null, atrPct: number, bbPctB: number, bbWidth: number, squeeze: boolean, orh: number | null, orl: number | null, orb: string, pdh: number | null, pdl: number | null, pdc: number | null, pivots: DailyContextPivots | null, relVol: number | null, dayVol: number, rsNifty: number | null, rs30: number | null, ret30: number, roc3: number, bookBuyPct: number | null, swingLow: number, swingHigh: number, turnoverCr: number | null, dailyTrend: number | null, dailyRsi: number | null, bars: number, todayBars: number, minsIn: number, tickAge: number, setups: Setup[], knowledge?: Result }} Shape3 */
 /** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, risk: number, rr: number, quality: number, why: string, again?: boolean }} Setup */
 /** @typedef {{ world?: World | null, live?: boolean, niftyRet20?: number, sector?: { name: string, vsNiftyPct: number } | null, news?: News | null, niftyChangePct?: number, tide?: { score: number, label?: string } | null, minutesIn?: number | null }} Ctx */
 /** @typedef {{ score: number, word: string, firm: boolean, proven?: boolean, headline?: string }} World */
 /** @typedef {{ sentiment: number, high: boolean, mentions: number, title: string }} News */
-/** @typedef {{ horizon: string, live?: boolean, price: Price, indicators: Indicators, movingAverages?: LevelsMovingAverages, week52?: LevelsWeek52, liquidity?: { avgTurnoverCr?: number, avgVolume20?: number, turnoverCr?: number }, circuit?: VerdictCircuit, session?: SessionAtOut, vwap?: number, market?: number | null, vix?: number, plan?: PlanOut | ObjOut | null, events?: string[] | null }} Shape4 */
+/** @typedef {{ horizon: string, live?: boolean, price: Price, indicators?: Indicators, movingAverages?: LevelsMovingAverages, week52?: LevelsWeek52, liquidity?: { avgTurnoverCr?: number, avgVolume20?: number, turnoverCr?: number }, circuit?: VerdictCircuit, session?: SessionAtOut, vwap?: number | string | null, market?: number | null, vix?: number | null, rsNifty?: number | null, plan?: PlanOut | null, events?: string[] | null }} Shape4 */
 /** @typedef {{ last: number, live?: boolean, prevClose?: number, open?: number, dayHigh?: number, dayLow?: number }} Price */
 /** @typedef {{ rsi14?: number, rsi2?: number, macd?: number, macdSignal?: number, macdHist?: number, adx?: number, plusDI?: number, minusDI?: number, stochK?: number, stochD?: number, atr14?: number, atrPct?: number, bbUpper?: number, bbMid?: number, bbLower?: number, bbWidthPct?: number, bbPctB?: number, supertrend?: number, supertrendDir?: number, roc20?: number, relVolume?: number, avgVolume20?: number, high20?: number, low20?: number, high55?: number }} Indicators */
 /** @typedef {{ symbol?: string, source?: string, stale?: boolean, staleReason?: string, at?: string, quoteLive?: boolean, quoteNote?: string, tape?: Tape, available: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, last?: number, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: VerdictSwing, intraday?: VerdictIntraday, day: Day, longTerm?: LongTerm, circuit?: VerdictCircuit | null, movement?: VerdictMovement, ladder?: LadderRow[], picture?: VerdictPicture, against?: string[], activeSetups?: string[], warnings?: unknown[] }} Shape5 */
 /** @typedef {{ date: string, bars: TapeBar[], orHigh: number, orLow: number, prevClose: number, today: boolean }} Tape */
-/** @typedef {{ available: boolean, session?: Session, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: unknown[], weakening?: boolean, tapeSpeed?: null, fast?: Fast | null, plan?: PlanOut | ObjOut | null, triggers?: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number }} Day */
+/** @typedef {{ available: boolean, session?: Session, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: unknown[], weakening?: boolean, tapeSpeed?: null, fast?: Fast | null, plan?: PlanOut | null, triggers?: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number }} Day */
 /** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} MarketFactor */
 /** @typedef {{ available: boolean, trend: string, structure: string, swingLow: number, swingHigh: number }} Fast */
@@ -757,12 +757,12 @@ module.exports = { CHECKS, check, forSide, brief, forAi, forVerdict, merge, from
 /** @typedef {{ ema200: number, ema50: number, week30: number, week40: number, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
 /** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
 /** @typedef {{ label: string, price: number, kind?: string, awayPct?: number, chance?: number }} LadderRow */
-/** @typedef {{ tide: { score: number, label: string, summary?: string }, nifty: { changePct?: number, fromOpenPct?: number }, indiaVix: { last?: number, changePct?: number } }} Shape6 */
+/** @typedef {{ tide: { score: number, label: string, summary?: string }, nifty: { changePct?: number, fromOpenPct?: number }, indiaVix: { last?: number, changePct?: number }, vix?: { last?: number } }} Shape6 */
 /** @typedef {{ symbol: string, asOf: string, dataSource: string, dataNotes: unknown[], price: Price, circuit: VerdictCircuit, session: SessionAtOut, atr: number, indianMarket: IndianMarket, worldBrief: WorldBrief | null, companyNews: CompanyNews | null, ruleEngine: { intraday: Intraday, swing: Swing, longTerm: LongTerm2 }, daily: Daily, backtestsOnThisStock: unknown[], last30DailyBars: { columns: string[], rows: ((string | number)[])[] }, todayTape5min: { columns: string[], rows: ((string | number)[])[], openingRange: number[] }, yourEarlierPlansHere: { record: SummarizeOut, latest: LatestRow[] }, deskEvidenceNext15min: BriefOut2, knowledge?: ForAiOut }} Shape7 */
 /** @typedef {{ tide: { score: number, label: string, summary: string }, nifty: { changePct: number, fromOpenPct: number }, indiaVix: { last: number, changePct: number }, instruments: unknown[], sectors: (string | { sector: string, bias: string, why: string })[], notes: Shape2[] }} IndianMarket */
 /** @typedef {{ gatheredAt: string, source: string, mood: string, headline: string, indiaRead: string, cues: ReadCue[], events: string[], caveats: string[] }} WorldBrief */
 /** @typedef {{ gatheredAt: string, source: string, tone: string, headline: string, explainsTodaysMove: string, items: ReadSBINItem[], scheduled: string[], caveats: string[] }} CompanyNews */
-/** @typedef {{ call: string, state: string, tapeScore: number, needs: number, factors: MarketFactor[], plan: PlanOut | ObjOut | null, triggers: null, movement: Movement, earlyWarnings: unknown[], oneMinuteTape: null, notes: string[] }} Intraday */
+/** @typedef {{ call: string, state: string, tapeScore: number, needs: number, factors: MarketFactor[], plan: PlanOut | null, triggers: null, movement: Movement, earlyWarnings: unknown[], oneMinuteTape: null, notes: string[] }} Intraday */
 /** @typedef {{ stance: string, score: number, conviction: number, timeFrames: FrameOut[], plan: VerdictSwing, against: string[] }} Swing */
 /** @typedef {{ stance: string, checksMet: string, checks: { name: string, ok: boolean, reading: string }[], levels: Levels, returns: Returns, risk: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number } }} LongTerm2 */
 /** @typedef {{ reading: { score: number, label: string }, indicators: Indicators, levels: Levels2, setups: { name: string, triggered: boolean, conditionsMet: string }[], warnings: unknown[], patterns: { name: string, bias: string, note: string }[], returns: ReturnsTableOut, volatilityPct: number, liquidity: { avgTurnoverCr: number, avgVolume20: number }, relativeStrength: null }} Daily */

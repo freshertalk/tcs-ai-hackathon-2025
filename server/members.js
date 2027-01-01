@@ -57,7 +57,7 @@ class Members {
     /** @type {Record<string, TurnoverBeforeOut>} */ const by = {};
     for (const s of this.universe()) {
       try {
-        const t = A.turnoverBefore(this.daily(s), monthOf(this.now() - YEARS * 365.25 * 86400000));
+        const t = A.turnoverBefore(/** @type {NonNullable<Members["daily"]>} */ (this.daily)(s), monthOf(this.now() - YEARS * 365.25 * 86400000));
         for (const m of Object.keys(t)) if (m > now) delete t[m]; // next month is ranked when it comes
         by[s] = t;
       } catch (_) {
@@ -107,5 +107,7 @@ module.exports = { Members, DOC };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./market/asof").TurnoverBeforeOut} TurnoverBeforeOut */
 /** @typedef {import("./types/http").Log} Log */
+/** @typedef {Parameters<typeof import("./market/asof").turnoverBefore>[0]} Days  one stock's daily bars */
+/** @typedef {Parameters<typeof import("./market/asof").asOf>[0]["dated"]} Dated */
 /** @typedef {NonNullable<NonNullable<ReturnType<Members["_rec"]>>["months"]>} RecMonths */
-/** @typedef {{ docs: FileDocs, indexList?: () => unknown, daily?: ((symbol: string) => unknown) | null, universe?: () => string[], now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, indexList?: () => { dated?: (name: string) => Dated } | null, daily?: ((symbol: string) => Days) | null, universe?: () => string[], now?: () => number, log?: Log }} ConstructorArgs */

@@ -28,7 +28,7 @@
 // promise, and not advice.
 
 const { num, z2: r2, z1: r1, clamp, pct } = require("../figures");
-const sgn = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
+const sgn = (/** @type {number | null} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const KC = require("./situation");
 const { stats } = require("./tradecore");
 const { dayShare } = require("./session");
@@ -90,7 +90,7 @@ function dailyFeatures(/** @type {DayBar[]} */ candles) {
   const ranges = d.slice(-7).map((c) => c.h - c.l);
   const range = last.h - last.l;
   return {
-    asOf: String(last.t || last.d).slice(0, 10),
+    asOf: String(last.t || /** @type {{ d?: string }} */ (/** @type {unknown} */ (last)).d).slice(0, 10),
     close: r2(last.c),
     prevClose: r2(prev.c),
     ret1: r2(pct(last.c, prev.c)),
@@ -142,16 +142,16 @@ function liveFeatures(/** @type {Shape} */ q, /** @type {DailyFeaturesOut} */ df
     gapPct: num(q.open) && q.open > 0 ? r2(pct(q.open, pc)) : null,
     vsOpenPct: num(q.open) && q.open > 0 ? r2(pct(q.last, q.open)) : null,
     vsVwapPct: num(q.avgPrice) && q.avgPrice > 0 ? r2(pct(q.last, q.avgPrice)) : null,
-    rangePos: range > 0 ? r2((q.last - q.low) / range) : null,
+    rangePos: Number(range) > 0 ? r2((q.last - q.low) / Number(range)) : null,
     relVolNow: df && df.avgVol > 0 && num(q.volume) ? r2(q.volume / (df.avgVol * frac)) : null,
     buyersPct: num(q.buyQty) && num(q.sellQty) && q.buyQty + q.sellQty > 0 ? Math.round((q.buyQty / (q.buyQty + q.sellQty)) * 100) : null,
   };
 }
 
 /** One stock scored on both sides. @param ctx - { niftyRet20, niftyChangePct, world: { score, firm, word }, tide: { score }, sector: { name, vsNiftyPct }, news: { sentiment, high, mentions, title }, live: bool } */
-function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | null} */ lf, /** @type {Ctx} */ ctx = {}) {
+function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | null} */ lf, /** @type {Ctx} */ ctx = /** @type {Ctx} */ ({})) {
   /** @type {{ long: FinishPartsLongRow[], short: FinishPartsShortRow[] }} */ const parts = { long: [], short: [] };
-  const add = (/** @type {string} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
+  const add = (/** @type {"long" | "short"} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
   const both = (/** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => {
     add("long", id, pts, text);
     add("short", id, pts, text);
@@ -162,9 +162,9 @@ function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | 
     const above = [df.vsEma20, df.vsEma50, df.vsEma200].filter((x) => num(x) && x > 0).length;
     const below = [df.vsEma20, df.vsEma50, df.vsEma200].filter((x) => num(x) && x < 0).length;
     if (above === 3) add("long", "trend", 14, `Above its 20-, 50- and 200-day averages (${sgn(df.vsEma20)} from the 20-day).`);
-    else if (above === 2 && df.vsEma20 > 0) add("long", "trend", 7, `Above its 20-day average (${sgn(df.vsEma20)}) and one of the longer ones.`);
+    else if (above === 2 && Number(df.vsEma20) > 0) add("long", "trend", 7, `Above its 20-day average (${sgn(df.vsEma20)}) and one of the longer ones.`);
     if (below === 3) add("short", "trend", 14, `Below its 20-, 50- and 200-day averages (${sgn(df.vsEma20)} from the 20-day).`);
-    else if (below === 2 && df.vsEma20 < 0) add("short", "trend", 7, `Below its 20-day average (${sgn(df.vsEma20)}) and one of the longer ones.`);
+    else if (below === 2 && Number(df.vsEma20) < 0) add("short", "trend", 7, `Below its 20-day average (${sgn(df.vsEma20)}) and one of the longer ones.`);
     if (num(df.ema20Slope) && df.ema20Slope >= 0.3) add("long", "slope", 5, `The 20-day average is rising (${sgn(df.ema20Slope)} in a week).`);
     if (num(df.ema20Slope) && df.ema20Slope <= -0.3) add("short", "slope", 5, `The 20-day average is falling (${sgn(df.ema20Slope)} in a week).`);
     // relative strength against the NIFTY
@@ -177,11 +177,11 @@ function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | 
     }
     // set-ups
     if (num(df.toHi20Pct) && df.toHi20Pct <= 0 && num(df.relVol) && df.relVol >= 1.5) add("long", "breakout", 10, `Closed above its 20-day high (${df.hi20}) on ${df.relVol}× its usual volume.`);
-    else if (num(df.toHi20Pct) && df.toHi20Pct > 0 && df.toHi20Pct <= 1 && df.vsEma20 > 0) add("long", "nearHigh", 7, `${df.toHi20Pct}% under its 20-day high (${df.hi20}): a break is one push away.`);
+    else if (num(df.toHi20Pct) && df.toHi20Pct > 0 && df.toHi20Pct <= 1 && Number(df.vsEma20) > 0) add("long", "nearHigh", 7, `${df.toHi20Pct}% under its 20-day high (${df.hi20}): a break is one push away.`);
     if (num(df.toLo20Pct) && df.close < df.lo20 && num(df.relVol) && df.relVol >= 1.5) add("short", "breakdown", 10, `Closed below its 20-day low (${df.lo20}) on ${df.relVol}× its usual volume.`);
-    else if (num(df.toLo20Pct) && df.toLo20Pct >= 0 && df.toLo20Pct <= 1 && df.vsEma20 < 0) add("short", "nearLow", 7, `${df.toLo20Pct}% above its 20-day low (${df.lo20}): a break is one push away.`);
-    if (num(df.fromHi52Pct) && df.fromHi52Pct >= -2 && df.vsEma50 > 0) add("long", "high52", 5, `Within 2% of its 52-week high (${df.hi52}).`);
-    if (num(df.fromLo52Pct) && df.fromLo52Pct <= 2 && df.vsEma50 < 0) add("short", "low52", 5, `Within 2% of its 52-week low (${df.lo52}).`);
+    else if (num(df.toLo20Pct) && df.toLo20Pct >= 0 && df.toLo20Pct <= 1 && Number(df.vsEma20) < 0) add("short", "nearLow", 7, `${df.toLo20Pct}% above its 20-day low (${df.lo20}): a break is one push away.`);
+    if (num(df.fromHi52Pct) && df.fromHi52Pct >= -2 && Number(df.vsEma50) > 0) add("long", "high52", 5, `Within 2% of its 52-week high (${df.hi52}).`);
+    if (num(df.fromLo52Pct) && df.fromLo52Pct <= 2 && Number(df.vsEma50) < 0) add("short", "low52", 5, `Within 2% of its 52-week low (${df.lo52}).`);
     if (df.nr7) both("nr7", 4, "The narrowest daily range of the last seven sessions: a break of its high or low carries a little further than usual, though the day itself tends to stay smaller.");
     else if (df.inside) both("inside", 3, "An inside day (inside the previous day's range): a break either way carries a little further than usual.");
     if (num(df.relVol) && df.relVol >= 1.8 && df.closeLoc >= 0.7) add("long", "volume", 6, `${df.relVol}× its usual volume, closing near the day's high.`);
@@ -209,7 +209,7 @@ function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | 
     if (num(lf.rangePos) && lf.rangePos <= 0.25) add("short", "rangePos", 4, "Trading in the bottom quarter of today's range.");
     if (num(lf.relVolNow) && lf.relVolNow >= 1.5) add(num(lf.changePct) && lf.changePct < 0 ? "short" : "long", "volNow", 6, `Volume so far is ${lf.relVolNow}× its usual for this time of day.`);
     if (num(lf.gapPct) && Math.abs(lf.gapPct) >= 1.5) {
-      const holds = lf.gapPct > 0 ? lf.vsOpenPct >= 0 : lf.vsOpenPct <= 0;
+      const holds = lf.gapPct > 0 ? Number(lf.vsOpenPct) >= 0 : Number(lf.vsOpenPct) <= 0;
       add(lf.gapPct > 0 ? "long" : "short", "gap", holds ? 5 : -5, `Opened with a ${sgn(lf.gapPct)} gap that is ${holds ? "holding" : "fading"} (${sgn(lf.vsOpenPct)} from the open).`);
     }
   }
@@ -237,27 +237,27 @@ function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | 
   // A rule against a side takes points from that side; it never gives them to the other.
   let knowledge = null;
   try {
-    knowledge = KC.check(KC.fromPick(df, lf, ctx), { skip: ["gap"] });
+    knowledge = KC.check(/** @type {Parameters<typeof KC.check>[0]} */ (/** @type {unknown} */ (KC.fromPick(df, lf, /** @type {Parameters<typeof KC.fromPick>[2]} */ (/** @type {unknown} */ (ctx))))), { skip: ["gap"] });
   } catch (_) {
     knowledge = null; // the knowledge base never stops a ranking
   }
   if (knowledge) {
     for (const n of knowledge.notes) {
       if (!n.counts || (n.id === "break-volume" && n.stance === "for")) continue; // a break on volume is already scored above
-      const pts = Math.round(3 * n.weight);
-      add(n.side, "kb", n.stance === "for" ? pts : -pts, `Knowledge base (${n.title}): ${n.text}`);
+      const pts = Math.round(3 * Number(n.weight));
+      add(/** @type {"long" | "short"} */ (n.side), "kb", n.stance === "for" ? pts : -pts, `Knowledge base (${n.title}): ${n.text}`);
     }
   }
   const out = finish(parts, excluded);
-  out.knowledge = knowledge ? KC.brief(knowledge, { limit: 6 }) : null;
+  /** @type {FinishOut} */ (out).knowledge = knowledge ? KC.brief(knowledge, { limit: 6 }) : null;
   return out;
 }
 
 
 /** The second pass: the desk's own engines, added to a first-pass score. @param eng - { verdict, edge, plan, pulse, live } */
-function deepen(/** @type {FinishOut} */ first, /** @type {Eng} */ eng = {}) {
+function deepen(/** @type {FinishOut} */ first, /** @type {Eng} */ eng = /** @type {Eng} */ ({})) {
   const parts = { long: first.parts.long.slice(), short: first.parts.short.slice() };
-  const add = (/** @type {string} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
+  const add = (/** @type {"long" | "short"} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
   let excluded = first.excluded;
   let plan = null;
   const v = eng.verdict;
@@ -270,15 +270,15 @@ function deepen(/** @type {FinishOut} */ first, /** @type {Eng} */ eng = {}) {
   }
   const e = eng.edge;
   if (e && e.available !== false && e.kinds) {
-    /** @type {{ long: null, short: null }} */ let best = { long: null, short: null };
+    /** @type {{ long: OddsSide | null, short: OddsSide | null }} */ let best = { long: null, short: null };
     for (const [kind, sides] of Object.entries(e.kinds)) {
       if (kind !== "day") continue;
-      for (const side of ["long", "short"]) {
+      for (const side of /** @type {const} */ (["long", "short"])) {
         const x = sides && sides[side];
-        if (x && (x.grade === "A" || x.grade === "B") && (!best[side] || x.grade < best[side].grade)) best = { ...best, [side]: x };
+        if (x && (x.grade === "A" || x.grade === "B") && (!best[side] || x.grade < /** @type {OddsSide} */ (best[side]).grade)) best = { ...best, [side]: x };
       }
     }
-    for (const side of ["long", "short"]) {
+    for (const side of /** @type {const} */ (["long", "short"])) {
       const x = best[side];
       if (!x) continue;
       /** @type {Partial<NonNullable<typeof x.live>>} */ const live = x.live || {};
@@ -308,9 +308,9 @@ function deepen(/** @type {FinishOut} */ first, /** @type {Eng} */ eng = {}) {
     if (pu.score >= 30) add("long", "pulse", 8, `The Live Pulse for the next 15–30 minutes leans up (${pu.score}).`);
     if (pu.score <= -30) add("short", "pulse", 8, `The Live Pulse for the next 15–30 minutes leans down (${pu.score}).`);
   }
-  const out = finish(parts, excluded);
+  /** @type {FinishOut} */ const out = finish(parts, excluded);
   // 31 Dec 2026: the plan is drawn once a day, before the open; when the points have turned the other way since, its prices are not this side's
-  out.plan = plan && (plan.kind === "long" || plan.kind === "short") && plan.kind !== out.side ? { kind: "wait", why: `The day's plan was drawn for a ${plan.kind}; the readings point the other way now.` } : plan;
+  out.plan = /** @type {Plan | null} */ (plan && (plan.kind === "long" || plan.kind === "short") && plan.kind !== out.side ? { kind: "wait", why: `The day's plan was drawn for a ${plan.kind}; the readings point the other way now.` } : plan);
   out.deep = true;
   out.knowledge = first.knowledge || null;
   return out;
@@ -394,8 +394,8 @@ function scoreList(/** @type {(ReadPrePick | ReadPostPick)[]} */ picks, /** @typ
  * 28 Dec 2026: eight picks were enough for the skills file, and the AI was given the most common reasons as "reasons that paid".
  */
 function provenReasons(/** @type {RecordByReasonRow[]} */ byReason = []) {
-  const enough = byReason.filter((x) => x.n >= 20 && x.days >= 10 && num(x.t)).sort((a, b) => b.avgPct - a.avgPct);
-  return { paid: enough.filter((x) => x.t >= 2), lost: enough.filter((x) => x.t <= -2).reverse() };
+  const enough = byReason.filter((x) => x.n >= 20 && Number(x.days) >= 10 && num(x.t)).sort((a, b) => b.avgPct - a.avgPct);
+  return { paid: enough.filter((x) => Number(x.t) >= 2), lost: enough.filter((x) => Number(x.t) <= -2).reverse() };
 }
 
 /** The record over many scored lists: overall, and by reason, so the desk learns which reasons paid. */
@@ -405,7 +405,7 @@ function record(/** @type {ReadList[]} */ lists) {
   /** @type {Map<string, By>} */ const by = new Map();
   const dated = lists.flatMap((l, i) => (l.result ? l.result.rows.map((/** @type {Shape2} */ r) => [r, l.session || `list ${i}`]) : []));
   for (const [r, day] of dated) for (const t of new Set(r.tags || [])) {
-    const x = by.get(t) || { tag: t, n: 0, hits: 0, sum: 0, moves: [], days: [] };
+    const x = by.get(t) || /** @type {By} */ ({ tag: t, n: 0, hits: 0, sum: 0, moves: [], days: [] });
     x.moves.push(r.movePct);
     x.days.push(day);
     x.n += 1;
@@ -482,18 +482,18 @@ module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, 
 /** @typedef {import("../types/records").Stored} ReadPrePick */
 /** @typedef {import("../types/market").DayBar} DayBar */
 /** @typedef {import("./situation").BriefOut} BriefOut */
-/** @typedef {{ last: number, prevClose: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number }} Shape */
+/** @typedef {{ last: number, prevClose: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number, buyQty?: number, sellQty?: number }} Shape */
 /** @typedef {NonNullable<ReturnType<typeof dailyFeatures>>} DailyFeaturesOut */
 /** @typedef {NonNullable<ReturnType<typeof liveFeatures>>} LiveFeaturesOut */
-/** @typedef {{ niftyRet20: number, niftyChangePct?: number, world: World, tide: { score: number, label: string } | null, sector: string | null, news: null, live: boolean, minutesIn: number | null }} Ctx */
-/** @typedef {{ score: number, word: string, firm: boolean, headline: string }} World */
+/** @typedef {{ niftyRet20: number, niftyChangePct?: number, world: World, tide: { score: number, label: string } | null, sector: { name: string, vsNiftyPct: number } | null, news: { sentiment: number, high?: boolean, mentions: number, title?: string } | null, live: boolean, minutesIn: number | null }} Ctx */
+/** @typedef {{ score: number, word: string, firm: boolean, headline: string, proven?: boolean }} World */
 /** @typedef {{ kind: string, entry?: number, stop?: number, target?: number, target2?: number, record?: { trades: number, winRate: number, avgR: number }, why: string }} Plan */
 /** @typedef {NonNullable<ReturnType<typeof finish>> & { knowledge?: BriefOut | null, plan?: Plan | null, deep?: boolean }} FinishOut */
-/** @typedef {{ live: boolean, verdict: Verdict, edge: { available: boolean, kinds: Record<string, never> }, plan: Plan2, pulse?: { available: boolean, score: number } }} Eng */
-/** @typedef {{ available: boolean, direction: string, conviction: number, convictionLabel: string, day: { available: boolean, state: string } }} Verdict */
-/** @typedef {{ available: boolean, decision: { kind: string, why: string }, plans: Plans, record: { lean: Lean } }} Plan2 */
+/** @typedef {{ live: boolean, verdict: Verdict, edge: { available: boolean, kinds: Record<string, Record<string, OddsSide>> }, plan: Plan2, pulse?: { available: boolean, score: number } }} Eng */
+/** @typedef {{ available: boolean, direction: string, conviction: number, convictionLabel: string, day: { available: boolean, state: "long" | "short" | "wait", score?: number } }} Verdict */
+/** @typedef {{ available: boolean, decision: { kind: string, why: string, headline?: string }, plans: Plans, record: { lean: Lean, orb?: { trades: number, winRate: number, avgR: number } } }} Plan2 */
 /** @typedef {{ long?: { entry: number, stop: number, targets: number[] }, short?: { entry: number, stop: number, targets: number[] } }} Plans */
-/** @typedef {{ long?: { trades: number, winRate: number, avgR: number }, short?: { trades: number, winRate: number, avgR: number } }} Lean */
+/** @typedef {{ long?: LeanSide, short?: LeanSide }} Lean */
 /** @typedef {{ long: { id: string, pts: number, text: string }[], short: { id: string, pts: number, text: string }[] }} Parts */
 /** @typedef {{ symbol: string, sector: string | null, df?: DailyFeaturesOut, lf?: LiveFeaturesOut | null, s: FinishOut }} Row */
 /** @typedef {{ o: number, h: number, l: number, c: number }} Day */
@@ -502,3 +502,5 @@ module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, 
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["long"]>[number]} FinishPartsLongRow */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["short"]>[number]} FinishPartsShortRow */
 /** @typedef {{ tag: string, n: number, hits: number, sum: number, moves: number[], days: string[] }} By */
+/** @typedef {{ grade: string, live?: { winPct?: number, n?: number, expR?: number | null } | null }} OddsSide  the measured odds of one side */
+/** @typedef {{ trades: number, winRate: number, avgR: number, chance?: { text: string } }} LeanSide */

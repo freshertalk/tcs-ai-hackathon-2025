@@ -260,7 +260,7 @@ function shapeOf(/** @type {Bar[]} */ bars) {
     const b = bars[i];
     if (b.h > hi) hi = b.h;
     if (b.l < lo) lo = b.l;
-    const v = b.v > 0 ? b.v : 0;
+    const v = Number(b.v) > 0 ? /** @type {number} */ (b.v) : 0;
     pv += ((b.h + b.l + b.c) / 3) * v;
     vol += v;
     if (i >= cut) late += v;
@@ -371,7 +371,7 @@ function chooseFit(/** @type {St} */ inner, /** @type {St} */ val, /** @type {{ 
   const all = addStat(addStat(newStat(P), inner), val);
   const base = all.n ? all.v[0] / all.n : 0;
   const zero = new Float64Array(P);
-  /** @type {{ kind: string, lambda: null, err: number }} */ let best = { kind: "none", lambda: null, err: mseOf(val, zero) };
+  /** @type {{ kind: string, lambda: number | null, err: number }} */ let best = { kind: "none", lambda: null, err: mseOf(val, zero) };
   if (inner.n >= minInner && val.n >= minVal) {
     const ed = mseOf(val, driftOnly(inner));
     if (ed < best.err) best = { kind: "drift", lambda: null, err: ed };
@@ -382,7 +382,7 @@ function chooseFit(/** @type {St} */ inner, /** @type {St} */ val, /** @type {{ 
       if (e < best.err) best = { kind: "ridge", lambda: l, err: e };
     }
   }
-  const beta = best.kind === "none" ? zero : best.kind === "drift" ? driftOnly(all) : solve(all, best.lambda) || driftOnly(all);
+  const beta = best.kind === "none" ? zero : best.kind === "drift" ? driftOnly(all) : solve(all, /** @type {number} */ (best.lambda)) || driftOnly(all);
   return { kind: best.kind, lambda: best.lambda, beta, base };
 }
 const dot = (/** @type {number[] | Float64Array} */ beta, /** @type {number[] | Float64Array} */ x) => {
@@ -516,11 +516,11 @@ function sampler(/** @type {number} */ cap = SAMPLE) {
  * Returns { version, available, reason?, sessions, from, to, firstScored, scored, stocks, rules, rows, model }
  * @returns {Promise<BenchResult>}
  */
-async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => Promise<unknown>, member?: (symbol: string, date: string) => boolean | null }} */ { pause = async () => {}, member = null } = {}) {
+async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => Promise<unknown>, member?: ((symbol: string, date: string) => boolean | null) | null }} */ { pause = async () => {}, member = null } = {}) {
   /** @type {Shape[]} */ const use = [];
   for (const s of stocks || []) {
     const R = readings(s.days);
-    if (R.n >= WARM + 30) use.push({ symbol: s.symbol, R, shapes: s.shapes instanceof Map ? s.shapes : null, moves: s.moves instanceof Map ? s.moves : null });
+    if (R.n >= WARM + 30) use.push(/** @type {Shape} */ ({ symbol: s.symbol, R, shapes: s.shapes instanceof Map ? s.shapes : null, moves: s.moves instanceof Map ? s.moves : null })); // `at` is set below
     if (use.length % 25 === 0) await pause();
   }
   if (use.length < MIN_STOCKS) return { version: VERSION, available: false, reason: `It needs the daily history of at least ${MIN_STOCKS} stocks; ${use.length} could be read.`, rows: [], model: null };
@@ -541,21 +541,21 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
   await pause();
 
   // the sums of every session's rows, kept by the session their OUTCOME became known
-  const sA = Array.from({ length: G }, () => null);
-  const sD = Array.from({ length: G }, () => null);
-  const sBa = Array.from({ length: G }, () => null);
-  const sBd = Array.from({ length: G }, () => null);
+  const sA = /** @type {(NewStatOut | null)[]} */ (Array.from({ length: G }, () => null));
+  const sD = /** @type {(NewStatOut | null)[]} */ (Array.from({ length: G }, () => null));
+  const sBa = /** @type {(NewStatOut | null)[]} */ (Array.from({ length: G }, () => null));
+  const sBd = /** @type {(NewStatOut | null)[]} */ (Array.from({ length: G }, () => null));
   const sumOf = (/** @type {(NewStatOut | null)[]} */ list, /** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ P) => {
     const st = newStat(P);
-    for (let g = Math.max(0, from); g < to; g += 1) if (list[g]) addStat(st, list[g]);
+    for (let g = Math.max(0, from); g < to; g += 1) if (list[g]) addStat(st, /** @type {NewStatOut} */ (list[g]));
     return st;
   };
   const fitAt = /** @param {(NewStatOut | null)[]} list @param {number} g @param {number} P @param {{ minInner: number, minVal: number }} [o] */ (list, g, P, o) => chooseFit(sumOf(list, 0, g - VAL, P), sumOf(list, g - VAL, g, P), o);
 
-  let mA = null;
-  let mD = null;
-  let mBa = null;
-  let mBd = null;
+  /** @type {Fit | null} */ let mA = null;
+  /** @type {(Fit & { drift: number }) | null} */ let mD = null;
+  /** @type {Fit | null} */ let mBa = null;
+  /** @type {Fit | null} */ let mBd = null;
   let firstScored = -1;
   let shapeDates = 0;
   // the whole market's average move from the open, one figure a session, kept by the session it became known
@@ -577,8 +577,8 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
     if (g >= first && (g - first) % FOLD === 0) {
       mA = fitAt(sA, g, PA);
       mD = { ...fitAt(sD, g, PD), drift: driftTo(g) };
-      chosen.a[mA.kind] += 1;
-      chosen.d[mD.kind] += 1;
+      /** @type {Record<string, number>} */ (chosen.a)[mA.kind] += 1;
+      /** @type {Record<string, number>} */ (chosen.d)[mD.kind] += 1;
       mBa = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBa, g, PB, { minInner: 3000, minVal: 800 }) : null;
       mBd = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBd, g, PB, { minInner: 3000, minVal: 800 }) : null;
       await pause();
@@ -621,7 +621,7 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
       addRow(sD[gOut] || (sD[gOut] = newStat(PD)), xd, yD);
       if (!mA) continue;
       const pa = dot(mA.beta, xa);
-      const pd = dot(mD.beta, xd);
+      const pd = dot(/** @type {Fit} */ (mD).beta, xd);
       // what the first model missed, against the shape of the session (out of sample: mA was fitted before this session)
       const sh = u.shapes ? u.shapes.get(date) : null;
       if (sh) {
@@ -643,7 +643,7 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
         }
       }
       // the scoring picks its ten where the real list does: among the stocks that counted that day (31 Dec 2026)
-      if (R.elig[i] && (!member || member(u.symbol, R.days[i + 1].date))) el.push({ pa, pd: mD.drift + pd, yA, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i], move: u.moves ? u.moves.get(R.days[i + 1].date) : null });
+      if (R.elig[i] && (!member || member(u.symbol, R.days[i + 1].date))) el.push({ pa, pd: /** @type {Fit & { drift: number }} */ (mD).drift + pd, yA, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i], move: u.moves ? u.moves.get(R.days[i + 1].date) : null });
     }
     if (shapesHere >= MIN_STOCKS) shapeDates += 1;
     if (accBa.n >= MIN_STOCKS) {
@@ -679,8 +679,8 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
     tot.rows += el.length;
     seen.dSe.push((se0 - se) / el.length);
     // ---- which way: the third the model leans hardest on, against always calling the usual direction
-    if (mD.kind !== "ridge") continue; // it has found nothing about a single stock, so the list names no lean either
-    const usual = mD.drift >= 0 ? 1 : -1;
+    if (/** @type {Fit} */ (mD).kind !== "ridge") continue; // it has found nothing about a single stock, so the list names no lean either
+    const usual = /** @type {Fit & { drift: number }} */ (mD).drift >= 0 ? 1 : -1;
     const dayMean = mean(el, (x) => x.ocN);
     const lean = [...el].sort((a, b) => Math.abs(b.pd) - Math.abs(a.pd));
     const third = Math.ceil(lean.length / 3);
@@ -714,18 +714,18 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
     }
     // the same calls at the prices an order could have had, and the WEAK the model finds weakest, sold short
     const atFill = (/** @type {Shape2[]} */ rows, /** @type {(x: Shape2) => number} */ side) => {
-      const got = rows.filter((x) => num(x.move) && side(x) !== 0).map((x) => side(x) * x.move - COSTS.roundTripPct());
+      const got = rows.filter((x) => num(x.move) && side(x) !== 0).map((x) => side(x) * /** @type {number} */ (x.move) - COSTS.roundTripPct());
       return { n: got.length, hits: got.filter((v) => v > 0).length, mean: got.length ? got.reduce((a, v) => a + v, 0) / got.length : null };
     };
     const filled = atFill([...leaning], (x) => sgn(x.pd));
     if (filled.n >= 5) {
-      seen.fNet.push(filled.mean);
+      seen.fNet.push(/** @type {number} */ (filled.mean));
       tot.fCalls += filled.n;
       tot.fHits += filled.hits;
     }
     const weak = atFill([...el].sort((a, b) => a.pd - b.pd).slice(0, WEAK), () => -1);
     if (weak.n >= WEAK - 1) {
-      seen.fWeak.push(weak.mean);
+      seen.fWeak.push(/** @type {number} */ (weak.mean));
       tot.wCalls += weak.n;
       tot.wHits += weak.hits;
     }
@@ -744,7 +744,7 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
   const A = tOf(seen.dTen);
   const SE = tOf(seen.dSe);
   const avg = (/** @type {number[]} */ xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
-  const rowA = {
+  /** @type {Shape3} */ const rowA = {
     id: "inplay:activity",
     name: "Which stocks move: the ten's range on the day",
     dates: scored,
@@ -758,7 +758,7 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
     rows: tot.rows,
     chosen: chosen.a,
   };
-  rowA.verdict = scored >= PASS.dates && A.t >= PASS.t && A.mean > 0 ? BEATS_RULE : scored >= PASS.dates && A.t <= -PASS.t ? WORSE_RULE : "not proven";
+  rowA.verdict = scored >= PASS.dates && Number(A.t) >= PASS.t && Number(A.mean) > 0 ? BEATS_RULE : scored >= PASS.dates && Number(A.t) <= -PASS.t ? WORSE_RULE : "not proven";
   rowA.why =
     rowA.verdict === BEATS_RULE
       ? `Its ten moved ${rowA.tenRangePct}% on the day on average, the average-range rule's ten ${rowA.ruleRangePct}% and every liquid stock ${rowA.allRangePct}% (${scored} sessions it was not fitted on, t ${rowA.t}).`
@@ -771,7 +771,7 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
   const fillOf = (/** @type {number[]} */ xs, /** @type {number} */ n, /** @type {number} */ hits) => (xs.length ? { dates: xs.length, calls: n, wonPct: r1((hits / n) * 100), netPct: r3(tOf(xs).mean), t: r2(tOf(xs).t) } : null);
   const fill = fillOf(seen.fNet, tot.fCalls, tot.fHits);
   const weakest = fillOf(seen.fWeak, tot.wCalls, tot.wHits);
-  const rowD = {
+  /** @type {Shape3} */ const rowD = {
     id: "inplay:direction",
     name: "Which way from the open: the third it leans hardest on",
     dates: seen.dHit.length,
@@ -790,8 +790,8 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
     weakest, // the five it finds weakest, sold short over the same hours
     chosen: chosen.d,
   };
-  rowD.verdict = rowD.dates >= PASS.dates && Dh.t >= PASS.t && Dh.mean > 0 ? BEATS_DRIFT : rowD.dates >= PASS.dates && Dh.t <= -PASS.t ? WORSE_DRIFT : "not proven";
-  rowD.pays = rowD.verdict === BEATS_DRIFT && Dn.mean > 0 && Dn.t >= PASS.t && (!fill || fill.dates < PASS.dates || fill.netPct > 0); // after an estimated round-trip cost, open to close, and not lost again at real prices
+  rowD.verdict = rowD.dates >= PASS.dates && Number(Dh.t) >= PASS.t && Number(Dh.mean) > 0 ? BEATS_DRIFT : rowD.dates >= PASS.dates && Number(Dh.t) <= -PASS.t ? WORSE_DRIFT : "not proven";
+  rowD.pays = rowD.verdict === BEATS_DRIFT && Number(Dn.mean) > 0 && Number(Dn.t) >= PASS.t && (!fill || fill.dates < PASS.dates || Number(fill.netPct) > 0); // after an estimated round-trip cost, open to close, and not lost again at real prices
   rowD.why =
     rowD.dates < PASS.dates
       ? `Only ${rowD.dates} sessions could be scored; a verdict needs ${PASS.dates}.`
@@ -799,14 +799,14 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
   const shapeRowOf = (/** @type {string} */ id, /** @type {string} */ name, /** @type {number} */ e0, /** @type {number} */ e1, /** @type {number[]} */ ds) => {
     const T = tOf(ds);
     const cut = e0 > 0 ? 1 - e1 / e0 : null;
-    const row = { id, name, dates: ds.length, t: r2(T.t), rows: tot.bRows, cutPct: num(cut) ? r2(cut * 100) : null };
-    row.verdict = ds.length >= 30 && tot.bRows >= SHAPE_MIN_ROWS && num(cut) && cut >= SHAPE_GAIN && T.t >= PASS.t ? HELPS : "not proven";
+    /** @type {Shape3} */ const row = { id, name, dates: ds.length, t: r2(T.t), rows: tot.bRows, cutPct: num(cut) ? r2(cut * 100) : null };
+    row.verdict = ds.length >= 30 && tot.bRows >= SHAPE_MIN_ROWS && num(cut) && cut >= SHAPE_GAIN && Number(T.t) >= PASS.t ? HELPS : "not proven";
     row.why = !ds.length ? "No session with 5-minute bars could be scored yet: the NIFTY 500 history fills itself in the evening." : row.verdict === HELPS ? `It cut the squared miss by ${row.cutPct}% on ${tot.bRows} rows it was not fitted on (t ${row.t}).` : `It cut the squared miss by ${row.cutPct ?? "—"}% on ${tot.bRows} rows (t ${row.t ?? "—"}); it needs ${SHAPE_GAIN * 100}% on ${SHAPE_MIN_ROWS} rows at t ${PASS.t}.`;
     return row;
   };
   const rowBa = shapeRowOf("inplay:shape-activity", "The session's shape, for the range", tot.baE0, tot.baE1, seen.dBa);
   const rowBd = shapeRowOf("inplay:shape-direction", "The session's shape, for the direction", tot.bdE0, tot.bdE1, seen.dBd);
-  const rows = [rowA, rowD, rowBa, rowBd];
+  const rows = /** @type {Shape3[]} */ ([rowA, rowD, rowBa, rowBd]);
   const passWord = (/** @type {Shape3} */ r) => (r.id === "inplay:activity" ? BEATS_RULE : r.id === "inplay:direction" ? BEATS_DRIFT : HELPS);
   // one family of four: Holm's rule needs one pass word, so each row is marked with its own first
   for (const r of rows) r._pass = r.verdict === passWord(r) ? "pass" : "no";
@@ -824,12 +824,12 @@ async function bench(/** @type {Stock[]} */ stocks, /** @type {{ pause?: () => P
   const fD = { ...fitAt(sD, G, PD), drift: driftTo(G) };
   const fBa = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBa, G, PB, { minInner: 3000, minVal: 800 }) : null;
   const fBd = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBd, G, PB, { minInner: 3000, minVal: 800 }) : null;
-  const res = resA.values().sort((a, b) => a - b);
-  const cv = conf.values().sort((a, b) => a[0] - b[0]);
+  const res = /** @type {number[]} */ (resA.values()).sort((a, b) => a - b);
+  const cv = /** @type {[number, number][]} */ (conf.values()).sort((a, b) => a[0] - b[0]);
   /** @type {{ from: number, n: number, hitPct: number }[]} */ const buckets = [];
   for (let k = 0; k < 6 && cv.length >= 600; k += 1) {
     const part = cv.slice(Math.floor((k * cv.length) / 6), Math.floor(((k + 1) * cv.length) / 6));
-    buckets.push({ from: r3(part[0][0]), n: part.length, hitPct: r1((part.reduce((a, x) => a + x[1], 0) / part.length) * 100) });
+    buckets.push({ from: /** @type {number} */ (r3(part[0][0])), n: part.length, hitPct: r1((part.reduce((a, x) => a + x[1], 0) / part.length) * 100) });
   }
   const arr = (/** @type {Float64Array} */ b) => Array.from(b, (x) => Math.round(x * 1e5) / 1e5);
   const model = {
@@ -917,7 +917,7 @@ function rankNow(/** @type {{ symbol: string, days: Day[], shape: null }[]} */ s
     const ar = R.ar20[i];
     const band = model.band || { q16: -0.35, q84: 0.35 };
     list.push({
-      symbol,
+      symbol: /** @type {string} */ (symbol),
       close: r2(d.c),
       usualRangePct: r2(ar * 100),
       expRangePct: r2(ar * Math.exp(pa) * 100),
@@ -956,19 +956,19 @@ function rankNow(/** @type {{ symbol: string, days: Day[], shape: null }[]} */ s
   }
   // a lean only for the third the model leans hardest on, as on the bench; and none at all while the model has found
   // nothing about a single stock: it chose "no effect", or its past calls did no better than the average stock of the day
-  const byLean = [...list].sort((a, b) => Math.abs(b._pd) - Math.abs(a._pd));
+  const byLean = [...list].sort((a, b) => Math.abs(/** @type {number} */ (b._pd)) - Math.abs(/** @type {number} */ (a._pd)));
   const third = model.d.kind === "ridge" && model.d.picks ? Math.ceil(byLean.length / 3) : 0;
   const conf = Array.isArray(model.conf) ? model.conf : [];
   byLean.forEach((x, k) => {
-    const side = sgn(x._pd);
+    const side = sgn(/** @type {number} */ (x._pd));
     if (k < third && side !== 0) {
       x.lean = side > 0 ? "up" : "down";
       let hit = null;
-      for (const b of conf) if (Math.abs(x._pd) >= b.from) hit = b.hitPct;
+      for (const b of conf) if (Math.abs(/** @type {number} */ (x._pd)) >= b.from) hit = b.hitPct;
       x.leanHitPct = hit;
       x.pUp = num(hit) ? r2(side > 0 ? hit / 100 : 1 - hit / 100) : null;
     }
-    x.leanStrength = r3(Math.abs(x._pd));
+    x.leanStrength = r3(Math.abs(/** @type {number} */ (x._pd)));
     delete x._pd;
   });
   list.sort((a, b) => b.expRangePct - a.expRangePct);
@@ -989,17 +989,18 @@ module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP
 /** @typedef {{ symbol: string, R: ReadingsOut, shapes: Map<string, number[]> | null, moves: Map<string, number> | null, at: Int32Array }} Shape */
 /** @typedef {NonNullable<ReturnType<typeof readings>>} ReadingsOut */
 /** @typedef {{ symbol: string, days: Day[], shapes: Map<string, number[]> | null, lastShape: null, moves?: Map<string, number> }} Stock */
-/** @typedef {{ pa: number, pd: number, yA: number, ar: number, rpN: number, ocN: number, move: number | null }} Shape2 */
-/** @typedef {{ id: string, name: string, dates: number, t: number | null, tenRangePct?: number, ruleRangePct?: number, allRangePct?: number, gainPct?: number, missSkillPct?: number, tMiss?: number, rows?: number, chosen?: { none: number, drift: number, ridge: number }, verdict: string, why: string, calls?: number, hitPct?: number, driftHitPct?: number, dHitPct?: number, netPct?: number, tNet?: number, overPct?: number, tOver?: number, picks?: boolean, ten?: { calls: number, hitPct: number, netPct: number }, fill?: Fill | null, weakest?: Fill | null, pays?: boolean, cutPct?: number | null, _pass?: string, _v?: string }} Shape3 */
-/** @typedef {{ dates: number, calls: number, wonPct: number, netPct: number, t: number }} Fill */
+/** @typedef {{ pa: number, pd: number, yA: number, ar: number, rpN: number, ocN: number, move?: number | null }} Shape2 */
+/** @typedef {{ id: string, name: string, dates: number, t: number | null, tenRangePct?: number | null, ruleRangePct?: number | null, allRangePct?: number | null, gainPct?: number | null, missSkillPct?: number | null, tMiss?: number | null, rows?: number, chosen?: { none: number, drift: number, ridge: number }, verdict?: string, why?: string, calls?: number, hitPct?: number | null, driftHitPct?: number | null, dHitPct?: number | null, netPct?: number | null, tNet?: number | null, overPct?: number | null, tOver?: number | null, picks?: boolean, ten?: { calls: number, hitPct: number | null, netPct: number | null }, fill?: Fill | null, weakest?: Fill | null, pays?: boolean, cutPct?: number | null, _pass?: string, _v?: string, strict?: { pass?: boolean, why?: string }, leads?: boolean }} Shape3 */
+/** @typedef {{ dates: number, calls: number, wonPct: number | null, netPct: number | null, t: number | null }} Fill */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof rankNow>>["list"]>[number]} RankNowListRow */
-/** @typedef {{ tenR: number[], ruleR: number[], allR: number[], dTen: number[], dSe: number[], dHit: number[], dNet: number[], dSel: number[], fNet: number[], fWeak: number[], dBa: unknown[], dBd: unknown[] }} Seen */
-/** @typedef {{ symbol: string, close: number, usualRangePct: number, expRangePct: number, low68Pct: number, high68Pct: number, rangeX: number, lean: string | null, pUp: number | null, leanHitPct: number | null, shapeUsed: boolean, facts: Facts, pushesA: Pushe[], pushesD: Pushe[], leanStrength: number }} ListRow */
-/** @typedef {{ date: string, open: number, high: number, low: number, prevClose: number, movePct: number, gapPct: number, rangePct: number, rangeX: number, volumeX: number, closeAt: number, narrow7: boolean, inside: boolean, breakout: string | null, weekPct: number, monthPct: number, in20: number, above50: boolean, volPct: number }} Facts */
+/** @typedef {{ tenR: number[], ruleR: number[], allR: number[], dTen: number[], dSe: number[], dHit: number[], dNet: number[], dSel: number[], fNet: number[], fWeak: number[], dBa: number[], dBd: number[] }} Seen */
+/** @typedef {{ symbol: string, close: number, usualRangePct: number, expRangePct: number, low68Pct: number, high68Pct: number, rangeX: number, lean: string | null, pUp: number | null, leanHitPct: number | null, shapeUsed: boolean, facts: Facts, pushesA: Pushe[], pushesD: Pushe[], leanStrength?: number, _pd?: number }} ListRow */
+/** @typedef {{ date: string, open: number, high: number, low: number, prevClose: number, movePct: number, gapPct: number, rangePct: number, rangeX: number, volumeX: number | null, closeAt: number, narrow7: boolean, inside: boolean, breakout: string | null, weekPct: number, monthPct: number, in20: number, above50: boolean, volPct: number }} Facts */
 /** @typedef {NonNullable<ReturnType<typeof pushes>>[number]} Pushe */
-/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, firstScored?: string, scored?: number, stocks?: number, shapeSessions?: number, rules?: Rules, rows: HolmRow[], model: Model | null, reason?: string }} BenchResult */
+/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, firstScored?: string, scored?: number, stocks?: number, shapeSessions?: number, rules?: Rules, rows: Shape3[], model: Model | null, reason?: string }} BenchResult */
 /** @typedef {{ warm: number, minTrain: number, fold: number, dates: number, t: number, top: number, minPrice: number, minTurnoverCr: number, costPct: number }} Rules */
-/** @typedef {{ version: string, trainedTo: string, a: Shape4, d: Shape4, band: Band, conf: { from: number, n: number, hitPct: number }[], shape: { a: { beta: number[], on: boolean } | null, d: { beta: number[], on: boolean } | null } }} Model */
-/** @typedef {{ beta: number[], kind: string, lambda: number | null, base?: number, leads: boolean, drift?: number, picks?: boolean, pays?: boolean }} Shape4 */
-/** @typedef {{ q05: number, q16: number, q84: number, q95: number }} Band */
-/** @typedef {{ available: boolean, version?: string, date?: string, stocks?: number, eligible?: number, market?: MarketService, list: ListRow[], reason?: string }} RankNowResult */
+/** @typedef {{ version: string, trainedTo: string, a: Shape4, d: Shape4, band: Band | null, conf: { from: number, n: number, hitPct: number }[], shape: { a: { beta: number[], on?: boolean } | null, d: { beta: number[], on?: boolean } | null } }} Model */
+/** @typedef {{ beta: number[], kind: string, lambda: number | null, base?: number, leads?: boolean, drift?: number, picks?: boolean, pays?: boolean }} Shape4 */
+/** @typedef {{ q05: number | null, q16: number | null, q84: number | null, q95: number | null }} Band */
+/** @typedef {{ available: boolean, version?: string, date?: string, stocks?: number, eligible?: number, market?: { rangeX: number | null, move: number | null }, list: ListRow[], reason?: string }} RankNowResult */
+/** @typedef {{ kind: string, lambda: number | null, beta: Float64Array, base: number }} Fit */

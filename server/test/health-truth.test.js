@@ -53,6 +53,16 @@ test("the live stream is judged by its newest price, not by its connection", asy
   assert.equal((await look(86400)).status, "ok", "a holiday");
 });
 
+test("Trade Analysis: every day is saved by itself, and the check says which was the last", async () => {
+  const { DayAnalysis } = require("../analysis/service");
+  const docs = memDocs();
+  const analysis = new DayAnalysis({ docs, source: { closedTrips: async () => [] }, now: () => at("17:00:00"), log: quiet });
+  const ctx = { now: () => at("17:00:00"), docs, analysis };
+  assert.deepEqual(await get(ctx, "analysis"), { id: "analysis", group: "Trading", name: "Trade Analysis (3:45 PM)", status: "ok", detail: "Every trading day is saved by itself at 3:45 PM, with the AI write-up · no day saved yet." });
+  analysis._save({ days: { "2026-12-30": { date: "2026-12-30" }, "2026-12-29": { date: "2026-12-29" } }, settings: { withAi: false }, auto: {} });
+  assert.equal((await get(ctx, "analysis")).detail, "Every trading day is saved by itself at 3:45 PM · last saved: 2026-12-30.");
+});
+
 test("not logged in: an error from 9:00 to 15:30 on a trading day, a reminder at any other time", async () => {
   let t = 0;
   const market = { ticker: null, mode: () => "none", status: () => ({ mode: "none", kite: { configured: true } }) };

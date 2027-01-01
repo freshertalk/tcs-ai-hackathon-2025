@@ -71,7 +71,7 @@ class LearnWatch {
     return this._sum;
   }
   /** How often levels of these kinds have held — for the level map. */
-  holdOf(/** @type {string} */ symbol, /** @type {string[]} */ sources, /** @type {{ at: number }} */ ctx = {}) {
+  holdOf(/** @type {string} */ symbol, /** @type {string[]} */ sources, /** @type {{ at?: number }} */ ctx = {}) {
     return holdOf(this.summary(), symbol, sources, ctx);
   }
   _aiLevels() {
@@ -116,7 +116,7 @@ class LearnWatch {
     /** @type {Set<string>} */ const set = new Set();
     try {
       const d = this.flight ? this.flight.day(date) : null;
-      if (d && d.available) d.flights.forEach((f) => set.add(f.symbol));
+      if (d && d.available) /** @type {Flight[]} */ (d.flights).forEach((f) => set.add(f.symbol));
     } catch (_) {
       /* no recording that day */
     }
@@ -141,10 +141,10 @@ class LearnWatch {
   async studyDate(/** @type {string} */ date) {
     const open = Date.parse(`${date}T03:45:00Z`);
     const close = Date.parse(`${date}T10:00:00Z`);
-    /** @type {Map<string, unknown>} */ const frames = new Map();
+    /** @type {Map<string, number[][]>} */ const frames = new Map();
     try {
       const d = this.flight ? this.flight.day(date) : null;
-      if (d && d.available) for (const f of d.flights) frames.set(f.symbol, [...(frames.get(f.symbol) || []), ...(f.snaps || [])]);
+      if (d && d.available) for (const f of /** @type {Flight[]} */ (d.flights)) frames.set(f.symbol, [...(frames.get(f.symbol) || []), ...(/** @type {number[][]} */ (f.snaps) || [])]);
     } catch (_) {
       /* no frames */
     }
@@ -159,7 +159,7 @@ class LearnWatch {
         const s = studyDay(bars, daily, { date, frames: frames.get(sym) });
         if (!s) continue;
         out.symbols[sym] = { counts: s.counts, touches: s.touches.length, unit: s.unit, money: s.money };
-        tests += s.touches.filter((/** @type {Shape} */ t) => t.outcome !== "none").length;
+        tests += s.touches.filter((/** @type {{ outcome: string }} */ t) => t.outcome !== "none").length;
       } catch (_) {
         failed += 1; // that stock is left out today
       }
@@ -174,7 +174,7 @@ class LearnWatch {
     // old days are let go
     const all = Object.keys(ix.days).sort();
     while (all.length > KEEP_DAYS) {
-      const old = all.shift();
+      const old = /** @type {string} */ (all.shift());
       this.docs.remove(dayDoc(old));
       delete ix.days[old];
       delete ix.version[old];
@@ -260,7 +260,7 @@ class LearnWatch {
     const today = istDate(now);
     if (!this.isTradingDay(today) || minuteOfDay(now) < 15 * 60 + 40) return;
     // 8 Dec 2026: the owner's hours (set by the app): minute bars are downloaded from 3:45 PM
-    if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
+    if (typeof /** @type {Held} */ (/** @type {unknown} */ (this)).downloadHold === "function" && /** @type {{ downloadHold: (now: number) => boolean }} */ (/** @type {unknown} */ (this)).downloadHold(now)) return;
     if (now - this._tryAt < 10 * 60000) return;
     const ix = this.docs.read(INDEX, null) || { days: {} };
     if (ix.days[today] !== undefined && !this._missing(today, { includeToday: false, again: true }).length) return; // nothing is due
@@ -295,10 +295,11 @@ module.exports = { LearnWatch, SECTION };
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
 /** @typedef {{ market: MarketService, docs: FileDocs, flight?: FlightDeck | null, trading?: TradingService | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ source: string, price: number, clock: string, from: string, outcome: string, trade: null, bucket: string, vol: string, stretch: string, band: string, book: null }} Shape */
 /** @typedef {NonNullable<NonNullable<ReturnType<LearnWatch["rebuild"]>>["summary"]>} RebuildSummary */
-/** @typedef {{ counts: Record<string, number>, touches: number, unit: number, money: Record<string, never> }} SymbolT */
+/** @typedef {{ counts: Record<string, unknown>, touches: number, unit: number, money: Record<string, unknown> }} SymbolT */
 /** @typedef {NonNullable<Awaited<ReturnType<LearnWatch["studyDate"]>>>} StudyDateOut */
-/** @typedef {{ available: boolean, reason?: string, aiLevels: AiLevelsOut, days?: number, from?: string, to?: string, stocks?: number, tests?: number, symbol?: string, note?: string, levels?: TableRow[], findings?: string[] }} ViewResult */
+/** @typedef {{ available: boolean, reason?: string, aiLevels: AiLevelsOut | null, days?: number, from?: string | null, to?: string | null, stocks?: number, tests?: number, symbol?: string | null, note?: string, levels?: TableRow[], findings?: string[] }} ViewResult */
 /** @typedef {NonNullable<ReturnType<LearnWatch["_aiLevels"]>>} AiLevelsOut */
 /** @typedef {{ date: string, symbols: number, tests: number, failed?: boolean }} StudyDateResult */
+/** @typedef {{ symbol: string, snaps?: unknown }} Flight one recorded flight of a day */
+/** @typedef {{ downloadHold?: (now: number) => boolean }} Held what app.js adds: true while nothing may be downloaded */

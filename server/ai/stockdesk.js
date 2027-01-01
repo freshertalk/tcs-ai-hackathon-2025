@@ -179,3 +179,4 @@ module.exports = { StockDesk, SYSTEM, SCHEMA };
 /** The research dossier for the stock, as stock-research.js gathered it. @typedef {Record<string, any>} Sections */
 /** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
 /** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: Shape[], setup?: string }} ChoicesResult */
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */

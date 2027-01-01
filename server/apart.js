@@ -126,7 +126,7 @@ module.exports = { runBeside, serve, barsPart, HandedStore };
 /** @typedef {import("./types/market").Bar} Bar */
 /** @typedef {Record<string, (m: any) => unknown>} On */
 /** @typedef {{ id: string, n: number, from: string, to: string, z: string }} Result */
-/** @typedef {{ record: (s: string) => Result, bars: (s: string) => Bar[], status: () => { stocks: number, running: boolean, fullTo: string } }} Store */
+/** @typedef {{ record?: (s: string) => Result, bars: (s: string) => Bar[] | null, status?: () => { stocks: number, running: boolean, fullTo: string | null } }} Store */
 /** @typedef {{ k: string, s: string, z?: string, bars?: Bar[] }} BarsPartResult */
 /** @typedef {{ k: string, level?: string, text?: string, message?: string, v?: unknown }} Msg */
 /** @typedef {(messages: AsyncGenerator<any>, send: (m: unknown) => unknown, log: Pick<Log, "log" | "error">) => Promise<unknown>} Work what comes over the pipe is each job's own JSON */

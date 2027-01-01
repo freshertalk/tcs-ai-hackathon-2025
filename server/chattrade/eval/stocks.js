@@ -4,6 +4,7 @@
 // leaves off Zerodha's intraday list, to test the refusal of stocks that cannot be traded intraday. NIFTYBEES is an ETF (off by
 // default in chat trading).
 
+/** @type {Record<string, [price: number, leverage: number | null, name: string]>} */
 const STOCKS = {
   SBIN: [800, 5, "STATE BANK OF INDIA"],
   HDFCBANK: [1700, 5, "HDFC BANK"],

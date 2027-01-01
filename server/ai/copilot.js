@@ -28,8 +28,8 @@ const FLAT_PCT = 0.05; // a move smaller than this, either way, is "flat"
 const MANUAL_GAP_SEC = 20; // "Ask now" may be pressed this often
 const KEEP_PER_SYMBOL = 20;
 const KEEP_SYMBOLS = 30;
-/** @type {Record<string, number | string>} */ const DEFAULTS = { minGapSec: 120, dailyCap: 80, refreshMin: 10, model: "" };
-/** @type {Record<string, number[]>} */ const LIMITS = { minGapSec: [30, 900], dailyCap: [1, 500], refreshMin: [0, 60] };
+/** @type {{ minGapSec: number, dailyCap: number, refreshMin: number, model: string }} */ const DEFAULTS = { minGapSec: 120, dailyCap: 80, refreshMin: 10, model: "" };
+/** @type {Record<"minGapSec" | "dailyCap" | "refreshMin", number[]>} */ const LIMITS = { minGapSec: [30, 900], dailyCap: [1, 500], refreshMin: [0, 60] };
 /** @type {Record<string, string>} */ const REASONS = {
   manual: "the trader asked for a reading",
   "switched-on": "the co-pilot was just switched on for this stock",
@@ -43,7 +43,7 @@ const KEEP_SYMBOLS = 30;
 const { num, r2, istDate } = require("../figures");
 const hhmm = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
-const bounded = /** @param {number | undefined} x @param {number[]} o1 @param {number} fallback */ (x, [lo, hi], fallback) => {
+const bounded = /** @param {unknown} x @param {number[]} o1 @param {number} fallback */ (x, [lo, hi], fallback) => {
   const v = Math.round(Number(x));
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 };
@@ -89,7 +89,7 @@ class Copilot {
   /* ------------------------------------------------------------- settings */
 
   settings() {
-    /** @type {Partial<NonNullable<typeof this.ai.store.data.settings.aiLive>>} */ const s = this.ai.store.data.settings.aiLive || {};
+    /** @type {Patch} */ const s = /** @type {{ aiLive?: Patch }} */ (/** @type {unknown} */ (this.ai.store.data.settings)).aiLive || {};
     return {
       minGapSec: bounded(s.minGapSec, LIMITS.minGapSec, DEFAULTS.minGapSec),
       dailyCap: bounded(s.dailyCap, LIMITS.dailyCap, DEFAULTS.dailyCap),
@@ -102,16 +102,16 @@ class Copilot {
 
   setSettings(/** @type {Patch} */ patch = {}) {
     if (patch.model !== undefined && patch.model !== "" && !this.ai.validModel(this.ai._provider(), patch.model)) throw new AiError("Unknown model for the AI company in use.", "invalid", 400);
-    for (const k of Object.keys(LIMITS)) {
+    for (const k of /** @type {(keyof typeof LIMITS)[]} */ (Object.keys(LIMITS))) {
       if (patch[k] === undefined) continue;
       const v = Number(patch[k]);
       if (!Number.isFinite(v) || v < LIMITS[k][0] || v > LIMITS[k][1]) throw new AiError(`"${k}" must be between ${LIMITS[k][0]} and ${LIMITS[k][1]}.`, "invalid", 400);
     }
     const next = { ...this.settings() };
-    for (const k of Object.keys(LIMITS)) if (patch[k] !== undefined) next[k] = Math.round(Number(patch[k]));
+    for (const k of /** @type {(keyof typeof LIMITS)[]} */ (Object.keys(LIMITS))) if (patch[k] !== undefined) next[k] = Math.round(Number(patch[k]));
     if (patch.model !== undefined) next.model = patch.model;
     this.ai.store.update((d) => {
-      d.settings.aiLive = next;
+      /** @type {{ aiLive?: unknown }} */ (/** @type {unknown} */ (d.settings)).aiLive = next;
     });
     return this.settings();
   }
@@ -226,7 +226,7 @@ class Copilot {
    * @param tape - { today, bars: [{ t: "HH:MM", o, … }] }
    * @returns true when something was scored
    */
-  _score(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {TapeOut} */ tape) {
+  _score(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {TapeOut | null | undefined} */ tape) {
     if (!tape || !tape.today || !Array.isArray(tape.bars) || tape.bars.length === 0) return false;
     const now = this.ai.now();
     let changed = false;
@@ -259,7 +259,7 @@ class Copilot {
     const state = this._load();
     if (this._due(state, symbol) && typeof this.ai.market.tape === "function") {
       try {
-        const t = await this.ai.market.tape(symbol, 1);
+        const t = await this.ai.market.tape(symbol, /** @type {string} */ (/** @type {unknown} */ (1)));
         if (t && t.available && this._score(state, symbol, t.tape)) this._save(state);
       } catch (_) {
         /* scored next time */
@@ -303,7 +303,7 @@ class Copilot {
     }
 
     const v = await market.verdict(symbol);
-    const day = v.available && v.day ? v.day : null;
+    const day = /** @type {LiveDay | null} */ (v.available && v.day ? v.day : null);
     if (v.source !== "kite" || !day || !day.available) {
       throw new AiError(`The co-pilot reads the live session only: it needs the market open and Zerodha connected.${day && day.reason ? ` (${day.reason})` : ""}`, "live_only", 409);
     }
@@ -312,24 +312,24 @@ class Copilot {
     let minute = null;
     if (typeof market.tape === "function") {
       try {
-        const t = await market.tape(symbol, 1);
-        if (t && t.available && t.tape.today) minute = t;
+        const t = await market.tape(symbol, /** @type {string} */ (/** @type {unknown} */ (1)));
+        if (t && t.available && /** @type {TapeOut} */ (t.tape).today) minute = t;
       } catch (_) {
         minute = null;
       }
     }
     if (minute && this._score(state, symbol, minute.tape)) this._save(state);
 
-    let flow = null;
+    let flow = /** @type {Flow | null} */ (null);
     try {
-      flow = typeof market.flowSnapshot === "function" ? market.flowSnapshot(symbol) : null;
+      flow = /** @type {Flow | null} */ (typeof market.flowSnapshot === "function" ? market.flowSnapshot(symbol) : null);
     } catch (_) {
       flow = null;
     }
     let india = null;
     if (typeof market.context === "function") {
       try {
-        const c = await market.context();
+        const c = /** @type {{ available?: boolean, tide?: unknown, nifty?: unknown, vix?: unknown }} */ (await market.context());
         if (c.available) india = { tide: c.tide, nifty: c.nifty, indiaVix: c.vix };
       } catch (_) {
         india = null;
@@ -370,16 +370,16 @@ class Copilot {
         tapeScore: day.tapeScore,
         marketAdjustment: day.marketAdj,
         factors: (day.factors || []).map((/** @type {Shape} */ f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })),
-        plan: day.plan ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
+        plan: day.plan ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((/** @type {{ price: number }} */ t) => t.price) } : null,
         triggers: day.triggers.shut ? null : { longAbove: day.triggers.long, shortBelow: day.triggers.short },
-        earlyWarnings: (day.early || []).map((e) => ({ against: e.against, text: e.text })),
+        earlyWarnings: (day.early || []).map((/** @type {{ against: string, text: string }} */ e) => ({ against: e.against, text: e.text })),
         weakening: Boolean(day.weakening),
         dailyTrend: day.withDaily,
         notes: day.notes || [],
       },
       rupeesMovedRecently: day.tapeSpeed || null,
       oneMinuteTape: fast ? { trend: fast.trend, structure: fast.structure, rsi: fast.rsi, last1minPct: fast.m1Pct, last5minPct: fast.m5Pct, last15minPct: fast.m15Pct, swingLow: fast.swingLow, swingHigh: fast.swingHigh, volumeLast5minVsSession: fast.volumeSurge } : null,
-      lastOneMinuteBars: minute ? { columns: ["time", "open", "high", "low", "close", "volume"], rows: minute.tape.bars.slice(-12).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) } : null,
+      lastOneMinuteBars: minute ? { columns: ["time", "open", "high", "low", "close", "volume"], rows: /** @type {TapeOut} */ (minute.tape).bars.slice(-12).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) } : null,
       orderBook: flow
         ? {
             bid: flow.bid,
@@ -405,10 +405,10 @@ class Copilot {
         : null,
       yourRecordToday: this._record(state).today,
       // the knowledge base's checks on this stock now (market/situation.js), with the rules behind them
-      knowledge: KC.forVerdict(v, india, { plan: day.plan && day.plan.targets && day.plan.targets.length ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, t1: day.plan.targets[0].price } : null }),
+      knowledge: KC.forVerdict(/** @type {Parameters<typeof KC.forVerdict>[0]} */ (/** @type {unknown} */ (v)), /** @type {Parameters<typeof KC.forVerdict>[1]} */ (india), /** @type {Parameters<typeof KC.forVerdict>[2]} */ ({ plan: day.plan && day.plan.targets && day.plan.targets.length ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, t1: day.plan.targets[0].price } : null })),
     };
 
-    const answer = await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" });
+    const answer = /** @type {Reply} */ (await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" }));
     const d = answer.data;
     /** @type {Read} */ const read = {
       id: crypto.randomBytes(6).toString("hex"),
@@ -442,7 +442,7 @@ class Copilot {
     state.reads[symbol] = [...(state.reads[symbol] || []), read].slice(-KEEP_PER_SYMBOL);
     const symbols = Object.keys(state.reads);
     if (symbols.length > KEEP_SYMBOLS) {
-      const lastAt = (/** @type {unknown} */ k) => Date.parse(state.reads[k][state.reads[k].length - 1].at);
+      const lastAt = (/** @type {string} */ k) => Date.parse(state.reads[k][state.reads[k].length - 1].at);
       symbols.sort((a, b) => lastAt(a) - lastAt(b)).slice(0, symbols.length - KEEP_SYMBOLS).forEach((k) => delete state.reads[k]);
     }
     this._save(state);
@@ -466,9 +466,15 @@ module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULT
 /** @typedef {NonNullable<ReturnType<Copilot["_load"]>>} LoadOut */
 /** @typedef {NonNullable<ReturnType<Copilot["settings"]>>} SettingsOut */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape */
-/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model: string, usage: UsageOfOut, outcome: null }} Read */
+/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model?: string, usage: Reply["usage"], outcome: null }} Read */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]["engine"]>} ViewReadEngine */
 /** @typedef {{ configured: boolean, now: string, settings: SettingsOut, model: string, usage: UsageOut, record: RecordOut, reads: (ViewRead | ReadReadsSBINRow)[], read?: ViewRead, skipped?: string, waitSec?: number }} ReadResult */
 /** @typedef {NonNullable<ReturnType<Copilot["_usage"]>>} UsageOut */
 /** @typedef {NonNullable<ReturnType<Copilot["_record"]>>} RecordOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]} ViewRead */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {NonNullable<Awaited<ReturnType<MarketService["verdict"]>>["day"]>} VerdictDay */
+/** A live day that is available has these. @typedef {VerdictDay & { session: NonNullable<VerdictDay["session"]>, movement: NonNullable<VerdictDay["movement"]>, triggers: NonNullable<VerdictDay["triggers"]> }} LiveDay */
+/** @typedef {NonNullable<ReturnType<MarketService["flowSnapshot"]>>} FlowSnap */
+/** @typedef {FlowSnap & { lean: NonNullable<FlowSnap["lean"]> }} Flow */
+/** @typedef {import("./client").Answer & { usage: { inputTokens: number, outputTokens: number } }} Reply */

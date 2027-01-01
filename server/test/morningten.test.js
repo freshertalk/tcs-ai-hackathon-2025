@@ -145,9 +145,14 @@ test("the ten are chosen only from the NIFTY 100, while the model still learns f
   // the "NIFTY 100" here: twenty of the quieter stocks and two of the far-moving banks
   const hundred = ["SBIN", "AXISBANK", ...Array.from({ length: 20 }, (_, j) => `S${j}`)];
   const b = boot({ pickFrom: () => hundred.map((x) => x.toLowerCase()) });
+  // 1 Jan 2027: what the day's delivery says ("accumulation") was asked for under a name it never had, and no stock showed it
+  const { readingOf } = require("../market/delivery");
+  const day = { changePct: 3, delivPct: 62, avgDelivPct: 45, volume: 2e6, avgVolume: 1e6 };
+  b.ten.delivery = { forSymbol: () => ({ available: true, asOf: "2023-09-08", avgDelivPct: 45, last: { delivPct: 62, vsAvgDelivery: 1.38 }, reading: readingOf(day) }) };
   await b.ten.night({ trigger: "a test" });
   const rec = b.ten.list(MON);
   assert.equal(rec.picks.length, 10);
+  assert.deepEqual(rec.picks[0].delivery, { pct: 62, avgPct: 45, vsAvg: 1.38, asOf: "2023-09-08", reading: "accumulation" });
   for (const p of [...rec.picks, ...rec.reserves]) assert.ok(hundred.includes(p.symbol), `${p.symbol} is not in the NIFTY 100`);
   assert.ok(!["HDFCBANK", "ICICIBANK", "KOTAKBANK", "INDUSINDBK"].some((x) => rec.picks.some((p) => p.symbol === x)), "the banks outside the list are never picked, however far they move");
   assert.deepEqual(rec.universe.pickFrom, { name: "NIFTY 100", members: 22, ranked: rec.universe.pickFrom.ranked });

@@ -19,7 +19,7 @@ const SKIP = /node_modules|[\\/]test$|[\\/]data$|[\\/]perf$|[\\/]eval$|[\\/]buil
 const SOURCE = /\.(js|jsx)$/;
 const TEST = /\.test\.jsx?$/;
 
-function walk(dir, each) {
+function walk(/** @type {string} */ dir, /** @type {(p: string, name: string) => void} */ each) {
   if (!fs.existsSync(dir)) return;
   for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, f.name);
@@ -28,7 +28,7 @@ function walk(dir, each) {
     } else each(p, f.name);
   }
 }
-function countIn(dir, re) {
+function countIn(/** @type {string} */ dir, /** @type {RegExp} */ re) {
   let n = 0;
   walk(dir, (p, name) => {
     if (SOURCE.test(name) && !TEST.test(name)) n += (fs.readFileSync(p, "utf8").match(re) || []).length;
@@ -59,8 +59,8 @@ function sourceCounts(root = ROOT) {
 }
 
 /** The production build's download weight, gzip level 9, in KB. */
-function buildWeight(dir) {
-  const files = [];
+function buildWeight(/** @type {string} */ dir) {
+  /** @type {{ kind: string, name: string, gz: number }[]} */ const files = [];
   for (const kind of ["js", "css"]) {
     const d = path.join(dir, "static", kind);
     if (!fs.existsSync(d)) continue;
@@ -71,15 +71,15 @@ function buildWeight(dir) {
     }
   }
   if (!files.length) throw new Error(`No build found in ${dir} (run "npm run build" first, or pass the build's folder).`);
-  const kb = (n) => Math.round((n / 1024) * 10) / 10;
-  const sum = (kind) => kb(files.filter((f) => f.kind === kind).reduce((s, f) => s + f.gz, 0));
-  const largest = (kind) => kb(Math.max(0, ...files.filter((f) => f.kind === kind).map((f) => f.gz)));
-  const main = (kind) => kb((files.find((f) => f.kind === kind && /^main\./.test(f.name)) || { gz: 0 }).gz);
+  const kb = (/** @type {number} */ n) => Math.round((n / 1024) * 10) / 10;
+  const sum = (/** @type {string} */ kind) => kb(files.filter((f) => f.kind === kind).reduce((s, f) => s + f.gz, 0));
+  const largest = (/** @type {string} */ kind) => kb(Math.max(0, ...files.filter((f) => f.kind === kind).map((f) => f.gz)));
+  const main = (/** @type {string} */ kind) => kb((files.find((f) => f.kind === kind && /^main\./.test(f.name)) || { gz: 0 }).gz);
   return { jsAllKb: sum("js"), cssAllKb: sum("css"), jsMainKb: main("js"), cssMainKb: main("css"), jsLargestChunkKb: largest("js"), cssLargestChunkKb: largest("css"), sourceMaps: fs.readdirSync(path.join(dir, "static", "js")).filter((f) => f.endsWith(".map")).length };
 }
 
 /** @returns [{ key, value, limit, ok }] for every budget that has a measurement */
-function check(measured, budgets) {
+function check(/** @type {Record<string, number>} */ measured, /** @type {Record<string, number>} */ budgets) {
   return Object.keys(budgets)
     .filter((k) => k in measured)
     .map((k) => ({ key: k, value: measured[k], limit: budgets[k], ok: measured[k] <= budgets[k] }));

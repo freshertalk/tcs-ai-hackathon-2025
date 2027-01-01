@@ -49,16 +49,16 @@ const slugOf = (/** @type {string} */ email) => {
   const e = String(email || "").toLowerCase();
   return `${e.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)}-${crypto.createHash("sha1").update(e).digest("hex").slice(0, 8)}`;
 };
-const pick = /** @param {string | undefined} v @param {string[]} list @param {string} fallback */ (v, list, fallback) => (list.includes(v) ? v : fallback);
+const pick = /** @param {string | undefined} v @param {string[]} list @param {string} fallback */ (v, list, fallback) => (list.includes(/** @type {string} */ (v)) ? /** @type {string} */ (v) : fallback);
 const bool = /** @param {string | boolean | undefined} v @param {boolean} fallback */ (v, fallback) => (typeof v === "boolean" ? v : fallback);
-const uniqViews = /** @param {(string | number)[]} [list] */ (list) => [...new Set((Array.isArray(list) ? list : []).filter((x) => VIEWS.includes(x)))];
+const uniqViews = /** @param {string[]} [list] */ (list) => [...new Set((Array.isArray(list) ? list : []).filter((x) => VIEWS.includes(x)))];
 
 /** Whatever was stored or sent, as a complete, valid set of preferences. */
 function clean(/** @type {Input | null} */ input) {
-  const p = input && typeof input === "object" ? input : {};
-  const nav = p.nav && typeof p.nav === "object" ? p.nav : {};
-  const desk = p.desk && typeof p.desk === "object" ? p.desk : {};
-  const home = p.home && typeof p.home === "object" ? p.home : {};
+  const p = input && typeof input === "object" ? input : /** @type {Input} */ ({});
+  const nav = p.nav && typeof p.nav === "object" ? p.nav : /** @type {Partial<NonNullable<Input["nav"]>>} */ ({});
+  const desk = p.desk && typeof p.desk === "object" ? p.desk : /** @type {Partial<NonNullable<Input["desk"]>>} */ ({});
+  const home = p.home && typeof p.home === "object" ? p.home : /** @type {Partial<Home>} */ ({});
   const hidden = uniqViews(nav.hidden).filter((v) => v !== "analyzer"); // the Desk is the way in: it cannot be hidden
   const start = pick(p.start, VIEWS, DEFAULTS.start);
   return {
@@ -71,13 +71,13 @@ function clean(/** @type {Input | null} */ input) {
     nav: { order: uniqViews(nav.order), hidden },
     start: hidden.includes(start) ? DEFAULTS.start : start, // a hidden workspace cannot be where the terminal opens
     desk: { board: bool(desk.board, DEFAULTS.desk.board), dock: pick(desk.dock, OPTIONS.dock, DEFAULTS.desk.dock), chart: pick(desk.chart, OPTIONS.chart, DEFAULTS.desk.chart) },
-    home: Object.fromEntries(Object.entries(DEFAULTS.home).map(([k, v]) => [k, bool(home[k], v)])),
+    home: /** @type {Home} */ (/** @type {unknown} */ (Object.fromEntries(Object.entries(DEFAULTS.home).map(([k, v]) => [k, bool(home[/** @type {keyof Home} */ (k)], v)])))),
   };
 }
 
 /** A change laid over what is there: only the parts that were sent move. */
 function merge(/** @type {CleanOut} */ cur, /** @type {Patch} */ patch) {
-  const p = patch && typeof patch === "object" ? patch : {};
+  const p = patch && typeof patch === "object" ? patch : /** @type {Patch} */ ({});
   return clean({
     ...cur,
     ...p,
@@ -95,6 +95,7 @@ class Prefs {
   _name(/** @type {string} */ email) {
     return `prefs/${slugOf(email)}.json`;
   }
+  /** @returns {CleanOut} */
   get(/** @type {string} */ email) {
     const raw = this.docs.read(this._name(email), null);
     // once: compact became the default on 24 Nov 2026, and a record saved before then carries the old default
@@ -140,4 +141,4 @@ module.exports = { Prefs, clean, merge, DEFAULTS, OPTIONS, VIEWS };
 /** @typedef {{ theme?: string, accent?: string, text?: string, density?: string, motion?: boolean, privacy?: boolean, nav?: { order: string[], hidden?: string[] }, start?: string, desk?: { board: boolean, dock: string, chart: string }, home?: Home, v?: number }} Input */
 /** @typedef {{ status: boolean, today: boolean, workspaces: boolean, market: boolean, account: boolean, briefing: boolean, picks: boolean, analytics: boolean, bench: boolean, cockpit: boolean }} Home */
 /** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
-/** @typedef {{ theme?: string, accent?: string, nav: { order: string[], hidden?: string[] }, start: string }} Patch */
+/** @typedef {{ theme?: string, accent?: string, nav?: { order?: string[], hidden?: string[] }, desk?: Input["desk"], home?: Partial<Home>, start?: string }} Patch */

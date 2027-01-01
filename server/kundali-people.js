@@ -52,19 +52,19 @@ const words = /** @param {string | undefined} s @param {number} max */ (s, max) 
 
 /** What the form sent, checked: the birth and what was told about the person. Throws with a sentence for the page. */
 function readInput(/** @type {Shape} */ x, /** @type {number} */ now) {
-  const b = x && typeof x === "object" ? x : {};
+  const b = /** @type {Shape} */ (x && typeof x === "object" ? x : {});
   const name = words(b.name, 80);
   if (!name) throw new PeopleError("नाम लिखें।");
   if (!GENDERS.includes(b.gender)) throw new PeopleError("लिंग चुनें।");
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b.date || ""));
   const ymd = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-  const real = ymd && new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2]));
+  const real = /** @type {Date} */ (ymd && new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2])));
   if (!ymd || real.getUTCMonth() + 1 !== ymd[1] || real.getUTCDate() !== ymd[2]) throw new PeopleError("जन्म तिथि सही नहीं है।");
   if (ymd[0] < 1900) throw new PeopleError("जन्म वर्ष 1900 या उसके बाद का होना चाहिए।");
   const sure = ["exact", "about", "unknown"].includes(b.timeKind) ? b.timeKind : "exact";
   const time = String(b.time || "");
   if (sure !== "unknown" && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new PeopleError("जन्म समय लिखें, या “पता नहीं” चुनें।");
-  const p = b.place && typeof b.place === "object" ? b.place : {};
+  const p = /** @type {{ name?: string, lat?: number | string | null, lon?: number | string | null, zone?: string }} */ (b.place && typeof b.place === "object" ? b.place : {});
   const lat = Number(p.lat);
   const lon = Number(p.lon);
   if (p.lat === "" || p.lon === "" || p.lat === null || p.lon === null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 66 || Math.abs(lon) > 180) throw new PeopleError("जन्म स्थान सूची से चुनें, या अक्षांश और देशांतर भरें (अक्षांश 66° तक)।");
@@ -73,7 +73,7 @@ function readInput(/** @type {Shape} */ x, /** @type {number} */ now) {
   const input = {
     name, gender: b.gender, ymd, time: sure === "unknown" ? "" : time, timeKnown: sure !== "unknown", timeSure: sure === "exact",
     place: { name: words(p.name, 120) || "जन्म स्थान", lat: Math.round(lat * 10000) / 10000, lon: Math.round(lon * 10000) / 10000, zone },
-    marital: MARITAL.includes(b.marital) ? b.marital : "", work: words(b.work, 80),
+    marital: MARITAL.includes(/** @type {string} */ (b.marital)) ? b.marital : "", work: words(b.work, 80),
     concerns: (Array.isArray(b.concerns) ? b.concerns : []).filter((/** @type {string} */ c) => CONCERNS.includes(c)).slice(0, 8),
     questions: (Array.isArray(b.questions) ? b.questions : []).map((/** @type {string} */ q) => words(q, 300)).filter(Boolean).slice(0, 3),
   };
@@ -102,7 +102,7 @@ function readInput(/** @type {Shape} */ x, /** @type {number} */ now) {
 const say = (/** @type {string} */ code, /** @type {string} */ company = "") => (SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।").replace(/\{c\}/g, company || "इस कंपनी");
 
 /* ------------------------------------------------------------------ the chart and its reading, as one page */
-const byKey = (/** @type {ListRow[]} */ list) => new Map((list || []).map((x) => [x.key, x]));
+const byKey = /** @template {{ key: string }} T @param {T[] | undefined} list */ (list) => new Map((list || []).map((x) => [x.key, x]));
 /**
  * The chart as the page shows it: its figures, then the reading by rule (jyotish/phal.js: always there, no AI), then whatever
  * an AI wrote, part by part, in the place of the same part. The chart's own figures are never touched.
@@ -111,14 +111,14 @@ const byKey = (/** @type {ListRow[]} */ list) => new Map((list || []).map((x) =>
 const ageOn = (/** @type {number[]} */ ymd, /** @type {number[]} */ today) => Math.max(0, today[0] - ymd[0] - (today[1] * 100 + today[2] < ymd[1] * 100 + ymd[2] ? 1 : 0));
 function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @type {number[]} */ today = istDate(Date.now())) {
   const c = JSON.parse(JSON.stringify(chart));
-  const parts = (rec.reading && rec.reading.parts) || {};
-  const got = (/** @type {string} */ id) => (parts[id] && parts[id].data) || null;
+  const parts = /** @type {Parts & Record<string, Saar | undefined>} */ ((rec.reading && rec.reading.parts) || {});
+  const got = (/** @type {string} */ id) => (parts[id] && /** @type {Saar} */ (parts[id]).data) || null;
   /** @type {Partial<NonNullable<typeof rec.input>>} */ const input = rec.input || {};
   const age = ageOn(chart.birth.ymd, today);
   const wanted = PARTS.flatMap((p) => topicsOf(p, { age, timeKnown: chart.birth.timeKnown !== false }).map((t) => [p.id, t]));
   /** @type {Own | null} */ let own = null;
   try {
-    own = builtIn(chart, input, today);
+    own = /** @type {Own} */ (/** @type {unknown} */ (builtIn(/** @type {import("./jyotish/lens").Chart} */ (/** @type {unknown} */ (chart)), /** @type {Parameters<typeof builtIn>[1]} */ (input), today)));
   } catch (err) {
     console.error("[kundali] built-in reading", err && err.message); // the page still shows the chart and what an AI wrote
   }
@@ -131,8 +131,8 @@ function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @ty
     c.year = own.year;
     c.sadesati.text = own.sadesati;
     c.yogas.forEach((/** @type {Yoga} */ y, /** @type {number} */ k) => Object.assign(y, own.yogas[k] || {}));
-    c.doshas.forEach((/** @type {Dosha} */ d, /** @type {number} */ k) => (d.detail = [d.detail, own.doshas[k]].filter(Boolean)));
-    c.remedies.forEach((/** @type {Remedy} */ r) => (r.aacharan = own.aacharan[r.id] || []));
+    c.doshas.forEach((/** @type {Dosha} */ d, /** @type {number} */ k) => (d.detail = /** @type {string[]} */ ([d.detail, /** @type {Own} */ (own).doshas[k]].filter(Boolean))));
+    c.remedies.forEach((/** @type {Remedy} */ r) => (r.aacharan = /** @type {Record<string, string[]>} */ (/** @type {Own} */ (own).aacharan)[r.id] || []));
     c.steps = own.steps;
     c.answers = (input.questions || []).map((q, i) => ({ q, a: own.answers[i] || "" })).filter((a) => a.q && a.a);
     c.rin = own.rin;
@@ -140,7 +140,7 @@ function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @ty
   }
   try {
     // the year that holds today, the ten after it and the next thirty days: by calculation and rule, as of noon in India
-    const varsh = varshOf(chart, today, Date.UTC(today[0], today[1] - 1, today[2], 6, 30));
+    const varsh = varshOf(/** @type {import("./jyotish/lens").Chart} */ (/** @type {unknown} */ (chart)), today, Date.UTC(today[0], today[1] - 1, today[2], 6, 30));
     if (varsh) c.varsh = varsh;
   } catch (err) {
     console.error("[kundali] varshphal", err && err.message);
@@ -149,11 +149,11 @@ function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @ty
   if (saar) {
     c.keyPoints = saar.saar;
     c.message = saar.sandesh;
-    if (saar.bhav) c.houses.forEach((/** @type {House} */ h) => (h.text = saar.bhav[`b${h.n}`] || h.text || ""));
+    if (saar.bhav) c.houses.forEach((/** @type {House} */ h) => (h.text = /** @type {Record<string, string>} */ (/** @type {unknown} */ (saar.bhav))[`b${h.n}`] || h.text || ""));
   }
-  const written = (/** @type {string} */ p, /** @type {string} */ t) => got(p) && got(p)[t] && got(p)[t].paras && got(p)[t].paras.length;
+  const written = (/** @type {string} */ p, /** @type {string} */ t) => got(p) && /** @type {Written} */ (got(p))[t] && /** @type {{ paras?: string[] }} */ (/** @type {Written} */ (got(p))[t]).paras && /** @type {{ paras: string[] }} */ (/** @type {Written} */ (got(p))[t]).paras.length;
   c.analysis = wanted
-    .map(([p, t]) => (written(p, t) ? { id: t, title: TOPICS[t][0], ...got(p)[t], src: "एआई" } : own && own.topics[t] ? { id: t, title: TOPICS[t][0], ...own.topics[t] } : null))
+    .map(([p, t]) => (written(p, t) ? { id: t, title: TOPICS[t][0], .../** @type {Written} */ (got(p))[t], src: "एआई" } : own && own.topics[t] ? { id: t, title: TOPICS[t][0], ...own.topics[t] } : null))
     .filter(Boolean);
   const time = got("samay");
   const from = (time && parts.samay.asOf) || null; // the day this part was written for: its keys count from it
@@ -190,7 +190,7 @@ function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @ty
     const d = byKey(upay.dosh);
     c.doshas.forEach((/** @type {Dosha} */ v, /** @type {number} */ k) => {
       const s = d.get(`d${k + 1}`);
-      if (s && s.text) v.detail = [].concat(v.detail || [], s.text);
+      if (s && s.text) v.detail = /** @type {string[]} */ ([]).concat(v.detail || [], s.text);
     });
     const gr = byKey(upay.grah);
     c.remedies.forEach((/** @type {Remedy} */ r) => {
@@ -211,7 +211,7 @@ function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @ty
     rules: ["एक समय में एक ही उपाय आरंभ करें और उसे कम से कम 40 दिन निभाएँ।", "उपाय कर्म का विकल्प नहीं है: इलाज डॉक्टर से, कानूनी काम वकील से, और ऋण की योजना बैंक से बात करके बनाएँ।", "उधार लेकर कोई पूजा, रत्न या अनुष्ठान न करें।"],
   };
   c.wrote = Object.fromEntries(PARTS.map((p) => [p.id, got(p.id) ? "एआई" : own ? SRC : ""]));
-  const checks = Object.values(parts).map((p) => p.checked).filter(Boolean);
+  const checks = /** @type {{ claims: number, removed: number }[]} */ (Object.values(parts).map((p) => /** @type {Saar} */ (p).checked).filter(Boolean));
   if (checks.length) {
     const claims = checks.reduce((a, x) => a + x.claims, 0);
     const removed = checks.reduce((a, x) => a + x.removed, 0);
@@ -228,7 +228,7 @@ class People {
     this.build = build;
     this.log = log;
     this.wait = wait; // between two tries of one part
-    /** @type {Map<string, unknown>} */ this.jobs = new Map(); // id → { stop } while a reading is being written
+    /** @type {Map<string, Job>} */ this.jobs = new Map(); // id → { stop } while a reading is being written
   }
 
   _all() {
@@ -258,7 +258,7 @@ class People {
   }
   /** The model the Kundali uses with a company: the one last picked here, else the first that company offers. */
   _modelFor(/** @type {string} */ pid, /** @type {PickedOut} */ picked = this._picked()) {
-    const list = this.ai.modelsFor(pid);
+    const list = /** @type {AiService} */ (this.ai).modelsFor(pid);
     const own = picked.models[pid];
     return own && list.some((m) => m.id === own) ? own : list.length ? list[0].id : "";
   }
@@ -273,7 +273,7 @@ class People {
     const picked = this._picked();
     const companies = COMPANY_ORDER.filter((pid) => providerOf(pid) && !isFree(pid)).map((pid) => {
       const models = ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id, usd: costOf({ provider: pid, model: m.id, usage: TOKENS }).usd }));
-      return { id: pid, name: providerOf(pid).name, ready: Boolean(ai._key(pid)), model: this._modelFor(pid, picked), models };
+      return { id: pid, name: /** @type {{ name: string }} */ (providerOf(pid)).name, ready: Boolean(/** @type {AiService} */ (ai)._key(pid)), model: this._modelFor(pid, picked), models };
     });
     const lead = companies.find((c) => c.ready && c.id === picked.provider) || companies.find((c) => c.ready);
     return { companies, provider: lead ? lead.id : "" };
@@ -297,10 +297,10 @@ class People {
       running: live, company: by ? g.company || "" : "", provider: old ? "" : g.provider || "", model: old ? "" : g.model || "", modelName: by ? g.modelName || "" : "", at: by ? g.at || null : null,
       usd: typeof g.usd === "number" ? g.usd : null, note: by ? g.note || "" : "",
       parts: PARTS.map((p) => {
-        const x = (g.parts || {})[p.id] || {};
+        const x = /** @type {Partial<Saar>} */ (/** @type {Record<string, Saar | undefined>} */ (g.parts || {})[p.id] || {});
         const was = x.state === "running" && !live ? "stopped" : x.state || "none";
         const state = old && !x.data && (was === "failed" || was === "stopped") ? "none" : was;
-        return { id: p.id, title: p.title, state, has: Boolean(x.data), ...(state === "failed" || state === "stopped" ? { message: say(state === "stopped" ? "stopped" : x.code, g.company) } : {}) };
+        return { id: p.id, title: p.title, state, has: Boolean(x.data), ...(state === "failed" || state === "stopped" ? { message: say(state === "stopped" ? "stopped" : /** @type {string} */ (x.code), g.company) } : {}) };
       }),
     };
   }
@@ -334,7 +334,7 @@ class People {
     if (old && this.jobs.has(old.id)) throw new PeopleError("फलादेश लिखा जा रहा है। पूरा होने के बाद विवरण बदलें।", "busy", 409);
     const chart = await this.build(input, this.now());
     const at = new Date(this.now()).toISOString();
-    /** @type {Rec} */ const r = { id: old ? old.id : crypto.randomBytes(8).toString("hex"), saved: old ? old.saved : false, createdAt: old ? old.createdAt : at, by, input, chart, reading: null };
+    const r = /** @type {Rec} */ (/** @type {unknown} */ ({ id: old ? old.id : crypto.randomBytes(8).toString("hex"), saved: old ? old.saved : false, createdAt: old ? old.createdAt : at, by, input, chart, reading: null }));
     this._put(r);
     // the oldest drafts make room; a saved one is only ever removed by hand
     const drafts = this._all().filter((x) => !x.saved && x.id !== r.id && !this.jobs.has(x.id)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -342,7 +342,7 @@ class People {
     if (extra.length) this.docs.removeItems(NAME, extra);
     return r.id;
   }
-  save(/** @type {string} */ id, /** @type {{ saved: boolean, name: string }} */ { saved, name } = {}) {
+  save(/** @type {string} */ id, /** @type {{ saved?: boolean, name?: string }} */ { saved, name } = {}) {
     const r = this._get(id);
     const next = { ...r };
     if (name !== undefined) {
@@ -370,7 +370,7 @@ class People {
    * Start writing. Answers at once; the parts arrive one by one (each publishes the "kundali" topic as it is stored).
    * @param only the parts to write again; by default all of them
    */
-  read(/** @type {string} */ id, /** @type {{ provider?: string, model?: string, only?: null }} */ { provider = "", model = "", only = null } = {}) {
+  read(/** @type {string} */ id, /** @type {{ provider?: string, model?: string, only?: string[] | null }} */ { provider = "", model = "", only = null } = {}) {
     const r = this._get(id);
     if (this.jobs.has(r.id)) throw new PeopleError("फलादेश पहले से लिखा जा रहा है।", "busy", 409);
     if (this.jobs.size >= 2) throw new PeopleError("एक साथ दो कुंडलियों का फलादेश ही लिखा जा सकता है। थोड़ा रुकें।", "busy", 409);
@@ -395,7 +395,7 @@ class People {
     };
     this._put({ ...r, reading });
     this._pick(provider, m); // remembered for the Kundali alone
-    const job = { stop: false };
+    /** @type {Job} */ const job = { stop: false };
     this.jobs.set(r.id, job);
     // Only the company and model that were picked write, the first time and every time a part is asked again. Until
     // 29 Dec 2026 another company with a saved key took over when the picked one refused; the owner wants the picked one
@@ -412,15 +412,15 @@ class People {
     const keep = (/** @type {string} */ part, /** @type {Saar} */ value, /** @type {AskInTurnRUsage[] | null} */ usage) => {
       const r = rec();
       if (!r || !r.reading || job.stop) return;
-      const cost = (usage || []).map((u) => costOf({ provider: who.provider, model: who.model, usage: u })).reduce((a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
+      const cost = (usage || []).map((u) => costOf({ provider: who.provider, model: who.model, usage: u })).reduce((/** @type {number | null} */ a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
       this._put({ ...r, reading: { ...r.reading, usd: r.reading.usd === null || cost === null ? null : Math.round((r.reading.usd + cost) * 10000) / 10000, parts: { ...r.reading.parts, [part]: value } } });
     };
     const lane = async () => {
       while (queue.length && !job.stop) {
         const pid = queue.shift();
         const part = PARTS.find((p) => p.id === pid);
-        const had = (rec()?.reading || { parts: {} }).parts[pid] || {};
-        const failed = (/** @type {string} */ code) => keep(pid, { ...had, state: "failed", code }, null);
+        const had = /** @type {Record<string, Saar | undefined>} */ ((rec()?.reading || { parts: {} }).parts)[/** @type {string} */ (pid)] || {};
+        const failed = (/** @type {string} */ code) => keep(/** @type {string} */ (pid), { ...had, state: "failed", code }, null);
         for (let tries = 0; ; tries += 1) {
           if (dead) {
             failed(dead);
@@ -429,8 +429,8 @@ class People {
           try {
             const chart = rec()?.chart;
             if (!chart) return;
-            const a = await readPart({ ai: this.ai, provider: who.provider, model: who.model, chart, facts, part });
-            keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage);
+            const a = await readPart({ ai: /** @type {Parameters<typeof readPart>[0]["ai"]} */ (/** @type {unknown} */ (this.ai)), provider: who.provider, model: who.model, chart, facts, part: /** @type {NonNullable<typeof part>} */ (part) });
+            keep(/** @type {string} */ (pid), { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage);
             break;
           } catch (err) {
             const code = (err && err.code) || "upstream";
@@ -483,6 +483,8 @@ module.exports = { People, PeopleError, withReading, readInput, NAME, topicsOf }
 /** @typedef {NonNullable<ReturnType<typeof readInput>>} ReadInputOut */
 /** @typedef {{ name: string, gender: string, date: string, time: string, timeKind: string, place: Place, marital?: string, work?: string, concerns?: string[], questions?: string[], id?: string, read?: { provider: string, model: string } }} Shape */
 /** @typedef {{ name: string, lat: number, lon: number, zone: string, title?: string, detail?: string }} Place */
+/** @typedef {{ stop: boolean, done?: Promise<unknown> }} Job */
+/** @typedef {Record<string, { paras?: string[] } | undefined>} Written */
 /** @typedef {{ key: string, text?: string, when?: string, aacharan: string[] }} ListRow */
 /** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: unknown[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala?: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: unknown[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[] }} Chart */
 /** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */

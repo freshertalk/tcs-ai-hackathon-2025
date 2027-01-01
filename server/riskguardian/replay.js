@@ -22,8 +22,8 @@ const adaptive = (/** @type {Params} */ params, /** @type {string} */ name = "ad
 function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty, /** @type {boolean} */ long = true, /** @type {string} */ exchange = "NSE") {
   const buy = (long ? entry : exit) * qty;
   const sell = (long ? exit : entry) * qty;
-  const p = chargeParts({ exchange, turnoverBuy: buy, turnoverSell: sell, intraday: true });
-  return p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + p.dp;
+  const p = chargeParts(/** @type {Parameters<typeof chargeParts>[0]} */ (/** @type {unknown} */ ({ exchange, turnoverBuy: buy, turnoverSell: sell, intraday: true })));
+  return p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + Number(p.dp);
 }
 
 /**
@@ -33,7 +33,7 @@ function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @ty
  * @param o - { slipPct = 0.02, notional = 100000, tick = 0.05, spreadPct = 0.03, cas = true, lead = 0 (minutes before the exit minute), exitMin }
  * @returns the trade's result, or null when there was no bar left to trade on
  */
-function simulate(/** @type {Frame} */ frame, /** @type {{ i: number, side: string }} */ trade, /** @type {AdaptiveOut | FixedOut} */ model, /** @type {Record<string, never>} */ o = {}) {
+function simulate(/** @type {Frame} */ frame, /** @type {{ i: number, side: string, price?: number, qty?: number }} */ trade, /** @type {AdaptiveOut | FixedOut} */ model, /** @type {SimOpts} */ o = {}) {
   const bars = frame.bars;
   const side = trade.side === "short" ? "short" : "long";
   const s = side === "short" ? -1 : 1;
@@ -46,18 +46,18 @@ function simulate(/** @type {Frame} */ frame, /** @type {{ i: number, side: stri
   let endI = -1;
   for (let j = e; j < d.hi; j++) if (M.istMinute(bars[j].t) + frame.minutes <= exitMin) endI = j;
   if (endI < e) return null;
-  const entry = trade.price > 0 ? trade.price : M.toTick(bars[e].o * (1 + s * slip), tick, s);
-  const qty = trade.qty > 0 ? trade.qty : Math.max(1, Math.floor((o.notional || 100000) / entry));
+  const entry = Number(trade.price) > 0 ? /** @type {number} */ (trade.price) : M.toTick(bars[e].o * (1 + s * slip), tick, s);
+  const qty = Number(trade.qty) > 0 ? /** @type {number} */ (trade.qty) : Math.max(1, Math.floor((o.notional || 100000) / entry));
   const cost1 = costOf(entry, entry, qty, s > 0) / qty;
   const sp = ((o.spreadPct === undefined ? 0.03 : o.spreadPct) / 100) * entry;
   const extra = (/** @type {number} */ j) => ({ tick, costPerShare: cost1, bid: bars[j].c - sp / 2, ask: bars[j].c + sp / 2, minutesLeft: exitMin - (M.istMinute(bars[j].t) + frame.minutes) });
 
-  let st;
+  /** @type {import("./trail").State} */ let st;
   if (model.kind === "fixed") {
-    const stop = M.toTick(entry * (1 - (s * model.pct) / 100), tick, -s);
-    st = { stop, initialStop: stop, peak: entry, R: Math.abs(entry - stop), unit: frame.atr[trade.i] || null, stage: "fixed" };
+    const stop = M.toTick(entry * (1 - (s * /** @type {number} */ (model.pct)) / 100), tick, -s);
+    st = /** @type {import("./trail").State} */ ({ stop, initialStop: stop, peak: entry, R: Math.abs(entry - stop), unit: frame.atr[trade.i] || null, stage: "fixed" });
   } else {
-    st = T.start({ side, entry, qty, entryAt: bars[e].t }, C.at(frame, trade.i, side, { ...extra(trade.i), last: entry }), model.params);
+    st = T.start({ side, entry, qty, entryAt: bars[e].t }, /** @type {TrailCtx} */ (/** @type {unknown} */ (C.at(frame, trade.i, side, { ...extra(trade.i), last: entry }))), model.params);
   }
   const first = st.stop;
   const R = st.R;
@@ -85,11 +85,11 @@ function simulate(/** @type {Frame} */ frame, /** @type {{ i: number, side: stri
       break;
     }
     if (model.kind === "fixed") {
-      const next = M.toTick(peak * (1 - (s * model.pct) / 100), tick, -s);
+      const next = M.toTick(peak * (1 - (s * /** @type {number} */ (model.pct)) / 100), tick, -s);
       st.stop = s > 0 ? Math.max(st.stop, next) : Math.min(st.stop, next);
       st.peak = peak;
     } else {
-      st = T.step(st, C.at(frame, j, side, extra(j)), model.params);
+      st = T.step(st, /** @type {TrailCtx} */ (/** @type {unknown} */ (C.at(frame, j, side, extra(j)))), model.params);
       if (st.book && st.book.qty < left) {
         const px = M.toTick(b.c * (1 - s * slip), tick, -s);
         booked += (px - entry) * s * st.book.qty;
@@ -226,17 +226,15 @@ module.exports = { fixed, adaptive, costOf, simulate, summarize, breakouts, from
 /** @typedef {import("./profile").TableOut} TableOut */
 /** @typedef {import("./trail").CleanParamsOut} CleanParamsOut */
 /** @typedef {NonNullable<ReturnType<typeof summarize>>} SummarizeOut */
-/** @typedef {NonNullable<ReturnType<typeof adaptive>> & { pct: number }} AdaptiveOut */
+/** @typedef {NonNullable<ReturnType<typeof adaptive>> & { pct?: undefined }} AdaptiveOut */
 /** @typedef {NonNullable<ReturnType<typeof fixed>> & { params?: CleanParamsOut }} FixedOut */
 /** @typedef {{ pct: number, mult: number, buffer: number, snap: number, beAt: number, tightenFrom: number, tightenFull: number, tightenTo: number, fade: number, lastMin: number, lastMult: number, minTicks: number, spreadMult: number, slipTicks: number, minK: number, bookAt: number, bookFraction: number }} Params */
-/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
-/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n: number }} Bar */
-/** @typedef {{ v?: string, symbol?: string, tf?: number, asOf: number | null, bars?: number, sessions: number | null, noise?: Noise, ripple?: TableOut, tod?: TodRow[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number, quality: string, pullbacks?: null }} Profile */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
-/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Swing[] }} Day */
-/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */
+/** @typedef {ReturnType<typeof import("./context").build>} Frame */
+/** @typedef {import("./math").Bar} Bar */
+/** @typedef {import("./profile").Profile} Profile */
 /** @typedef {{ key: string, day: string, side?: string, model?: string, entryI?: number, exitI?: number, entry?: number, exit?: number, qty: number, how: string, gap?: boolean, stage?: string, firstStop?: number, R?: number, gross: number, charges: number, net: number, peak?: number, mfe?: number, capturable: number, gaveBack: number, noise: boolean, bars?: number }} Trade */
 /** @typedef {{ side?: string, entryAt: number, price: number, qty: number }} Trip */
 /** @typedef {NonNullable<ReturnType<typeof simulate>>} SimulateOut */
-/** @typedef {{ i: number, side: string, price: number, qty: number }} OutRow */
+/** @typedef {{ i: number, side: string, price: number, qty?: number }} OutRow */
+/** @typedef {{ slipPct?: number, notional?: number, tick?: number, spreadPct?: number, cas?: boolean, lead?: number, exitMin?: number }} SimOpts */
+/** @typedef {import("./trail").Ctx} TrailCtx */

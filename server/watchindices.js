@@ -71,19 +71,19 @@ function worldKeys(/** @type {number} */ now) {
 }
 
 /** What a run of daily closes says, with today's price as the newest one. */
-function dailyOf(/** @type {unknown} */ candles, /** @type {unknown} */ quote, /** @type {string} */ today, /** @type {unknown} */ full) {
+function dailyOf(/** @type {Candle[] | null | undefined} */ candles, /** @type {Quoted | null} */ quote, /** @type {string} */ today, /** @type {unknown} */ full) {
   let c = (candles || []).filter((x) => x && num(x.c));
   if (!c.length) return null;
   if (quote && num(quote.last)) {
     const lastDay = String(c[c.length - 1].t).slice(0, 10);
     const bar = { t: today, o: quote.open || quote.last, h: quote.high || quote.last, l: quote.low || quote.last, c: quote.last, v: 0 };
     if (lastDay === today) c = [...c.slice(0, -1), bar];
-    else if (quote.open > 0 && quote.last !== c[c.length - 1].c) c = [...c, bar];
+    else if (Number(quote.open) > 0 && quote.last !== c[c.length - 1].c) c = [...c, bar];
   }
   const closes = c.map((x) => x.c);
   const last = closes[closes.length - 1];
-  const move = (/** @type {unknown} */ n) => (closes.length > n ? r2((last / closes[closes.length - 1 - n] - 1) * 100) : null);
-  const avg = (/** @type {unknown} */ n) => (closes.length >= n ? r2(closes.slice(-n).reduce((/** @type {number} */ a, b) => a + b, 0) / n) : null);
+  const move = (/** @type {number} */ n) => (closes.length > n ? r2((last / closes[closes.length - 1 - n] - 1) * 100) : null);
+  const avg = (/** @type {number} */ n) => (closes.length >= n ? r2(closes.slice(-n).reduce((a, b) => a + b, 0) / n) : null);
   const year = c.slice(-252);
   const s = summarize(c, {});
   return {
@@ -104,13 +104,13 @@ function dailyOf(/** @type {unknown} */ candles, /** @type {unknown} */ quote, /
  * @param board the WatchBoard (for its history cache and queue)
  * @param order your dragged order of the symbols
  */
-async function indicesView(/** @type {unknown} */ board, /** @type {{ order?: unknown, wait?: unknown }} */ { order = [], wait = 2500 } = {}) {
+async function indicesView(/** @type {WatchBoard} */ board, /** @type {{ order?: string[], wait?: number }} */ { order = [], wait = 2500 } = {}) {
   const { market } = board;
   const now = board.now();
   const today = new Date(now + IST).toISOString().slice(0, 10);
-  const failed = {};
+  /** @type {{ quotes?: string }} */ const failed = {};
   if (market.mode() !== "kite") return { rows: [], failed };
-  let known = null;
+  /** @type {Set<string> | null} */ let known = null;
   try {
     known = new Set((await market.instruments()).map((x) => x.s));
   } catch (_) {
@@ -119,33 +119,34 @@ async function indicesView(/** @type {unknown} */ board, /** @type {{ order?: un
   const nse = NSE.filter(([s]) => s === "SENSEX" || !known || !known.size || known.has(s));
   const world = worldKeys(now);
   const keys = [...nse.map(([s]) => (s === "SENSEX" ? "BSE:SENSEX" : `NSE:${s}`)), ...Object.values(world).flat()];
-  /** @type {Record<string, unknown>} */ let raw = {};
+  /** @type {Record<string, Quoted>} */ let raw = {};
   try {
-    raw = await market._call((k) => k.quotes(keys));
+    raw = /** @type {Record<string, Quoted>} */ (/** @type {unknown} */ (await market._call((k) => k.quotes(keys))));
   } catch (err) {
     failed.quotes = (err && err.message) || "could not be read";
   }
   // the market context tells the live stream which contracts these short names are
   if (typeof market.context === "function") await Promise.resolve(market.context()).catch(() => {});
 
-  const rank = new Map(order.map((s, /** @type {number} */ i) => [s, i]));
+  const rank = new Map(order.map((s, i) => [s, i]));
   const defs = INDEX_LIST.filter(([s]) => WORLD.some((w) => w[0] === s) || nse.some((n) => n[0] === s))
-    .map((d, i) => ({ d, r: rank.has(d[0]) ? rank.get(d[0]) : 1000 + i }))
+    .map((d, i) => ({ d, r: rank.has(d[0]) ? /** @type {number} */ (rank.get(d[0])) : 1000 + i }))
     .sort((a, b) => a.r - b.r)
     .map((x) => x.d);
 
   const rows = defs.map(([symbol, name, section]) => {
-    const isWorld = Boolean(world[symbol]);
-    let quote = null;
+    const spot = /** @type {Record<string, string[]>} */ (world);
+    const isWorld = Boolean(spot[symbol]);
+    /** @type {Quoted | null} */ let quote = null;
     let contract = "";
     if (isWorld) {
-      const q = front(raw, world[symbol]);
+      const q = front(/** @type {Parameters<typeof front>[0]} */ (/** @type {unknown} */ (raw)), spot[symbol]);
       if (q) {
         quote = q;
         contract = q.key;
       }
     } else quote = raw[symbol === "SENSEX" ? "BSE:SENSEX" : `NSE:${symbol}`] || null;
-    return { symbol, name, section, quote, contract, desk: !isWorld, daily: null, pending: false };
+    return { symbol, name, section, quote, contract, desk: !isWorld, daily: /** @type {ReturnType<typeof dailyOf>} */ (null), pending: false };
   });
 
   // a year of history each, read in the background a few at a time and kept for the day
@@ -165,3 +166,8 @@ async function indicesView(/** @type {unknown} */ board, /** @type {{ order?: un
 }
 
 module.exports = { indicesView, dailyOf, INDEX_LIST };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./watchboard").WatchBoard>} WatchBoard */
+/** @typedef {import("./types/market").DayBar} Candle */
+/** @typedef {{ last: number, open?: number, high?: number, low?: number, token?: number | null, key?: string }} Quoted */

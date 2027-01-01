@@ -64,7 +64,7 @@ const { num, r2, clamp, istDate } = require("../figures");
 const str = /** @param {string | undefined} x @param {number} n */ (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 const list = /** @param {string | string[] | undefined} x @param {number} max @param {number} n */ (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 const pos = /** @param {number} [x] */ (x) => (num(Number(x)) && Number(x) > 0 ? Number(x) : null);
-const median = (/** @type {(number | null)[]} */ xs) => {
+const median = (/** @type {(number | null | undefined)[]} */ xs) => {
   const a = xs.filter(num).sort((p, q) => p - q);
   if (!a.length) return null;
   const m = Math.floor(a.length / 2);
@@ -129,10 +129,9 @@ const RESEARCH_SCHEMA = {
 /* ------------------------------------------------------------------------------ pure arithmetic */
 
 /** A model's answer, cleaned into the fixed shape (and nothing it said is trusted blindly). */
-function cleanVote(/** @type {AskData | ReadJsonOut} */ d) {
+function cleanVote(/** @type {AskData} */ d) {
   const b = ["up", "down", "sideways"].includes(d.bias) ? d.bias : "sideways";
-  /** @returns {Shape} */
-  const plan = /** @param {Shape} [p] */ (p) => {
+  const plan = /** @param {any} [p] @returns {Shape} */ (p) => {
     p = p && typeof p === "object" ? p : {};
     const take = p.take === true && pos(p.entry) && pos(p.stop) && pos(p.target);
     return take ? { take: true, entry: onTick(Number(p.entry)), stop: onTick(Number(p.stop)), target: onTick(Number(p.target)) } : { take: false };
@@ -161,9 +160,9 @@ const dirOf = (/** @type {string} */ bias) => (bias === "up" || bias === "long" 
  * @param votes - [{ id, bias, confidence, lead }]
  * @param weights - { [id]: multiplier } from each analyst's record
  */
-function weigh(/** @type {{ det: Det, votes: Vote[], weights?: Record<string, never>, thresholds: { lean: number, call: number, agree: number } }} */ { det, votes, weights = {}, thresholds }) {
+function weigh(/** @type {{ det: Det, votes: Voted[], weights?: Weights, thresholds: { lean: number, call: number, agree: number } }} */ { det, votes, weights = {}, thresholds }) {
   const rows = [{ id: "engine", name: "The desk's engine", bias: det.lean === "up" ? "up" : det.lean === "down" ? "down" : "sideways", factor: clamp((det.confidence || 0) / 100, 0.3, 1), w: r2((weights.engine || 1) * FULL_WEIGHT) }];
-  for (const v of votes) rows.push({ id: v.id, name: v.name, bias: v.bias, factor: CONF[v.confidence] || 0.5, w: (weights[v.id] || 1) * (v.lead ? FULL_WEIGHT : 1) });
+  for (const v of votes) rows.push({ id: v.id, name: v.name, bias: v.bias, factor: CONF[/** @type {string} */ (v.confidence)] || 0.5, w: (weights[v.id] || 1) * (v.lead ? FULL_WEIGHT : 1) });
   const total = rows.reduce((s, r) => s + r.w, 0);
   const score = Math.round((rows.reduce((s, r) => s + dirOf(r.bias) * r.factor * r.w, 0) / total) * 100);
   /** @type {Record<string, number>} */ const by = { up: 0, down: 0, sideways: 0 };
@@ -176,7 +175,7 @@ function weigh(/** @type {{ det: Det, votes: Vote[], weights?: Record<string, ne
 }
 
 /** The analyst's weight from its own record: 1 until MIN_DECIDED calls are scored, then 0.4–1.6. */
-function weightFromRecord(/** @type {{ right: number, wrong: number }} */ t) {
+function weightFromRecord(/** @type {Tally} */ t) {
   if (!t) return 1;
   const decided = (t.right || 0) + (t.wrong || 0);
   if (decided < MIN_DECIDED) return 1;
@@ -187,55 +186,55 @@ function weightFromRecord(/** @type {{ right: number, wrong: number }} */ t) {
  * The plan of one side from the analysts that would take it, with the desk's plan as the base.
  * @returns {Long}
  */
-function consensusPlan(/** @type {string} */ sideName, /** @type {Long} */ enginePlan, /** @type {Vote[]} */ votes) {
+function consensusPlan(/** @type {SideName} */ sideName, /** @type {Long} */ enginePlan, /** @type {Voted[]} */ votes) {
   const mine = votes.filter((v) => v[sideName] && v[sideName].take);
   const entries = [enginePlan && enginePlan.entry, ...mine.map((v) => v[sideName].entry)];
   const stops = [enginePlan && enginePlan.stop, ...mine.map((v) => v[sideName].stop)];
   const t1 = [enginePlan && (enginePlan.targets ? enginePlan.targets[0] : enginePlan.target), ...mine.map((v) => v[sideName].target)];
-  if (!enginePlan || mine.length < 2) return { ...(enginePlan || {}), source: "engine", n: 0 };
+  if (!enginePlan || mine.length < 2) return /** @type {Long} */ ({ ...(enginePlan || {}), source: "engine", n: 0 });
   const entry = onTick(median(entries));
   const stop = onTick(median(stops));
   const tgt = onTick(median(t1));
-  const risk = Math.abs(entry - stop);
+  const risk = Math.abs(Number(entry) - Number(stop));
   const long = sideName === "long";
-  return { side: sideName, entry, stop, targets: [tgt, onTick(long ? entry + 2 * risk : entry - 2 * risk)].sort((a, b) => (long ? a - b : b - a)), riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rewardToRisk: r2(Math.abs(tgt - entry) / risk), source: "consensus", n: mine.length };
+  return { side: sideName, entry, stop, targets: [tgt, onTick(long ? Number(entry) + 2 * risk : Number(entry) - 2 * risk)].sort((a, b) => (long ? Number(a) - Number(b) : Number(b) - Number(a))), riskPerShare: r2(risk), riskPct: r2((risk / Number(entry)) * 100), rewardToRisk: r2(Math.abs(Number(tgt) - Number(entry)) / risk), source: "consensus", n: mine.length };
 }
 
 /** What is wrong with the prices of a vote's plans, against what the analyst was sent. */
-const sideProblems = (/** @type {CleanVoteOut} */ v, /** @type {string} */ side, /** @type {ContextOfOut} */ sent) => (v[side].take ? G.planProblems({ side, entry: v[side].entry, stop: v[side].stop, targets: [v[side].target] }, sent) : []);
-function voteProblems(/** @type {AskData | ReadJsonOut} */ data, /** @type {ContextOfOut} */ sent) {
+const sideProblems = (/** @type {CleanVoteOut} */ v, /** @type {SideName} */ side, /** @type {ContextOfOut} */ sent) => (v[side].take ? G.planProblems({ side, entry: /** @type {number | null} */ (v[side].entry), stop: /** @type {number | null} */ (v[side].stop), targets: [/** @type {number | null} */ (v[side].target)] }, sent) : []);
+function voteProblems(/** @type {AskData} */ data, /** @type {ContextOfOut} */ sent) {
   const v = cleanVote(data);
-  return ["long", "short"].flatMap((side) => sideProblems(v, side, sent));
+  return /** @type {SideName[]} */ (["long", "short"]).flatMap((side) => sideProblems(v, side, sent));
 }
 
 /** A vote without the plans that failed, without levels that were not sent, and with unknown figures marked. */
 function groundedVote(/** @type {CleanVoteOut} */ v, /** @type {unknown[]} */ problems, /** @type {ContextOfOut} */ sent) {
-  const out = { ...v, levels: v.levels.filter((/** @type {number} */ x) => G.wasSent(x, sent)) };
+  const out = /** @type {CleanVoteOut & { planNote?: string }} */ ({ ...v, levels: v.levels.filter((/** @type {number} */ x) => G.wasSent(x, sent)) });
   if (problems.length) {
-    for (const side of ["long", "short"]) if (sideProblems(v, side, sent).length) out[side] = { take: false };
+    for (const side of /** @type {SideName[]} */ (["long", "short"])) if (sideProblems(v, side, sent).length) out[side] = { take: false };
     out.planNote = G.PLAN_NOTE;
   }
-  for (const k of ["summary", "reasons", "risks", "change"]) if (out[k]) out[k] = G.markAll(out[k], sent).answer;
+  for (const k of ["summary", "reasons", "risks", "change"]) if (/** @type {any} */ (out)[k]) /** @type {any} */ (out)[k] = G.markAll(/** @type {any} */ (out)[k], sent).answer;
   return out;
 }
 
 /** Plain arithmetic for a next-session plan (checkPlan's clock rules belong to the live session only). */
-function sanePlan(/** @type {Plan} */ plan, /** @type {number} */ last, /** @type {number} */ atr) {
+function sanePlan(/** @type {Plan} */ plan, /** @type {number} */ last, /** @type {number | null} */ atr) {
   /** @type {{ name: string, ok: boolean, detail: string }[]} */ const checks = [];
   const add = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {string} */ detail) => checks.push({ name, ok: Boolean(ok), detail });
   const long = plan.side === "long";
   const tg = (plan.targets || [])[0];
   add("Entry, stop and target are given", num(plan.entry) && num(plan.stop) && num(tg), `entry ${plan.entry}, stop ${plan.stop}, target ${tg}`);
   if (!checks[0].ok) return { ok: false, checks };
-  const risk = Math.abs(plan.entry - plan.stop);
-  add("Stop is on the losing side", long ? plan.stop < plan.entry : plan.stop > plan.entry, `a ${plan.side} needs its stop ${long ? "below" : "above"} ${plan.entry}`);
-  add("Target is on the winning side", long ? tg > plan.entry : tg < plan.entry, `target ${tg}`);
+  const risk = Math.abs(Number(plan.entry) - Number(plan.stop));
+  add("Stop is on the losing side", long ? Number(plan.stop) < Number(plan.entry) : Number(plan.stop) > Number(plan.entry), `a ${plan.side} needs its stop ${long ? "below" : "above"} ${plan.entry}`);
+  add("Target is on the winning side", long ? Number(tg) > Number(plan.entry) : Number(tg) < Number(plan.entry), `target ${tg}`);
   if (num(atr) && atr > 0) {
     add("Stop distance is sensible", risk >= 0.2 * atr && risk <= 1.5 * atr, `${(risk / atr).toFixed(2)} × the daily ATR (allowed 0.2–1.5)`);
-    if (num(last)) add("Entry is within reach of the last price", Math.abs(plan.entry - last) <= 1.5 * atr, `${(Math.abs(plan.entry - last) / atr).toFixed(2)} × ATR from ${last}`);
+    if (num(last)) add("Entry is within reach of the last price", Math.abs(Number(plan.entry) - last) <= 1.5 * atr, `${(Math.abs(Number(plan.entry) - last) / atr).toFixed(2)} × ATR from ${last}`);
   }
-  add("First target is at least as far as the stop", risk > 0 && Math.abs(tg - plan.entry) >= risk, `${risk > 0 ? r2(Math.abs(tg - plan.entry) / risk) : "—"} × the risk`);
-  return { ok: checks.every((/** @type {{ name: string, ok: boolean, detail: string }} */ c) => c.ok), checks };
+  add("First target is at least as far as the stop", risk > 0 && Math.abs(Number(tg) - Number(plan.entry)) >= risk, `${risk > 0 ? r2(Math.abs(Number(tg) - Number(plan.entry)) / risk) : "—"} × the risk`);
+  return { ok: checks.every((c) => c.ok), checks };
 }
 
 /**
@@ -245,23 +244,23 @@ function sanePlan(/** @type {Plan} */ plan, /** @type {number} */ last, /** @typ
  * @param votes    cleaned analyst votes
  * @param ctx - { last, atr, circuit, session, checkPlan, now: the price when the answer landed, if that took long }
  */
-function combine(/** @type {{ kind: string, det: Det, votes: Vote[], weights?: WeightsOut, ctx: Ctx }} */ { kind, det, votes, weights = {}, ctx }) {
+function combine(/** @type {{ kind: string, det: Det, votes: Voted[], weights?: Weights, ctx: Ctx }} */ { kind, det, votes, weights = {}, ctx }) {
   const live = kind === "live";
   const th = live ? { lean: 25, call: 30, agree: 60 } : { lean: 22, call: 25, agree: 60 };
   const w = weigh({ det, votes, weights, thresholds: th });
   const mode = votes.length ? "ensemble" : "engine-only";
   /** @type {string[]} */ const notes = [];
   /** @type {Record<string, Long>} */ const plans = {};
-  for (const sd of ["long", "short"]) {
+  for (const sd of /** @type {SideName[]} */ (["long", "short"])) {
     const base = det.plans ? det.plans[sd] : null;
     if (!base) continue;
     const p = mode === "ensemble" ? consensusPlan(sd, base, votes) : { ...base, source: "engine", n: 0 };
     let verdict;
     if (live) {
-      verdict = ctx.checkPlan({ horizon: "intraday", action: sd, entry_type: "at_market", entry: p.entry, stop: p.stop, targets: p.targets, rationale: "", invalidation: "" }, { last: ctx.last, atr: ctx.atr, circuit: ctx.circuit, session: ctx.session });
+      verdict = /** @type {NonNullable<Ctx["checkPlan"]>} */ (ctx.checkPlan)({ horizon: "intraday", action: sd, entry_type: "at_market", entry: p.entry, stop: p.stop, targets: p.targets, rationale: "", invalidation: "" }, { last: ctx.last, atr: ctx.atr, circuit: ctx.circuit, session: ctx.session });
       verdict = { ok: verdict.status === "passed", checks: verdict.checks };
     } else verdict = sanePlan({ ...p, side: sd }, ctx.last, ctx.atr);
-    const why = live && ctx.now ? gone({ ...p, side: sd }, ctx.last, ctx.now) : "";
+    const why = live && ctx.now ? gone(/** @type {Parameters<typeof gone>[0]} */ ({ ...p, side: sd }), ctx.last, ctx.now) : "";
     if (why) verdict = { ok: false, checks: [...verdict.checks, { name: "Its entry is still ahead", ok: false, detail: why }] };
     plans[sd] = { ...p, side: sd, checks: verdict.checks, checkStatus: verdict.ok ? "passed" : "rejected" };
   }
@@ -322,13 +321,13 @@ function judge(/** @type {string} */ bias, /** @type {number} */ move, /** @type
 }
 
 /** Everyone's calls added up: { [id]: { right, wrong, w: { right, wrong } } }, `w` with older days at half. Pure. */
-function tallyOf(/** @type {StateDays | ReadDays} */ days, /** @type {number} */ now) {
+function tallyOf(/** @type {StateDays} */ days, /** @type {number} */ now) {
   const from = istDate(now - RECENT_DAYS * 86400000);
-  /** @type {Record<string, { right: number, wrong: number, w: { right: number, wrong: number } }>} */ const out = {};
+  /** @type {Record<string, Tally & { w: Tally }>} */ const out = {};
   for (const [date, day] of Object.entries(days)) {
     for (const [id, x] of Object.entries(day)) {
       const t = out[id] || (out[id] = { right: 0, wrong: 0, w: { right: 0, wrong: 0 } });
-      for (const k of ["right", "wrong"]) {
+      for (const k of /** @type {Outcome[]} */ (["right", "wrong"])) {
         t[k] += x[k] || 0;
         t.w[k] += (x[k] || 0) * (date >= from ? 1 : 0.5);
       }
@@ -338,9 +337,9 @@ function tallyOf(/** @type {StateDays | ReadDays} */ days, /** @type {number} */
 }
 
 /** One scored call, added to its day. */
-function book(/** @type {Record<string, { engine: { right: number, wrong: number }, final?: { right: number, wrong: number } }>} */ days, /** @type {{ engine?: string, final?: string }} */ names, /** @type {Shape2} */ p) {
+function book(/** @type {StateDays} */ days, /** @type {Record<string, string>} */ names, /** @type {Shape2} */ p) {
   const day = days[istDate(Date.parse(p.at))] || (days[istDate(Date.parse(p.at))] = {});
-  for (const [id, res] of Object.entries(p.scored.results)) {
+  for (const [id, res] of Object.entries(/** @type {Scored} */ (p.scored).results)) {
     const t = day[id] || (day[id] = { right: 0, wrong: 0 });
     t[res] = (t[res] || 0) + 1;
     if (id === "final") names.final = "The final call (when it was not 'wait')";
@@ -350,7 +349,7 @@ function book(/** @type {Record<string, { engine: { right: number, wrong: number
 
 /** Every vote of a call, and the final call when it took a side, against the move. */
 function resultsOf(/** @type {Shape2} */ p, /** @type {number} */ move, /** @type {number} */ cost) {
-  /** @type {Record<string, string>} */ const out = {};
+  /** @type {ResultsOfOut} */ const out = {};
   for (const [id, bias] of Object.entries(p.votes || {})) out[id] = judge(bias, move, p.kind, cost);
   const side = dirOf(p.call);
   if (side) out.final = judge(side > 0 ? "up" : "down", move, p.kind, cost);
@@ -361,12 +360,12 @@ function resultsOf(/** @type {Shape2} */ p, /** @type {number} */ move, /** @typ
 function traderView(/** @type {You | null} */ you) {
   if (!you) return "not available";
   const p = you.position;
-  const worth = p && typeof p.last === "number" ? Math.abs(p.quantity) * p.last : 0;
+  const worth = p && typeof p.last === "number" ? Math.abs(Number(p.quantity)) * p.last : 0;
   const capital = typeof you.cash === "number" ? you.cash + worth : null;
   const s = you.sizing;
   return {
     position: p ? { ...positionView(p, { capital }), deskNote: p.note } : "none in this stock",
-    freeCash: capital ? `${Math.round((you.cash / capital) * 100)}% of capital` : null,
+    freeCash: capital ? `${Math.round((Number(you.cash) / capital) * 100)}% of capital` : null,
     ...(s ? { sizing: `the desk would risk ${s.riskPct}% of the cash at the plan's stop${s.qty > 0 ? "" : ": there is not enough cash for one share"}` } : {}),
   };
 }
@@ -378,15 +377,16 @@ class Ensemble {
   constructor(/** @type {AiService} */ ai, /** @type {{ checkPlan: (raw: Raw, ctx: Ctx) => CheckPlan }} */ { checkPlan }) {
     this.ai = ai;
     this.checkPlan = checkPlan;
+    /** @type {((symbol: string) => Promise<Account | null>) | null} */
     this.account = null; // set by the app: async (symbol) => { position, funds } | null — read-only
     /** @type {Map<string, Job>} */ this.jobs = new Map();
-    /** @type {Map<string, unknown>} */ this._cache = new Map(); // outlook, five minutes
+    /** @type {Map<string, { at: number, out: Det }>} */ this._cache = new Map(); // outlook, five minutes
   }
 
   /* ------------------------------------------------------------ settings and roster */
 
   settings() {
-    /** @type {Partial<NonNullable<typeof this.ai.store.data.settings.aiEnsemble>>} */ const s = this.ai.store.data.settings.aiEnsemble || {};
+    /** @type {Saved} */ const s = /** @type {{ aiEnsemble?: Saved }} */ (/** @type {unknown} */ (this.ai.store.data.settings)).aiEnsemble || {};
     return {
       usePaid: s.usePaid !== false, // "use the AI model" (every model is paid now)
       paidDailyCap: Number.isFinite(Number(s.paidDailyCap)) && s.paidDailyCap !== null && s.paidDailyCap !== undefined ? clamp(Math.round(Number(s.paidDailyCap)), 0, 500) : SETTINGS_DEFAULT.paidDailyCap,
@@ -396,19 +396,19 @@ class Ensemble {
   }
 
   setSettings(/** @type {{ paidDailyCap?: number, deadlineSec?: number, usePaid?: boolean }} */ patch = {}) {
-    const next = { ...this.settings() };
+    /** @type {{ usePaid: boolean, paidDailyCap: number, deadlineSec?: number }} */ const next = { ...this.settings() };
     if (typeof patch.usePaid === "boolean") next.usePaid = patch.usePaid;
-    for (const k of ["paidDailyCap", "deadlineSec"]) {
+    for (const k of /** @type {("paidDailyCap" | "deadlineSec")[]} */ (["paidDailyCap", "deadlineSec"])) {
       if (patch[k] === undefined) continue;
       const v = Number(patch[k]);
       const [lo, hi] = k === "paidDailyCap" ? [0, 500] : [20, 180];
       if (!Number.isFinite(v) || v < lo || v > hi) throw new AiError(`"${k}" must be between ${lo} and ${hi}.`, "invalid", 400);
       next[k] = Math.round(v);
     }
-    /** @type {Partial<NonNullable<typeof this.ai.store.data.settings.aiEnsemble>>} */ const had = this.ai.store.data.settings.aiEnsemble || {};
+    /** @type {Saved} */ const had = /** @type {{ aiEnsemble?: Saved }} */ (/** @type {unknown} */ (this.ai.store.data.settings)).aiEnsemble || {};
     if (patch.deadlineSec === undefined && !Number(had.deadlineSec)) delete next.deadlineSec; // the default moves with the clock: not saved as a choice
     this.ai.store.update((d) => {
-      d.settings.aiEnsemble = next;
+      /** @type {{ aiEnsemble?: unknown }} */ (/** @type {unknown} */ (d.settings)).aiEnsemble = next;
     });
     return this.status();
   }
@@ -416,7 +416,7 @@ class Ensemble {
   roster() {
     const s = this.settings();
     const chain = s.usePaid && typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];
-    const lead = chain[0] || null;
+    /** @type {Model | null} */ const lead = /** @type {Model | null} */ (chain[0] || null);
     return { lead, analysts: lead ? [lead] : [], fallbacks: chain.slice(1), settings: s };
   }
 
@@ -442,7 +442,7 @@ class Ensemble {
   }
 
   _weights(/** @type {StateOut} */ state) {
-    /** @type {Record<string, unknown>} */ const w = {};
+    /** @type {Weights} */ const w = {};
     for (const [id, t] of Object.entries(tallyOf(state.days, this.ai.now()))) w[id] = weightFromRecord(t.w);
     // a model whose opinions, followed after costs, did worse than doing nothing counts at the floor (30 Dec 2026)
     for (const id of new Set([...Object.keys(w), ...this.roster().analysts.map((a) => a.id), ...this.roster().fallbacks.map((a) => a.id)])) {
@@ -481,13 +481,15 @@ class Ensemble {
       const decided = t.right + t.wrong;
       return { id, name: st.names[id] || id, right: t.right, wrong: t.wrong, decided, accuracyPct: decided ? Math.round((t.right / decided) * 100) : null, weight: r2(weights[id] || 1), counted: t.w.right + t.w.wrong >= MIN_DECIDED || weights[id] === WEIGHT_FLOOR };
     });
-    rows.sort((a, b) => (b.decided >= MIN_DECIDED) - (a.decided >= MIN_DECIDED) || (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1) || b.decided - a.decided);
+    rows.sort((a, b) => Number(b.decided >= MIN_DECIDED) - Number(a.decided >= MIN_DECIDED) || (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1) || b.decided - a.decided);
     return { rows, minDecided: MIN_DECIDED, recent: st.preds.slice(-12).reverse().map((/** @type {ReadPred} */ p) => ({ id: p.id, kind: p.kind, symbol: p.symbol, at: p.at, call: p.call, lean: p.lean, score: p.score, agreement: p.agreement, price: p.price, scored: p.scored })) };
   }
 
   /* ------------------------------------------------------ the deterministic floor (no AI) */
 
-  /** @param withAccount the site's own account (cash, this stock's position) is read only for a superadmin (security review, 23 Nov 2026) */
+  /** @param withAccount the site's own account (cash, this stock's position) is read only for a superadmin (security review, 23 Nov 2026)
+   * @returns {Promise<Det>}
+   */
   async pulse(/** @type {string} */ symbol, /** @type {{ withAccount?: boolean }} */ { withAccount = true } = {}) {
     let account = null;
     try {
@@ -495,10 +497,11 @@ class Ensemble {
     } catch (_) {
       account = null;
     }
-    return this.ai.market.pulse(symbol, { account });
+    return /** @type {Promise<Det>} */ (/** @type {unknown} */ (this.ai.market.pulse(symbol, /** @type {Parameters<typeof this.ai.market.pulse>[1]} */ (/** @type {unknown} */ ({ account })))));
   }
 
   /** The next-session outlook: the research direction and measured odds enter it whole. Five minutes of memory. */
+  /** @returns {Promise<Det>} */
   async outlook(/** @type {string} */ symbol) {
     const hit = this._cache.get(symbol);
     if (hit && this.ai.now() - hit.at < 5 * 60000) return hit.out;
@@ -508,16 +511,16 @@ class Ensemble {
     const [edge, profile, ctx] = await Promise.all([
       typeof market.edge === "function" ? market.edge(symbol).catch(() => null) : null,
       typeof market.behaviour === "function" ? market.behaviour(symbol).catch(() => null) : null,
-      typeof market.context === "function" ? market.context().catch(() => null) : null,
+      typeof market.context === "function" ? /** @type {Promise<Context | null>} */ (market.context().catch(() => null)) : null,
     ]);
-    const direction = buildDirection({ sheet: sh, edge, profile, market: ctx && ctx.available ? { tide: ctx.tide } : null });
+    const direction = buildDirection(/** @type {Parameters<typeof buildDirection>[0]} */ (/** @type {unknown} */ ({ sheet: sh, edge, profile, market: ctx && ctx.available ? { tide: ctx.tide } : null })));
     const d = await market.daily(symbol);
     const forming = typeof market._inProgress === "function" ? market._inProgress(d) : false;
-    const o = buildOutlook({ candles: d.candles, forming, direction, edge });
+    const o = buildOutlook(/** @type {Parameters<typeof buildOutlook>[0]} */ (/** @type {unknown} */ ({ candles: d.candles, forming, direction, edge })));
     const out = { ...o, symbol, direction: direction.available ? { call: direction.call, label: direction.label, score: direction.score, confidence: direction.confidence, why: direction.why, conflicts: direction.conflicts } : null, source: d.source, stale: Boolean(d.stale), brief, verdict, sheet: sh };
     if (this._cache.size > 40) this._cache.clear();
-    this._cache.set(symbol, { at: this.ai.now(), out });
-    return out;
+    this._cache.set(symbol, { at: this.ai.now(), out: /** @type {Det} */ (/** @type {unknown} */ (out)) });
+    return /** @type {Det} */ (/** @type {unknown} */ (out));
   }
 
   /**
@@ -537,7 +540,7 @@ class Ensemble {
       outlook = null;
     }
     const world = this.ai.worldSummary && this.ai.worldSummary() ? this.ai.world() : null;
-    return this.ai.market.intradayPlan(symbol, { outlook, world });
+    return this.ai.market.intradayPlan(symbol, /** @type {Parameters<typeof this.ai.market.intradayPlan>[1]} */ (/** @type {unknown} */ ({ outlook, world })));
   }
 
   /** The NSE forecast from the world, with today's world brief (web search) when one is fresh. No AI is called. */
@@ -558,7 +561,7 @@ class Ensemble {
     };
   }
 
-  async _you(/** @type {string} */ symbol, /** @type {unknown} */ withAccount = true) {
+  async _you(/** @type {string} */ symbol, /** @type {boolean} */ withAccount = true) {
     if (!withAccount) return null;
     try {
       return typeof this.account === "function" ? await this.account(symbol) : null;
@@ -580,23 +583,23 @@ class Ensemble {
   async _liveBrief(/** @type {string} */ symbol, /** @type {Det} */ pulse) {
     const market = this.ai.market;
     const v = await market.verdict(symbol);
-    const day = v.day;
+    const day = /** @type {LiveDay} */ (v.day);
     const m = day.movement;
     let t5 = null;
     let t1 = null;
     try {
-      t5 = await market.tape(symbol, 5);
+      t5 = await market.tape(symbol, /** @type {string} */ (/** @type {unknown} */ (5)));
     } catch (_) {
       t5 = null;
     }
     try {
-      t1 = await market.tape(symbol, 1);
+      t1 = await market.tape(symbol, /** @type {string} */ (/** @type {unknown} */ (1)));
     } catch (_) {
       t1 = null;
     }
     let india = null;
     try {
-      const c = await market.context();
+      const c = /** @type {Context} */ (await market.context());
       if (c && c.available) india = { tide: c.tide, nifty: c.nifty, indiaVix: c.vix };
     } catch (_) {
       india = null;
@@ -608,16 +611,16 @@ class Ensemble {
       session: pulse.session ? { phase: pulse.session.label, minutesToEntryCutOff: pulse.session.minutesToCutoff, minutesToSquareOff: pulse.session.minutesToSquareOff } : null,
       price: { last: m.last, changePct: m.changePct, sinceOpenPct: m.fromOpenPct, vwap: m.vwap, vsVwapPct: m.vsVwapPct, dayHigh: m.dayHigh, dayLow: m.dayLow, openingRange: [m.orLow, m.orHigh], dailyATR: m.atr, rsi5min: m.rsi5, last15minPct: m.m15Pct, last30minPct: m.m30Pct, volumePace: m.volumePace },
       circuit: v.circuit || null,
-      deskLiveCall: { call: day.headline, state: day.state, side: day.side, score: day.score, factors: (day.factors || []).map((f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })), earlyWarnings: (day.early || []).map((e) => e.text), dailyTrend: day.withDaily, notes: day.notes || [] },
+      deskLiveCall: { call: day.headline, state: day.state, side: day.side, score: day.score, factors: (day.factors || []).map((/** @type {{ name: string, pts: number, max: number, reading: string }} */ f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })), earlyWarnings: (day.early || []).map((/** @type {{ text: string }} */ e) => e.text), dailyTrend: day.withDaily, notes: day.notes || [] },
       deskArithmeticRead: { lean: pulse.lean, score: pulse.score, agreement: pulse.agreement, call: pulse.call, headline: pulse.headline, gates: pulse.gates, components: pulse.components.map((c) => ({ name: c.label, vote: c.vote, weight: c.weight, reading: c.why })), patterns: pulse.patterns, expected30MinWindow: pulse.window, plans: { long: { entry: pulse.plans.long.entry, stop: pulse.plans.long.stop, targets: pulse.plans.long.targets }, short: { entry: pulse.plans.short.entry, stop: pulse.plans.short.stop, targets: pulse.plans.short.targets } } },
-      last12FiveMinuteBars: t5 && t5.available ? { columns: ["time", "open", "high", "low", "close", "volume", "vwap"], rows: t5.tape.bars.slice(-12).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v, b.w]) } : null,
-      last15OneMinuteBars: t1 && t1.available ? { columns: ["time", "open", "high", "low", "close", "volume"], rows: t1.tape.bars.slice(-15).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) } : null,
+      last12FiveMinuteBars: t5 && t5.available ? { columns: ["time", "open", "high", "low", "close", "volume", "vwap"], rows: /** @type {TapeOut} */ (t5.tape).bars.slice(-12).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v, b.w]) } : null,
+      last15OneMinuteBars: t1 && t1.available ? { columns: ["time", "open", "high", "low", "close", "volume"], rows: /** @type {TapeOut} */ (t1.tape).bars.slice(-15).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) } : null,
       indianMarket: india,
       web: this._web(symbol),
       newsAndSocial: this._social(symbol),
       theTrader: traderView(you && { position: you.hasPosition ? { side: you.side, quantity: you.quantity, average: you.average, last: m.last, note: you.why } : null, cash: you.cash, sizing: you.sizing }),
       // the knowledge base's checks on this stock now (market/situation.js), with the rules behind them
-      knowledge: KC.forVerdict(v, india),
+      knowledge: KC.forVerdict(/** @type {Parameters<typeof KC.forVerdict>[0]} */ (/** @type {unknown} */ (v)), /** @type {Parameters<typeof KC.forVerdict>[1]} */ (india)),
       // the evidence desk's board (server/evidence.js): the order book price by price, open interest, the techniques with their records
       deskEvidenceNext15min: await this._deskEvidence(symbol),
     };
@@ -625,14 +628,14 @@ class Ensemble {
 
   /** What the Social Media feed said about this stock in the last day, and the market's news mood (or null). */
   _social(/** @type {string} */ symbol) {
-    const soc = this.ai.market && this.ai.market.social;
+    const soc = this.ai.market && /** @type {{ social?: Social }} */ (/** @type {unknown} */ (this.ai.market)).social;
     if (!soc) return null;
     try {
       const st = soc.forSymbol(symbol);
       const sig = soc.signal();
       if (!st && !sig) return null;
       return {
-        thisStock: st ? { mentions: st.mentions, tone: st.tone, sentiment: st.sentiment, highImpact: st.high, items: st.items.map((x) => ({ at: x.at, source: x.source, title: x.title, summary: x.summary, impact: x.impact })) } : "no item about it in the last day",
+        thisStock: st ? { mentions: st.mentions, tone: st.tone, sentiment: st.sentiment, highImpact: st.high, items: st.items.map((/** @type {any} */ x) => ({ at: x.at, source: x.source, title: x.title, summary: x.summary, impact: x.impact })) } : "no item about it in the last day",
         marketMood: sig ? { label: sig.mood.label, score: sig.mood.score, items: sig.items, brief: sig.brief ? sig.brief.headline : null } : null,
         note: "Headlines and posts as published; social posts are unverified.",
       };
@@ -641,12 +644,12 @@ class Ensemble {
     }
   }
 
-  async _researchBrief(/** @type {string} */ symbol, /** @type {unknown} */ out, /** @type {unknown} */ withAccount = true) {
+  async _researchBrief(/** @type {string} */ symbol, /** @type {Det} */ out, /** @type {boolean} */ withAccount = true) {
     const you = await this._you(symbol, withAccount);
     const mk = this.ai.market;
     let edgeSummary = null;
     try {
-      const e = typeof mk.edge === "function" ? await mk.edge(symbol) : null;
+      const e = /** @type {EdgeRead | null} */ (typeof mk.edge === "function" ? await mk.edge(symbol) : null);
       if (e && e.available) edgeSummary = { best: e.best, warning: e.warning, nextSessionAfterSimilarDays: e.kinds && e.kinds.swing ? e.kinds.swing.forward : null };
     } catch (_) {
       edgeSummary = null;
@@ -743,7 +746,7 @@ class Ensemble {
 
     /* 2. the paid lead's web research (news and world markets, kept 30 minutes) */
     const lead = roster.lead && analysts.some((a) => a.lead) ? roster.lead : null;
-    const web = { used: false };
+    /** @type {{ used: boolean, news?: News, world?: World }} */ const web = { used: false };
     if (lead && state.day.paid >= roster.settings.paidDailyCap) {
       notes.push(`The AI model has done its ${roster.settings.paidDailyCap} runs for today (a limit you can change): it sat this one out.`);
       analysts = analysts.filter((a) => !a.lead);
@@ -767,8 +770,8 @@ class Ensemble {
     }
 
     /* 3. every analyst, in parallel, on the identical brief */
-    /** @type {Vote[]} */ let votes = [];
-    let askedAt = null;
+    /** @type {Voted[]} */ let votes = [];
+    let askedAt = /** @type {number | null} */ (null);
     if (analysts.length) {
       const brief = live ? await this._liveBrief(symbol, det) : await this._researchBrief(symbol, det, job.withAccount !== false);
       const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nGive your reading.`;
@@ -817,7 +820,7 @@ class Ensemble {
     const ctx = live
       ? { last: det.last, atr: det.stats ? det.stats.dailyAtr : null, circuit: det.circuit || null, session: det.session || null, checkPlan: this.checkPlan }
       : { last: det.last, atr: det.range ? det.range.atr : null, circuit: null, session: null, checkPlan: this.checkPlan };
-    const late = live && votes.length ? await onArrival(ai, { symbol, askedAt, last: det.last }) : null;
+    const late = live && votes.length ? await onArrival(ai, { symbol, askedAt: /** @type {number} */ (askedAt), last: det.last }) : null;
     const final = combine({ kind, det, votes, weights, ctx: { ...ctx, now: late ? late.last : null } });
     final.notes.unshift(...(late ? [late.note] : []), ...notes);
     const tokens = (/** @type {Vote[]} */ xs) => xs.reduce((s, v) => ({ inputTokens: s.inputTokens + ((v.usage && v.usage.inputTokens) || 0), outputTokens: s.outputTokens + ((v.usage && v.usage.outputTokens) || 0) }), { inputTokens: 0, outputTokens: 0 });
@@ -837,8 +840,8 @@ class Ensemble {
     this._step(job, "combine", "Weighing everything together", "done", final.headline);
 
     /* 5. keep it: the record scores it later against real prices */
-    /** @type {Shape2} */ const pred = { id: job.id, kind, symbol, at: result.at, date: live ? istDate(ai.now()) : det.asOf, price: det.last, call: final.call, lean: final.lean, score: final.score, agreement: final.agreement, votes: { engine: det.lean === "up" ? "up" : det.lean === "down" ? "down" : "sideways", ...Object.fromEntries(votes.map((v) => [v.id, v.bias])) }, scored: null };
-    const names = { engine: "The desk's engine", ...Object.fromEntries(votes.map((v) => [v.id, `${v.name} (${v.company})`])) };
+    /** @type {Shape2} */ const pred = { id: job.id, kind, symbol, at: result.at, date: live ? istDate(ai.now()) : /** @type {string} */ (det.asOf), price: det.last, call: final.call, lean: final.lean, score: final.score, agreement: final.agreement, votes: { engine: det.lean === "up" ? "up" : det.lean === "down" ? "down" : "sideways", ...Object.fromEntries(votes.map((v) => [v.id, v.bias])) }, scored: null };
+    /** @type {Record<string, string>} */ const names = { engine: "The desk's engine", ...Object.fromEntries(votes.map((v) => [v.id, `${v.name} (${v.company})`])) };
     pred.names = names;
     const fresh = this._state();
     fresh.day = state.day;
@@ -852,7 +855,7 @@ class Ensemble {
     ai.log.log(`[ai] ensemble ${kind} ${symbol}: ${final.call} (${final.agreement === null ? "no AI" : `${final.agreement}% agree`}, ${votes.length}/${analysts.length} analysts, engine ${det.lean})`);
   }
 
-  _compactOutlook(/** @type {unknown} */ o) {
+  _compactOutlook(/** @type {Det} */ o) {
     const { brief, verdict, sheet: sh, ...rest } = o;
     void brief;
     void verdict;
@@ -925,7 +928,7 @@ class Ensemble {
           basis = `price ${r2(px)} thirty minutes later`;
         } else {
           const d = await market.daily(p.symbol);
-          const i = d.candles.findIndex((c) => c.t > p.date);
+          const i = d.candles.findIndex((/** @type {{ t: string }} */ c) => c.t > p.date);
           if (i < 1) continue;
           const next = d.candles[i];
           const base = d.candles[i - 1];
@@ -966,42 +969,56 @@ require("./brains").register("ensemble-research", RESEARCH_SYSTEM, "AI Research 
 module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan, judge, tallyOf, weightFromRecord, voteProblems, groundedVote, LIVE_SCHEMA, RESEARCH_SCHEMA, LIVE_SYSTEM, RESEARCH_SYSTEM };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** A stock's measured odds, as kept by the market service. @typedef {{ available?: boolean, best?: unknown, warning?: unknown, kinds?: { swing?: { forward?: unknown } } }} EdgeRead */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {import("../types/records").Stored} ReadDays */
 /** @typedef {import("../types/records").Stored} ReadPred */
-/** @typedef {import("../robot/compare").NormOutcome} NormOutcome */
 /** @typedef {any} AskData */
 /** @typedef {import("./client").Usage} UsageOfOut */
 /** @typedef {import("./grounded").ContextOfOut} ContextOfOut */
-/** @typedef {import("./providers").ReadJsonOut} ReadJsonOut */
-/** @typedef {import("./providers").UsageOut} UsageOut */
-/** @typedef {{ take: boolean, entry?: number, stop?: number, target?: number }} Shape */
-/** @typedef {{ lean: string, confidence: number, gates: string[], last: number, window?: Window, plans: { long: Long, short: Long }, stats?: Stats, circuit?: null, session?: Session, range?: { low: number, high: number, atr: number }, available?: boolean, symbol?: string, at: string, call?: string, score: number, agreement?: number, headline: string, components: Component[], you?: You | null, patterns?: { name: string, bias: string, note: string }[], rule?: string }} Det */
+/** @typedef {{ take: boolean, entry?: number | null, stop?: number | null, target?: number | null }} Shape */
+/** @typedef {{ lean: string, confidence: number, gates: string[], last: number, window?: Window, plans: { long: Long, short: Long }, stats?: Stats, circuit?: null, session?: Session, range?: { low: number, high: number, atr: number }, available?: boolean, symbol?: string, at: string, call?: string, score: number, agreement?: number, headline: string, components: Component[], you?: Pulse | null, reason?: string, asOf?: string, gap?: unknown, pivots?: unknown, scenarios?: unknown, brief?: any, verdict?: unknown, sheet?: unknown, direction?: unknown, patterns?: { name: string, bias: string, note: string }[], rule?: string }} Det */
 /** @typedef {{ low: number, high: number, minutes?: number, typicalMove?: number, basis?: string }} Window */
-/** @typedef {{ side: string, entry: number, stop: number, targets: number[], riskPerShare?: number, clipped?: string, riskPct?: number, rewardToRisk?: number, worth?: boolean, no?: string, basis?: string, matchesEngine?: boolean, engine?: null, source?: string, n?: number, checks?: { name: string, ok: boolean, detail: string }[], checkStatus?: string }} Long */
+/** @typedef {{ side: string, entry: number | null, stop: number | null, targets: (number | null)[], target?: number, riskPerShare?: number | null, clipped?: string, riskPct?: number | null, rewardToRisk?: number | null, worth?: boolean, no?: string, basis?: string, matchesEngine?: boolean, engine?: null, source?: string, n?: number, checks?: { name: string, ok: boolean, detail: string }[], checkStatus?: string }} Long */
 /** @typedef {{ dailyAtr: number, atr5?: number, m15Pct: number, m30Pct: number, rsi5: number, volumeSurge?: number, vsVwapPct: number }} Stats */
 /** @typedef {{ ist: string, phase: string, label: string, open: boolean, entries: boolean, minutesToCutoff: number, minutesToSquareOff: number }} Session */
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Component */
-/** @typedef {{ trades?: number, net: number, wins?: number, winPct?: number | null, leftOnTable: number, efficiency: number | null, who?: string, key?: string, symbol?: string, side: string, qty?: undefined, entryAt?: number, exitAt?: number, entryClock?: undefined, exitClock?: undefined, entryAvg?: number, exitAvg?: number, pnl?: number, peakClock?: string, peakPnl?: number, outcome?: NormOutcome, flags?: string[], why?: string | null }} You */
-/** @typedef {{ id: string, name: string, bias: string, confidence?: string, long?: Shape, short: Shape, low?: number | null, high?: number | null, lead?: boolean, summary?: string, levels?: number[], reasons?: string[], risks?: string[], change?: string[], gap?: number | null, company?: string, usage?: UsageOfOut | UsageOut, cached?: boolean, ms?: number, status?: string, track?: string, helps?: null, error?: string, fallbackFrom?: string }} Vote */
+/** The account's cash and this stock's position, as the app reads them. @typedef {{ position?: (Held & { note?: string }) | null, funds?: { available?: number | null } | null }} Account */
+/** What the pulse says about the account. @typedef {{ hasPosition?: boolean, side?: string, quantity?: number, average?: number, why?: string, cash?: number | null, sizing?: Sizing | null }} Pulse */
+/** @typedef {{ riskPct: number, qty: number }} Sizing */
+/** @typedef {{ position: (Held & { last?: number, note?: string }) | null, cash?: number | null, sizing?: Sizing | null }} You */
+/** @typedef {{ id: string, name: string, bias?: string, confidence?: string, long?: Shape, short?: Shape, low?: number | null, high?: number | null, lead?: boolean, summary?: string, levels?: number[], reasons?: string[], risks?: string[], change?: string[], gap?: string | null, planNote?: string, company?: string, usage?: UsageOfOut, cached?: boolean, ms?: number, status?: string, track?: unknown, helps?: boolean | null, error?: string, fallbackFrom?: string }} Vote */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof cleanVote>>["long"]>} CleanVoteLong */
 /** @typedef {NonNullable<ReturnType<typeof cleanVote>>} CleanVoteOut */
-/** @typedef {{ side: string, entry: number, stop: number, targets: number[], source: string, n: number }} Plan */
+/** @typedef {{ side: string, entry: number | null, stop: number | null, targets: (number | null)[], source?: string, n?: number }} Plan */
 /** @typedef {NonNullable<ReturnType<Ensemble["_weights"]>>} WeightsOut */
-/** @typedef {{ last: number, atr: number, circuit: Circuit | null, session: Session | null, checkPlan?: (raw: Raw, ctx: Ctx) => CheckPlan, now?: null }} Ctx */
-/** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
-/** @typedef {{ horizon: string, action: string, entry_type: string, entry: number | null, stop: number | null, targets: number[], rationale: string, invalidation: string }} Raw */
-/** @typedef {{ plan: Raw, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: string[] }} CheckPlan */
-/** @typedef {NonNullable<NonNullable<ReturnType<Ensemble["_state"]>>["days"]>} StateDays */
+/** @typedef {{ last: number, atr: number | null, circuit: Circuit | null, session: Session | null, checkPlan?: (raw: Raw, ctx: Ctx) => CheckPlan, now?: number | null }} Ctx */
+/** @typedef {{ upper: number | null, lower: number | null, toUpperPct?: number | null, toLowerPct?: number | null, positionPct?: number }} Circuit */
+/** @typedef {{ horizon: string, action: string, entry_type: string, entry: number | null, stop: number | null, targets: (number | null)[], rationale: string, invalidation: string }} Raw */
+/** @typedef {import("./service").Checked} CheckPlan */
+/** @typedef {Record<string, Record<string, Record<string, number>>>} StateDays */
 /** @typedef {{ id: string, kind: string, symbol: string, at: string, date: string, price: number, call: string, lean?: string, score?: number, agreement?: number | null, votes: Record<string, string>, scored: Scored | null, names?: Record<string, string> }} Shape2 */
 /** @typedef {{ movePct: number, basis?: string, at: string, results: ResultsOfOut }} Scored */
-/** @typedef {NonNullable<ReturnType<typeof resultsOf>>} ResultsOfOut */
+/** @typedef {Record<string, string>} ResultsOfOut */
 /** @typedef {NonNullable<ReturnType<Ensemble["_state"]>>} StateOut */
 /** @typedef {{ id: string, kind: string, symbol: string, startedAt: string, finishedAt: string | null, engineOnly: boolean, withAccount: boolean, stage: string, steps: Step[], analysts: Vote[], det: Det | null, result: Result | null, error: string, _promise?: Promise<unknown>, code?: string }} Job */
 /** @typedef {{ id: string, label: string, status: string, note: string }} Step */
 /** @typedef {{ id: string, kind: string, symbol: string, at: string, last: number, final: Final, analysts: Vote[], web: { used: boolean, news?: News, world?: World }, usage: { paid: { inputTokens: number, outputTokens: number } }, disclaimer: string }} Result */
-/** @typedef {{ mode: string, call: string, lean: string, score: number, agreement: number | null, confidence: number, shares: WeighShares, headline: string, gates: string[], dissent: unknown[], plans: { long: Long, short: Long }, expected: { low: number, high: number, basis: string }, weights: { id: string, weight: number }[], notes: string[] }} Final */
+/** @typedef {{ mode: string, call: string, lean: string, score: number, agreement: number | null, confidence: number, shares: WeighShares, headline: string, gates: string[], dissent: unknown[], plans: Record<string, Long>, expected: { low: number | null, high: number | null, basis: string }, weights: { id: string, weight: number }[], notes: string[] }} Final */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof weigh>>["shares"]>} WeighShares */
-/** @typedef {{ tone?: string, headline: string, repeated?: boolean, error?: string }} News */
-/** @typedef {{ mood?: string, headline: string, repeated?: boolean, error?: string }} World */
+/** @typedef {{ tone?: string, headline?: string, repeated?: boolean, error?: string }} News */
+/** @typedef {{ mood?: string, headline?: string, repeated?: boolean, error?: string }} World */
 /** @typedef {{ t: string, o?: number, h?: number, l?: number, c: number, v?: number, w?: number }} Shape3 */
+/** @typedef {NonNullable<ReturnType<typeof side>>} SideOut */
+/** @typedef {import("./private").Held} Held */
+/** An analyst's cleaned answer. @typedef {Vote & { bias: string, long: Shape, short: Shape }} Voted */
+/** @typedef {"long" | "short"} SideName */
+/** @typedef {Record<string, number>} Weights */
+/** @typedef {"right" | "wrong"} Outcome */
+/** @typedef {{ right: number, wrong: number }} Tally */
+/** The settings as saved. @typedef {{ usePaid?: boolean, paidDailyCap?: number | null, deadlineSec?: number }} Saved */
+/** @typedef {ReturnType<AiService["modelChain"]>[number]} Model */
+/** @typedef {{ available?: boolean, tide?: unknown, nifty?: unknown, vix?: unknown }} Context */
+/** @typedef {import("../market/intraday").TapeOut} TapeOut */
+/** @typedef {NonNullable<Awaited<ReturnType<AiService["market"]["verdict"]>>["day"]>} VerdictDay */
+/** A live day that is available has these. @typedef {VerdictDay & { session: NonNullable<VerdictDay["session"]>, movement: NonNullable<VerdictDay["movement"]> }} LiveDay */
+/** The Social Media feed, as read here. @typedef {{ forSymbol: (s: string) => { mentions: unknown, tone: unknown, sentiment: unknown, high: unknown, items: any[] } | null, signal: () => { mood: { label: unknown, score: unknown }, items: unknown, brief?: { headline: unknown } | null } | null }} Social */

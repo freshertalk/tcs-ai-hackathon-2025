@@ -15,3 +15,9 @@
 - A type check cannot see what arrives from outside. `server/trading/checks.js` looks at the fields the code depends on when Zerodha answers. A field that cannot be read is said once in the log, without figures of the account, and is "not known", never 0.
 - An entry with a wrong symbol, side, product, quantity, price or stop side is refused with a plain sentence. An exit, a stop or a square-off is never refused, delayed or slowed by a check.
 - `server/env.js badSettings()` names a setting that cannot be right when the server starts.
+- The overload guard (`server/shield.js`) turns visitors away when the server is behind. What a signed-in person presses under `/api/admin/trading/` and `/api/admin/chattrade/` always passes. Exit, Exit all and cancel have a count of their own, so a minute full of orders cannot hold an exit back (`trading/routes.js`).
+
+## What was taken out, and how the same is done with less
+- Code nothing reached is gone: some 450 names nobody imported, functions and components nobody called, and the styles of elements that are no longer drawn. Trading logic that nothing calls was kept.
+- The set-ups are read with plain number columns per minute of the day (`market/setups.js prep`), not with small lists made and thrown away for every bar: the same numbers, compared one by one, in about two thirds of the time.
+- Money is written by `figures.upTo2` and `figures.with2`. Calling `toLocaleString` with options builds a new formatter for every figure.

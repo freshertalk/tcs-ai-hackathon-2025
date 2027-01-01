@@ -469,10 +469,11 @@ class Evidence {
   }
 
   /* --------------------------------------------------------------------------- what is only known live */
+  /** @returns {Promise<Record<string, Shape3>>} */
   async _quotes(/** @type {string[]} */ keys) {
     if (!this.market || typeof this.market._call !== "function" || !keys.length) return {};
     try {
-      return (await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(keys))) || {};
+      return /** @type {Record<string, Shape3>} */ (/** @type {unknown} */ (await this.market._call((k) => k.quotes(keys)))) || {};
     } catch (_) {
       return {};
     }
@@ -527,7 +528,7 @@ class Evidence {
       }
       src("Option chain (put-call ratio, walls, max pain)", L.chain && L.chain.available, L.chain && L.chain.available ? "" : "This stock has no options, or the chain could not be read.");
       try {
-        const market = /** @type {(MarketService & { global?: { quotes: () => Promise<{ available?: boolean, markets?: unknown, reason?: string } | null> } | null }) | null} */ (this.market);
+        const market = /** @type {{ global?: { quotes: () => Promise<{ available?: boolean, markets?: any, reason?: string } | null> } | null } | null} */ (/** @type {unknown} */ (this.market));
         const g = market && market.global ? await market.global.quotes() : null;
         L.world = g && g.available ? g.markets : null;
         src("Wall Street and Asia", L.world, L.world ? "" : (g && g.reason) || "The overseas feed is not set up.");
@@ -557,7 +558,7 @@ class Evidence {
     if (!read) return /** @type {ComputeResult} */ (/** @type {unknown} */ ({ reason: "No finished 5-minute bar yet today." }));
     const m = this._usable();
     const fc = inp.fc;
-    const left = H.closeOf(inp.ctx) - 1 - fc.anchor.slot; // bars of continuous trading left (it ends at 3:15 PM in a closing-auction stock)
+    const left = H.closeOf(/** @type {Parameters<typeof H.closeOf>[0]} */ (/** @type {unknown} */ (inp.ctx))) - 1 - fc.anchor.slot; // bars of continuous trading left (it ends at 3:15 PM in a closing-auction stock)
     const { L, sources, quote } = await this._liveFor(symbol, /** @type {ComputeOut2} */ (/** @type {unknown} */ (inp)), { full, pre });
     const live = E.liveWitnesses(/** @type {Parameters<typeof E.liveWitnesses>[0]} */ (/** @type {unknown} */ (L)));
     /** @type {Record<string, Calc>} */ const calls = {};

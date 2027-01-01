@@ -51,8 +51,9 @@ class OptionRecorder {
     this.log = log;
     this.timer = null;
     this.day = null;
-    /** @type {Map<string, unknown>} */ this.plans = new Map(); // name → plan (today's)
+    /** @type {Map<string, Plan>} */ this.plans = new Map(); // name → plan (today's)
     this._slot = -1;
+    /** @type {{ slot: number, n: number } | null} */ this._try = null; // the tries at the minute in hand
     this._dirty = false;
     this._savedAt = 0;
     this._busy = false;
@@ -99,7 +100,7 @@ class OptionRecorder {
   }
 
   async _quotes(/** @type {string[]} */ keys) {
-    const raw = {};
+    /** @type {Record<string, { last: number }>} */ const raw = {};
     for (let i = 0; i < keys.length; i += CHUNK) {
       this.stats.requests += 1;
       Object.assign(raw, await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(keys.slice(i, i + CHUNK))));
@@ -114,9 +115,9 @@ class OptionRecorder {
     const started = this.now();
     const today = day.date;
     const closedToday = slot >= T.SLOTS - 1;
-    let list;
+    /** @type {ListRow[]} */ let list;
     try {
-      list = await this.market.derivatives();
+      list = /** @type {ListRow[]} */ (/** @type {unknown} */ (await this.market.derivatives()));
     } catch (err) {
       this.stats.failed += 1;
       day.failed = (day.failed || 0) + 1;
@@ -135,7 +136,7 @@ class OptionRecorder {
         if (!sp) continue;
         let plan = this.plans.get(n);
         if (!plan || plan.date !== today || OT.offCentre(plan, sp)) {
-          plan = OT.planOne(list, n, sp, today, { strikes: INDEXES.includes(n) ? 12 : 5, closedToday });
+          plan = /** @type {Plan} */ (/** @type {unknown} */ (OT.planOne(list, n, sp, today, { strikes: INDEXES.includes(n) ? 12 : 5, closedToday })));
           if (plan) this.plans.set(n, { ...plan, date: today });
           plan = this.plans.get(n);
         }
@@ -191,7 +192,7 @@ class OptionRecorder {
     day.missed = Math.max(0, (slot >= 0 ? slot + 1 : T.SLOTS) - (day.slots || []).length); // minutes of the session with no reading
     const rec = await OT.packAsync(day);
     // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
-    await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
+    await /** @type {InstanceType<typeof import("./docs").MongoDocs>} */ (/** @type {unknown} */ (this.docs)).coldPut(COLD, day.date, rec, { most: 1 });
     this._index().days[day.date] = { date: day.date, taken: day.taken, chains: rec.chains, bytes: rec.z.length, first: day.first, last: day.last, missed: day.missed };
     this._saveIndex();
     // the closing summary per underlying, for the IV percentile
@@ -199,7 +200,7 @@ class OptionRecorder {
     for (const [name, c] of Object.entries(OT.closeOf(day))) {
       const list = (closes[name] || []).filter((/** @type {Shape2} */ x) => x.date !== c.date);
       list.push(c);
-      list.sort((/** @type {number} */ a, /** @type {number} */ z) => (a.date < z.date ? -1 : 1));
+      list.sort((/** @type {Shape2} */ a, /** @type {Shape2} */ z) => (a.date < z.date ? -1 : 1));
       closes[name] = list.slice(-KEEP_CLOSES);
     }
     this.docs.write(DAYS, closes);
@@ -293,7 +294,7 @@ class OptionRecorder {
       closes,
       atmIv: iv,
       ivPercentile: pct,
-      note: pct === null ? `The IV percentile needs 20 recorded sessions; ${closes.length} so far.` : `Today's ATM implied volatility ranks above ${pct}% of the last ${Math.min(252, closes.filter((c) => c.date < before).length)} recorded closes.`,
+      note: pct === null ? `The IV percentile needs 20 recorded sessions; ${closes.length} so far.` : `Today's ATM implied volatility ranks above ${pct}% of the last ${Math.min(252, closes.filter((/** @type {Shape2} */ c) => c.date < before).length)} recorded closes.`,
     };
   }
 
@@ -306,7 +307,7 @@ class OptionRecorder {
     const recording = Boolean(this.day && on && this.stats.lastAt && this.now() - Date.parse(this.stats.lastAt) < 3 * 60000);
     return {
       state: recording ? "recording" : on ? "standing-by" : "needs-zerodha",
-      detail: recording ? `${today.chains} chains, ${today.readings} readings today` : on ? "records from 9:15 to 15:30 on trading days" : "waits for the Zerodha login",
+      detail: recording ? `${/** @type {{ chains: number }} */ (today).chains} chains, ${/** @type {{ readings: number }} */ (today).readings} readings today` : on ? "records from 9:15 to 15:30 on trading days" : "waits for the Zerodha login",
       what: "NIFTY and BANK NIFTY option chains every minute (ATM ± 12 strikes), and every F&O stock in the NIFTY 100 and the watchlist every 5 minutes (ATM ± 5): prices, open interest, volume, the futures' OI, and the chain's summary (PCR, max pain, ATM IV, skew, straddle, walls).",
       today,
       stored: { sessions: days.length, kb },
@@ -327,9 +328,9 @@ module.exports = { OptionRecorder, COLD, DAYS };
 /** @typedef {import("./market/optiontape").ReadingSum} ReadingSum */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {NonNullable<Awaited<ReturnType<OptionRecorder["_quotes"]>>>} QuotesOut */
-/** @typedef {{ market: MarketService, docs: FileDocs, universe?: () => unknown, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ market: MarketService, docs: FileDocs, universe?: () => string[] | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ n: string, y: string, e: string, k: number, s: string, l: number }} ListRow */
 /** @typedef {{ slot: number, set: number, sp: number, fu: number, foi: number, ce: number[][], pe: number[][], sum: ReadingSum }} Shape */
 /** @typedef {{ date: string, spot: number, atmIv: number, pcr: number, maxPain: number, straddle: number, skew: number, foi: number }} Shape2 */
 /** @typedef {{ rounds: number, failed: number, lastAt: string | null, lastChains: number, lastMs: number, requests: number }} StatsState */
-/** @typedef {{ name: string, spot: string, exp: string, fut: string, lot: number, strikes: number[], ce: PlanOneCe, pe: PlanOnePe, centre: number, date: string }} Plan */
+/** @typedef {Parameters<typeof OT.keysOf>[0] & { date: string }} Plan */

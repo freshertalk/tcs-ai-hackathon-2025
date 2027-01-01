@@ -260,7 +260,7 @@ class SpendGuard {
 }
 
 /** For a feature that holds the AI service: ask through its guard when there is one, otherwise just run. */
-function wantAi(/** @type {AiService | null} */ ai, /** @type {Desc} */ desc, /** @type {() => Promise<unknown>} */ run, /** @type {() => unknown} */ later = run) {
+function wantAi(/** @type {AiService | null | undefined} */ ai, /** @type {{ key: string, feature: string, why?: string, page?: string }} */ desc, /** @type {() => Promise<unknown>} */ run, /** @type {() => unknown} */ later = run) {
   const g = ai && ai.guard;
   if (g && typeof g.wants === "function") return g.wants(desc, run, later);
   return run();

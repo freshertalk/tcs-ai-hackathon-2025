@@ -256,7 +256,7 @@ async function readPart(/** @type {{ ai: Ai, provider: string, model: string, ch
     // open to an HTTP timeout or to being cut off at the token limit, and either lost the whole part.
     const claude = Boolean(p && p.kind === "anthropic");
     const request = { system: SYSTEM, user, schema, maxTokens: claude ? CLAUDE_TOKENS : Math.min(24000, (p && p.maxOut) || 24000), effort: "high", fresh: true, fallback: false, ...(claude ? { stream: true, limitMs: WHOLE } : {}) };
-    const { r, model: m } = await askInTurn(ai.engine, { providerId: provider, apiKey: ai._key(provider), timeoutMs: TIMEOUT }, [model], request, { feature: "kundali-reading", brains: false });
+    const { r, model: m } = await askInTurn(/** @type {Parameters<typeof askInTurn>[0]} */ (/** @type {unknown} */ (ai.engine)), { providerId: provider, apiKey: ai._key(provider), timeoutMs: TIMEOUT }, [model], request, { feature: "kundali-reading", brains: false });
     if (r.usage) usage.push(r.usage);
     served = r.servedBy || r.model || m;
     return r.data;
@@ -341,7 +341,7 @@ module.exports = { PARTS, TOPICS, SYSTEM, topicsOf, taskOf, factsOf, readPart, w
 /** @typedef {{ saar?: string[], sandesh?: string, bhav?: Value, swabhav?: Swabhav, mann?: Swabhav, b1?: string, b2?: string, b3?: string, b4?: string, b5?: string, b6?: string, b7?: string, b8?: string, b9?: string, b10?: string, b11?: string, b12?: string, paras?: string[], points?: string[], when?: string, basis?: string, dhan?: Swabhav, rin?: Swabhav, karma?: Swabhav, vyapar?: Swabhav, sampatti?: Swabhav, key?: string, text?: string }} Value */
 /** @typedef {{ paras: string[], points: string[], when: string, basis: string }} Swabhav */
 /** @typedef {{ asked: { spec: Spec, req: Req2 }[], engine: { client: (spec: Spec) => { ask: Function } }, _key: (pid: string) => string, _provider: () => string, _modelOf: (pid: string) => string, modelsFor: (pid: string) => object[], validModel: (pid: string, id: string) => boolean }} Ai */
-/** @typedef {{ providerId: string, apiKey: string, timeoutMs: number, model: string }} Spec */
+/** @typedef {{ providerId: string, apiKey: string, timeoutMs?: number, model: string }} Spec */
 /** @typedef {{ system: string, user: string, schema: ObjOut, maxTokens: number, effort: string, fresh: boolean, fallback: boolean, stream?: boolean, limitMs?: number }} Req */
 /** @typedef {{ saar?: string[], sandesh?: string, bhav?: Value, swabhav?: Swabhav, mann?: Swabhav, dhan?: Swabhav, rin?: Swabhav, karma?: Swabhav, vyapar?: Swabhav, sampatti?: Swabhav, shiksha?: Swabhav, vivah?: Swabhav, santan?: Swabhav, parivar?: Swabhav, swasthya?: Swabhav, samaj?: Swabhav, videsh?: Swabhav, vivad?: Swabhav, adhyatma?: Swabhav, maha?: string, antar?: { key: string, text: string }[], varsh?: { key: string, text: string }[], gochar?: { key: string, text: string }[], sadesati?: string, aage?: string, yog?: { key: string, text: string, when: string }[], dosh?: { key: string, text: string }[], grah?: { key: string, aacharan: string[] }[], rinmukti?: string[], unnati?: string[], dincharya?: string[], uttar?: { key: string, text: string }[] }} Raw */
 /** @typedef {NonNullable<ReturnType<typeof wrongClaims>>[number]} WrongClaim */

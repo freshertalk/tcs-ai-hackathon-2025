@@ -27,19 +27,20 @@ const iso = (/** @type {number} */ y, /** @type {number} */ m, /** @type {number
 };
 const MON = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
 // the order matters: the fuller forms first
+/** @type {{ re: RegExp, to: (m: RegExpExecArray) => string | null, monthOnly?: boolean }[]} */
 const DATE_FORMS = [
-  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, to: (/** @type {unknown} */ m) => iso(+m[1], +m[2], +m[3]) },
-  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of\\b)?[\\s\\-\\/.]*${MON}\\.?[\\s\\-\\/.,']*(\\d{4}|\\d{2})\\b`, "i"), to: (/** @type {string[]} */ m) => iso(yearOf(+m[3]), monthNo(m[2]), +m[1]) },
-  { re: new RegExp(`\\b${MON}\\.?[\\s\\-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s\\-]+(\\d{4})\\b`, "i"), to: (/** @type {unknown} */ m) => iso(+m[3], monthNo(m[1]), +m[2]) },
-  { re: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/, to: (/** @type {string[]} */ m) => iso(yearOf(+m[3]), +m[2], +m[1]) || iso(yearOf(+m[3]), +m[1], +m[2]) },
-  { re: new RegExp(`\\b${MON}\\.?[\\s\\-\\/.']*(\\d{4}|\\d{2})\\b`, "i"), to: (/** @type {string[]} */ m) => iso(yearOf(+m[2]), monthNo(m[1]), 1), monthOnly: true },
+  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, to: (m) => iso(+m[1], +m[2], +m[3]) },
+  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of\\b)?[\\s\\-\\/.]*${MON}\\.?[\\s\\-\\/.,']*(\\d{4}|\\d{2})\\b`, "i"), to: (m) => iso(yearOf(+m[3]), monthNo(m[2]), +m[1]) },
+  { re: new RegExp(`\\b${MON}\\.?[\\s\\-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s\\-]+(\\d{4})\\b`, "i"), to: (m) => iso(+m[3], monthNo(m[1]), +m[2]) },
+  { re: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/, to: (m) => iso(yearOf(+m[3]), +m[2], +m[1]) || iso(yearOf(+m[3]), +m[1], +m[2]) },
+  { re: new RegExp(`\\b${MON}\\.?[\\s\\-\\/.']*(\\d{4}|\\d{2})\\b`, "i"), to: (m) => iso(yearOf(+m[2]), monthNo(m[1]), 1), monthOnly: true },
 ];
 function monthNo(/** @type {string} */ word) {
   return MONTHS.indexOf(String(word).slice(0, 3).toLowerCase()) + 1;
 }
 /** The first date in a piece of text: { date, at, length, monthOnly } or null. */
 function findDate(/** @type {string} */ text) {
-  let best = null;
+  /** @type {{ date: string, at: number, length: number, monthOnly: boolean } | null} */ let best = null;
   for (const f of DATE_FORMS) {
     const m = f.re.exec(text);
     if (!m) continue;
@@ -80,7 +81,7 @@ function lineOf(/** @type {string[]} */ cells) {
   }
   rest = rest.replace(/(₹|\bRs\.?|\bINR)\s+(?=\d)/gi, "");
   const parts = rest.split(/\s+/).filter(Boolean);
-  /** @type {ListRow[]} */ const nums = [];
+  /** @type {Num[]} */ const nums = [];
   let words = 0;
   let seen = false;
   for (const p of parts) {
@@ -98,8 +99,8 @@ function lineOf(/** @type {string[]} */ cells) {
 
 /* ---------------------------------------------------------------- Excel */
 /** Excel keeps a date as a number: columns of rising day numbers become dates, long decimals become paise. */
-function fromSheet(/** @type {unknown} */ rows) {
-  const serial = (/** @type {unknown} */ c) => /^\d{5}(\.\d+)?$/.test(c) && Number(c) >= 29221 && Number(c) <= 73051; // 1980 … 2100
+function fromSheet(/** @type {unknown[][]} */ rows) {
+  const serial = (/** @type {string} */ c) => /^\d{5}(\.\d+)?$/.test(c) && Number(c) >= 29221 && Number(c) <= 73051; // 1980 … 2100
   const width = Math.max(0, ...rows.map((r) => r.length));
   const dateCols = new Set();
   for (let c = 0; c < width; c += 1) {
@@ -136,12 +137,12 @@ const median = (/** @type {number[]} */ a) => {
   const s = [...a].sort((x, y) => x - y);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
-const share = (/** @type {(number | number[] | ListRow)[]} */ list, /** @type {(x: ListRow) => boolean} */ ok) => (list.length ? list.filter(ok).length / list.length : 0);
+const share = /** @template T @param {T[]} list @param {(x: T) => boolean} ok */ (list, ok) => (list.length ? list.filter(ok).length / list.length : 0);
 const tolOf = (/** @type {number} */ v) => Math.max(1.5, Math.abs(v) * 0.0005);
 const near = /** @param {number} a @param {number} b @param {number} [tol] */ (a, b, tol) => Math.abs(a - b) <= (tol === undefined ? tolOf(Math.max(Math.abs(a), Math.abs(b))) : tol);
 
 /** Take out the columns that are not money: the instalment number, a count of days, the rate. */
-function classify(/** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ lines, /** @type {number} */ k) {
+function classify(/** @type {Line[]} */ lines, /** @type {number} */ k) {
   const cols = Array.from({ length: k }, (_, c) => lines.map((l) => l.nums[c]));
   /** @type {{ amounts: number[], rate: number, number: number }} */ const out = { amounts: [], rate: -1, number: -1 };
   cols.forEach((col, c) => {
@@ -170,7 +171,7 @@ function classify(/** @type {{ date: string, monthOnly: boolean, nums: ListRow[]
 
 /** The balance column that falls by column `p`: { col, type: "closing" | "opening", score } or null. */
 function balanceFor(/** @type {number[][]} */ M, /** @type {number} */ p, /** @type {number[]} */ taken) {
-  let best = null;
+  /** @type {{ col: number, type: string, score: number } | null} */ let best = null;
   const n = M.length;
   if (n < 2) return null;
   for (let b = 0; b < M[0].length; b += 1) {
@@ -313,15 +314,15 @@ function amountFor(/** @type {number} */ annual, /** @type {number[]} */ emis) {
  * Principal and interest for instalments that come without them: month by month on the reducing balance.
  * The last line takes up the paise left over when it all but clears the loan.
  */
-function splitByRate(/** @type {ListRow2[]} */ list, /** @type {number} */ amount, /** @type {number} */ annual) {
+function splitByRate(/** @type {Item[]} */ list, /** @type {number} */ amount, /** @type {number} */ annual) {
   let bal = amount;
   return list.map((x, i) => {
-    const interest = r2(Math.min(x.emi, (bal * annual) / 1200));
-    let principal = r2(Math.min(bal, Math.max(0, x.emi - interest)));
+    const interest = r2(Math.min(/** @type {number} */ (x.emi), (bal * annual) / 1200));
+    let principal = r2(Math.min(bal, Math.max(0, Number(x.emi) - interest)));
     const last = i === list.length - 1;
-    if (last && bal - principal > 0 && bal - principal <= Math.max(50, x.emi * 0.05)) principal = r2(bal);
+    if (last && bal - principal > 0 && bal - principal <= Math.max(50, Number(x.emi) * 0.05)) principal = r2(bal);
     bal = r2(bal - principal);
-    return { ...x, principal, interest: r2(Math.max(0, x.emi - principal)), closing: bal };
+    return { ...x, principal, interest: r2(Math.max(0, Number(x.emi) - principal)), closing: bal };
   });
 }
 
@@ -336,7 +337,7 @@ function splitByRate(/** @type {ListRow2[]} */ list, /** @type {number} */ amoun
  *            amount, rate, needs: [] , checks: { lines, addUp, carry, cleared }, warnings, columns, sample }
  */
 function parseSchedule(/** @type {string[][]} */ rows, /** @type {{ hint?: { amount?: number, rate?: number }, roles?: Roles | null }} */ { hint = {}, roles: forced = null } = {}) {
-  /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ const lines = [];
+  /** @type {Line[]} */ const lines = [];
   for (const cells of rows) {
     const l = lineOf(cells);
     if (l) lines.push(l);
@@ -344,9 +345,9 @@ function parseSchedule(/** @type {string[][]} */ rows, /** @type {{ hint?: { amo
   }
   if (lines.length < 2) return { found: false, reason: "No instalment lines (a date and amounts) were found.", candidates: lines.length };
   // the schedule is the largest family of lines with the same number of figures
-  /** @type {Map<number, { date: string, monthOnly: boolean, nums: ListRow[] }[]>} */ const families = new Map();
+  /** @type {Map<number, Line[]>} */ const families = new Map();
   for (const l of lines) families.set(l.nums.length, [...(families.get(l.nums.length) || []), l]);
-  const weight = (/** @type {unknown[]} */ [k, list]) => list.length * Math.min(k + 1, 4);
+  const weight = (/** @type {[number, Line[]]} */ [k, list]) => list.length * Math.min(k + 1, 4);
   const ranked = [...families.entries()].sort((a, b) => weight(b) - weight(a));
   for (const [k, list] of ranked.slice(0, 4)) {
     const out = readFamily(rows, lines, k, list, hint, forced);
@@ -355,9 +356,9 @@ function parseSchedule(/** @type {string[][]} */ rows, /** @type {{ hint?: { amo
   return { found: false, reason: "The lines with dates and amounts do not add up like a repayment schedule.", candidates: lines.length };
 }
 
-function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ allLines, /** @type {number} */ k, /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ family, /** @type {{ amount?: number, rate?: number }} */ hint, /** @type {null} */ forced) {
+function readFamily(/** @type {string[][]} */ rows, /** @type {Line[]} */ allLines, /** @type {number} */ k, /** @type {Line[]} */ family, /** @type {{ amount?: number, rate?: number }} */ hint, /** @type {Roles | null} */ forced) {
   // dates must run forward: a stray dated line (a statement's own date) is left out
-  /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ const ordered = [];
+  /** @type {Line[]} */ const ordered = [];
   for (const l of family) {
     const prev = ordered[ordered.length - 1];
     if (!prev || l.date >= prev.date) ordered.push(l);
@@ -373,7 +374,7 @@ function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, m
   if (!roles) return null;
   const at = (/** @type {number} */ i, /** @type {number} */ c) => (c >= 0 && c < M[i].length ? M[i][c] : null);
   /** @type {string[]} */ const warnings = [];
-  let list = ordered.map((l, i) => {
+  /** @type {Item[]} */ let list = ordered.map((l, i) => {
     let emi = at(i, roles.emi);
     const principal = at(i, roles.principal);
     const interest = at(i, roles.interest);
@@ -382,33 +383,33 @@ function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, m
     return { no: kinds.number >= 0 ? l.nums[kinds.number].v : i + 1, date: l.date, monthOnly: l.monthOnly, emi, principal, interest, balance, rate: kinds.rate >= 0 ? l.nums[kinds.rate].v : null };
   });
   // a line with nothing due (a disbursement, an opening line) is not an instalment
-  const opening = list.find((x) => !(x.emi > 0) && x.balance > 0);
+  const opening = list.find((x) => !(Number(x.emi) > 0) && Number(x.balance) > 0);
   list = list.filter((x) => (x.emi || 0) > 0 || (x.principal || 0) > 0 || (x.interest || 0) > 0);
   if (list.length < 2) return null;
 
-  let amount = null;
-  let rate = Number.isFinite(hint.rate) ? hint.rate : null;
-  const sheetRate = list.map((x) => x.rate).filter((v) => v > 0);
+  /** @type {number | null} */ let amount = null;
+  let rate = Number.isFinite(hint.rate) ? /** @type {number} */ (hint.rate) : null;
+  const sheetRate = /** @type {number[]} */ (list.map((x) => x.rate)).filter((v) => v > 0);
   if (sheetRate.length) rate = sheetRate[0] < 1 ? r2(sheetRate[0] * 100) : sheetRate[0];
   let how = roles.how;
   /** @type {string[]} */ const needs = [];
 
-  if (roles.principal < 0 && roles.interest >= 0 && roles.emi >= 0) list = list.map((x) => ({ ...x, principal: r2(Math.max(0, x.emi - x.interest)) }));
+  if (roles.principal < 0 && roles.interest >= 0 && roles.emi >= 0) list = list.map((x) => ({ ...x, principal: r2(Math.max(0, Number(x.emi) - Number(x.interest))) }));
   if (roles.principal >= 0 || (roles.interest >= 0 && roles.emi >= 0)) {
     list = list.map((x) => {
-      const interest = x.interest !== null ? x.interest : x.emi !== null ? r2(Math.max(0, x.emi - x.principal)) : 0;
-      return { ...x, interest, emi: x.emi !== null ? x.emi : r2(x.principal + interest) };
+      const interest = x.interest !== null ? x.interest : x.emi !== null ? r2(Math.max(0, x.emi - Number(x.principal))) : 0;
+      return { ...x, interest, emi: x.emi !== null ? x.emi : r2(Number(x.principal) + interest) };
     });
     if (roles.balance >= 0) {
-      amount = roles.balanceType === "opening" ? list[0].balance : r2(list[0].balance + list[0].principal);
-      list = list.map((x) => ({ ...x, closing: roles.balanceType === "opening" ? r2(x.balance - x.principal) : x.balance }));
+      amount = roles.balanceType === "opening" ? list[0].balance : r2(Number(list[0].balance) + Number(list[0].principal));
+      list = list.map((x) => ({ ...x, closing: roles.balanceType === "opening" ? r2(Number(x.balance) - Number(x.principal)) : x.balance }));
     } else {
-      const total = r2(list.reduce((a, x) => a + x.principal, 0));
+      const total = r2(list.reduce((a, x) => a + Number(x.principal), 0));
       // the loan amount when the document says it and the principal lines fit inside it; else what the lines add up to
-      amount = Number.isFinite(hint.amount) && hint.amount >= total - 1 ? hint.amount : total;
+      amount = Number.isFinite(hint.amount) && Number(hint.amount) >= total - 1 ? /** @type {number} */ (hint.amount) : total;
       let bal = amount;
       list = list.map((x) => {
-        bal = r2(bal - x.principal);
+        bal = r2(Number(bal) - Number(x.principal));
         return { ...x, closing: Math.max(0, bal) };
       });
       warnings.push("The schedule shows no balance: it is counted down from the loan amount.");
@@ -416,53 +417,53 @@ function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, m
   } else if (roles.balance >= 0) {
     // the split from the fall of the balance
     how = "balance";
-    /** @type {number[] | undefined} */ let before;
-    if (roles.balanceType === "opening") before = list.map((x) => x.balance);
+    /** @type {number[]} */ let before;
+    if (roles.balanceType === "opening") before = /** @type {number[]} */ (list.map((x) => x.balance));
     else {
-      const startGuess = opening ? opening.balance : Number.isFinite(hint.amount) && hint.amount > list[0].balance && hint.amount - list[0].balance <= list[0].emi + 1 ? hint.amount : null;
+      const startGuess = opening ? opening.balance : Number.isFinite(hint.amount) && Number(hint.amount) > Number(list[0].balance) && Number(hint.amount) - Number(list[0].balance) <= Number(list[0].emi) + 1 ? hint.amount : null;
       const r = rate !== null ? rate : null;
       // without the opening figure: the second line's interest is a month on the first balance, which gives the monthly rate,
       // and the opening is what that rate turns into the first balance and the first instalment
-      const i2 = list.length > 1 ? list[1].emi - (list[0].balance - list[1].balance) : 0;
-      const monthly = r !== null ? r / 1200 : list[0].balance > 0 && i2 > 0 && i2 < list[0].balance * 0.05 ? i2 / list[0].balance : 0;
-      const start = startGuess !== null ? startGuess : r2((list[0].balance + list[0].emi) / (1 + monthly));
-      before = list.map((x, i) => (i === 0 ? start : list[i - 1].balance));
+      const i2 = list.length > 1 ? Number(list[1].emi) - (Number(list[0].balance) - Number(list[1].balance)) : 0;
+      const monthly = r !== null ? r / 1200 : Number(list[0].balance) > 0 && i2 > 0 && i2 < Number(list[0].balance) * 0.05 ? i2 / Number(list[0].balance) : 0;
+      const start = startGuess !== null ? startGuess : r2((Number(list[0].balance) + Number(list[0].emi)) / (1 + monthly));
+      before = /** @type {number[]} */ (list.map((x, i) => (i === 0 ? start : list[i - 1].balance)));
     }
     amount = before[0];
     list = list.map((x, i) => {
-      const after = roles.balanceType === "closing" ? x.balance : i + 1 < list.length ? list[i + 1].balance : Math.max(0, r2(x.balance - (x.emi - (x.balance * (rate || 0)) / 1200)));
-      const principal = r2(Math.max(0, Math.min(x.emi, before[i] - after)));
-      return { ...x, principal, interest: r2(Math.max(0, x.emi - principal)), closing: r2(after) };
+      const after = roles.balanceType === "closing" ? x.balance : i + 1 < list.length ? list[i + 1].balance : Math.max(0, r2(Number(x.balance) - (Number(x.emi) - (Number(x.balance) * (rate || 0)) / 1200)));
+      const principal = r2(Math.max(0, Math.min(/** @type {number} */ (x.emi), before[i] - Number(after))));
+      return { ...x, principal, interest: r2(Math.max(0, Number(x.emi) - principal)), closing: r2(/** @type {number} */ (after)) };
     });
     if (rate === null && list.length > 1) {
-      const rates = list.slice(1).map((x, i) => (x.interest / list[i].closing) * 1200).filter((v) => v > 0 && v < 60);
+      const rates = list.slice(1).map((x, i) => (Number(x.interest) / Number(list[i].closing)) * 1200).filter((v) => v > 0 && v < 60);
       if (rates.length) rate = r2(median(rates));
     }
   } else {
     // only the instalments: the loan amount and the rate make the split
     how = "computed";
     const emis = list.map((x) => x.emi);
-    amount = Number.isFinite(hint.amount) ? hint.amount : null;
-    if (amount !== null && rate === null) rate = rateFor(amount, emis);
-    if (amount === null && rate !== null) amount = amountFor(rate, emis);
+    amount = Number.isFinite(hint.amount) ? /** @type {number} */ (hint.amount) : null;
+    if (amount !== null && rate === null) rate = rateFor(amount, /** @type {number[]} */ (emis));
+    if (amount === null && rate !== null) amount = amountFor(rate, /** @type {number[]} */ (emis));
     if (amount === null || rate === null) {
       if (amount === null) needs.push("amount");
       if (rate === null) needs.push("rate");
       list = list.map((x) => ({ ...x, principal: null, interest: null, closing: null }));
     } else list = splitByRate(list, amount, rate);
   }
-  if (rate === null && list[0].interest > 0 && amount > 0) {
-    const est = r2((list[1] && list[0].closing > 0 ? list[1].interest / list[0].closing : list[0].interest / amount) * 1200);
+  if (rate === null && Number(list[0].interest) > 0 && Number(amount) > 0) {
+    const est = r2((list[1] && Number(list[0].closing) > 0 ? Number(list[1].interest) / Number(list[0].closing) : Number(list[0].interest) / Number(amount)) * 1200);
     if (est > 0 && est < 60) rate = est;
   }
 
-  const clean = list.slice(0, MAX_ROWS).map((x, i) => ({ no: Number.isFinite(x.no) ? x.no : i + 1, date: x.date, emi: r2(x.emi), principal: x.principal === null ? null : r2(x.principal), interest: x.interest === null ? null : r2(x.interest), closing: x.closing === null || x.closing === undefined ? null : r2(Math.max(0, x.closing)), rate: x.rate && x.rate >= 1 ? x.rate : null }));
+  const clean = list.slice(0, MAX_ROWS).map((x, i) => ({ no: Number.isFinite(x.no) ? x.no : i + 1, date: x.date, emi: r2(/** @type {number} */ (x.emi)), principal: x.principal === null ? null : r2(x.principal), interest: x.interest === null ? null : r2(x.interest), closing: x.closing === null || x.closing === undefined ? null : r2(Math.max(0, x.closing)), rate: x.rate && x.rate >= 1 ? x.rate : null }));
   if (list.length > MAX_ROWS) warnings.push(`Only the first ${MAX_ROWS} instalments were kept.`);
   if (list.some((x) => x.monthOnly)) warnings.push("The schedule gives months without days: the 1st is used until you set the EMI day.");
   const withSplit = clean.filter((x) => x.principal !== null);
-  const addUp = withSplit.filter((x) => near(x.emi, x.principal + x.interest)).length;
-  const carry = withSplit.slice(1).filter((x, i) => near(withSplit[i].closing - x.principal, x.closing)).length;
-  const cleared = withSplit.length ? withSplit[withSplit.length - 1].closing <= Math.max(5, clean[0].emi * 0.05) : false;
+  const addUp = withSplit.filter((x) => near(x.emi, Number(x.principal) + Number(x.interest))).length;
+  const carry = withSplit.slice(1).filter((x, i) => near(Number(withSplit[i].closing) - Number(x.principal), /** @type {number} */ (x.closing))).length;
+  const cleared = withSplit.length ? Number(withSplit[withSplit.length - 1].closing) <= Math.max(5, clean[0].emi * 0.05) : false;
   if (withSplit.length && addUp < withSplit.length) warnings.push(`${withSplit.length - addUp} line(s) where principal + interest is not the EMI: check them before saving.`);
   if (withSplit.length > 1 && carry < withSplit.length - 1) warnings.push(`${withSplit.length - 1 - carry} line(s) where the balance does not carry on (a part-payment, a rate change, or a line that was not read).`);
   if (withSplit.length && !cleared) warnings.push("The schedule does not run down to zero: it may be only part of the loan, or a page was not read.");
@@ -471,7 +472,7 @@ function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, m
   for (let i = 1; i < clean.length; i += 1) if (Date.parse(clean[i].date) - Date.parse(clean[i - 1].date) > 75 * 86400000) gaps += 1;
   if (gaps) warnings.push(`${gaps} gap(s) of more than two months between instalments.`);
   if (allLines.length - ordered.length > Math.max(6, ordered.length * 0.2)) warnings.push(`${allLines.length - ordered.length} other dated lines were not part of the table.`);
-  const totals = { emi: r2(clean.reduce((a, x) => a + x.emi, 0)), principal: withSplit.length ? r2(withSplit.reduce((a, x) => a + x.principal, 0)) : null, interest: withSplit.length ? r2(withSplit.reduce((a, x) => a + x.interest, 0)) : null };
+  const totals = { emi: r2(clean.reduce((a, x) => a + x.emi, 0)), principal: withSplit.length ? r2(withSplit.reduce((a, x) => a + Number(x.principal), 0)) : null, interest: withSplit.length ? r2(withSplit.reduce((a, x) => a + Number(x.interest), 0)) : null };
   return {
     found: true,
     how,
@@ -495,8 +496,9 @@ module.exports = { parseSchedule, findDate, fromSheet, rateFor, MAX_ROWS };
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["checks"]>} ReadFamilyChecks */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["columns"]>} ReadFamilyColumns */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["sample"]>[number]} ReadFamilySampleRow */
-/** @typedef {{ v: number, pct: boolean, whole: boolean, beforeDate: boolean }} ListRow */
-/** @typedef {{ no: number, date: string, monthOnly: boolean, emi: number, principal: number | null, interest: number | null, balance: number[] | null, rate: null }} ListRow2 */
+/** @typedef {{ v: number, pct: boolean, whole: boolean, beforeDate: boolean }} Num  one figure of a line */
+/** @typedef {{ date: string, monthOnly: boolean, nums: Num[] }} Line */
+/** @typedef {{ no: number, date: string, monthOnly: boolean, emi: number | null, principal: number | null, interest: number | null, balance: number | null, rate: number | null, closing?: number | null }} Item  an instalment being worked out */
 /** @typedef {{ emi: number, principal: number, interest: number, balance: number, balanceType: string, how: string }} Roles */
 /** @typedef {{ e: number, a: number, b: number, score: number }} Triple */
 /** @typedef {NonNullable<ReturnType<typeof balanceFor>>} BalanceForOut */

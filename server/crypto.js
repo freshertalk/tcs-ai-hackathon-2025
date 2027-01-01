@@ -95,4 +95,4 @@ function verify(token, key) {
 module.exports = { loadKey, encrypt, decrypt, sign, verify, safeEqual, randomToken };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ state?: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, a?: string, s?: string, b?: number, p?: string }} Payload */
+/** @typedef {{ state?: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, e?: string, a?: string, s?: string, b?: number, p?: string }} Payload */

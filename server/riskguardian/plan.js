@@ -17,21 +17,22 @@ const V = require("./venue");
 
 const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
 const SETTLING = new Set(["OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
-/** @type {Record<string, number>} */ const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
+const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
 
 const pendingOf = (/** @type {Shape} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
 const isStop = (/** @type {Shape} */ o) => o.type === "SL" || o.type === "SL-M";
+/** @returns {Memory} */
 const newMemory = () => ({ ours: [], adopted: [], mods: {}, sentAt: {}, triggeredAt: {}, unprotectedSince: null, failures: 0, retryAt: 0 });
 
 /**
  * @param a - { pos: { exchange, symbol, product, quantity (signed) } | null, orders: [today's orders in this symbol and product],
  *            want: { type, trigger, price } | null, mem (newMemory), tag (this position's order tag), cfg, now }
  * Returns { actions: [{ kind: "place" | "modify" | "cancel" | "exit" | "alert", … }], mem, cover: { qty, covered, stop, by } }
- * @returns {{ actions: Action[], mem: Mem, cover: Cover }}
+ * @returns {{ actions: Action[], mem: Memory, cover: Cover }}
  */
 function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: given = null, tag = "", cfg: c = {}, now }) {
   const cfg = { ...DEFAULTS, ...c };
-  const mem = { ...newMemory(), ...(given || {}) };
+  const mem = /** @type {Memory} */ ({ ...newMemory(), ...(given || {}) });
   mem.ours = [...new Set(mem.ours)];
   mem.adopted = [...new Set(mem.adopted)];
   mem.mods = { ...mem.mods };
@@ -63,8 +64,8 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
   const mine = waiting.filter(ours);
   const theirs = waiting.filter((o) => !ours(o));
   const covered = waiting.reduce((a, o) => a + pendingOf(o), 0);
-  const nearest = (/** @type {Shape[]} */ list) => (list.length ? list.reduce((a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
-  const cover = { qty, covered: Math.min(covered, qty), stop: nearest(waiting), by: mine.length && theirs.length ? "both" : mine.length ? "ours" : theirs.length ? "yours" : "none" };
+  const nearest = (/** @type {Shape[]} */ list) => (list.length ? list.reduce((/** @type {number} */ a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
+  /** @type {Cover} */ const cover = { qty, covered: Math.min(covered, qty), stop: nearest(waiting), by: mine.length && theirs.length ? "both" : mine.length ? "ours" : theirs.length ? "yours" : "none" };
   const tail = wrongSide.map((o) => ({ kind: "cancel", wrongSide: true, id: o.id, variety: o.variety || "regular", why: "a stop of ours on the wrong side of the position (left from before it reversed): it would enlarge the position if it fired" }));
   const done = () => ({ actions: tail.length ? actions.concat(tail) : actions, mem, cover });
   // a stop is found again once it shows: the doubt about an unanswered place is over
@@ -158,7 +159,7 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
     if (step < Math.max(cfg.minImproveTicks * cfg.tick, (o.trigger * cfg.minImprovePct) / 100) - 1e-9) continue; // not worth an order
     if (now - (mem.sentAt[o.id] || 0) < cfg.minGapMs) continue;
     // a limit stop keeps its own gap between trigger and limit
-    const price = o.type === "SL" ? (ours(o) && want.price > 0 ? want.price : Math.round((o.price + (want.trigger - o.trigger)) * 100) / 100) : undefined;
+    const price = o.type === "SL" ? (ours(o) && Number(want.price) > 0 ? want.price : Math.round((o.price + (want.trigger - o.trigger)) * 100) / 100) : undefined;
     if (ours(o) && (mem.mods[o.id] || 0) >= cfg.maxMods) {
       actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: `the stop has been changed ${mem.mods[o.id]} times (Zerodha allows ${V.MAX_MODS}): it is replaced` });
       actions.push({ kind: "place", quantity: pendingOf(o), side: closeSide, type: want.type, trigger: want.trigger, price: want.price, why: "the replacement stop" });
@@ -172,8 +173,8 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
 }
 
 /** What the memory looks like after an action was carried out (ok) or refused (not ok). Pure. */
-function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type {{ ok: boolean, orderId?: string, now: number, backoffMs?: number[] }} */ { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = {}) {
-  const m = { ...newMemory(), ...mem, ours: [...(mem.ours || [])], mods: { ...(mem.mods || {}) }, sentAt: { ...(mem.sentAt || {}) } };
+function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type {{ ok: boolean, orderId?: string, now: number, backoffMs?: number[] }} */ { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = /** @type {{ ok: boolean, now: number }} */ ({})) {
+  const m = /** @type {Memory} */ ({ ...newMemory(), ...mem, ours: [...(mem.ours || [])], mods: { ...(mem.mods || {}) }, sentAt: { ...(mem.sentAt || {}) } });
   if (!ok) {
     if (action.kind === "place" || (action.kind === "modify" && action.quantity)) {
       m.failures = (m.failures || 0) + 1;
@@ -184,8 +185,8 @@ function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type 
   if (action.kind === "place" && orderId && !m.ours.includes(orderId)) m.ours.push(orderId);
   if (action.kind === "place" && orderId) m.sentAt[orderId] = now;
   if (action.kind === "modify") {
-    m.mods[action.id] = (m.mods[action.id] || 0) + 1;
-    m.sentAt[action.id] = now;
+    m.mods[/** @type {string} */ (action.id)] = (m.mods[/** @type {string} */ (action.id)] || 0) + 1;
+    m.sentAt[/** @type {string} */ (action.id)] = now;
   }
   return m;
 }
@@ -194,11 +195,11 @@ function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type 
  * The same question for a position that may be carried overnight, whose stop is a GTT.
  * @param a - { pos, gtts: [{ id, status, exchange, symbol, side, quantity, trigger, price }], want: { trigger, price, ok, why } | null,
  *            mem: { gtt: id | null, sentAt, unprotectedSince, failures, retryAt }, cfg, now, last }
- * @returns {{ actions: Action[], mem: Mem, cover: Cover }}
+ * @returns {{ actions: Action[], mem: GttMem, cover: Cover }}
  */
-function planGtt(/** @type {{ pos: Pos | null, gtts?: GttOut[], want?: GttOrderOut | null, mem?: Mem | null, cfg?: Cfg, now: number }} */ { pos, gtts = [], want = null, mem: given = null, cfg: c = {}, now }) {
+function planGtt(/** @type {{ pos: Pos | null, gtts?: GttRow[], want?: GttOrderOut | null, mem?: GttMem | null, cfg?: Cfg, now: number }} */ { pos, gtts = [], want = null, mem: given = null, cfg: c = {}, now }) {
   const cfg = { ...DEFAULTS, minGapMs: 60000, ...c };
-  const mem = { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0, ...(given || {}) };
+  const mem = /** @type {GttMem} */ ({ gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0, ...(given || {}) });
   /** @type {Action[]} */ const actions = [];
   const active = gtts.filter((g) => g.status === "active");
   if (!pos || !pos.quantity) {
@@ -232,7 +233,7 @@ function planGtt(/** @type {{ pos: Pos | null, gtts?: GttOut[], want?: GttOrderO
       actions.push({ kind: "alert", level: "warn", title: `${pos.symbol}: no GTT possible right now`, text: `${want.why}. The engine watches the price itself and closes the position if the stop is crossed while the desk is running.`, key: "gtt-close" });
       return done();
     }
-    if (now < mem.retryAt) return done();
+    if (now < Number(mem.retryAt)) return done();
     actions.push({ kind: "gtt-place", side, quantity: target, trigger: want.trigger, price: want.price, why: "a position that may be carried overnight: its stop is a GTT (a day order would die at the close)" });
     return done();
   }
@@ -257,15 +258,17 @@ function planGtt(/** @type {{ pos: Pos | null, gtts?: GttOut[], want?: GttOrderO
 module.exports = { LIVE, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, planGtt };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../trading/broker").GttOut} GttOut */
 /** @typedef {import("../trading/readcache").CopyRow} CopyRow */
 /** @typedef {import("./venue").GttOrderOut} GttOrderOut */
 /** @typedef {import("./venue").StopOrderOut} StopOrderOut */
-/** @typedef {{ id: string, parentId?: null, exchangeId?: null, status: string, message?: string, variety?: string, exchange?: string, symbol?: string, token?: number, side: string, type: string, product: string, validity?: string, quantity: number, pending: number, filled: number, cancelled?: number, price?: number, trigger: number, average?: number, tag?: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string }} Shape */
+/** @typedef {import("../types/trading").Order} Shape */
 /** @typedef {{ exchange: string, symbol: string, product: string, quantity: number }} Pos */
-/** @typedef {{ ours?: string[], adopted?: string[], mods?: Record<string, number>, sentAt: number | Record<string, number>, triggeredAt?: Record<string, number>, unprotectedSince: number | null, failures: number, retryAt: number, unsure?: Unsure | null, gtt?: number | null }} Mem */
+/** @typedef {{ ours?: string[], adopted?: string[], mods?: Record<string, number>, sentAt?: Record<string, number>, triggeredAt?: Record<string, number>, unprotectedSince?: number | null, failures?: number, retryAt?: number, unsure?: Unsure | null }} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger: number, side?: string }} Unsure */
-/** @typedef {{ unprotectedSecs?: number, stuckSecs?: number, minImproveTicks?: number, minImprovePct?: number, minGapMs: number, tick: number, slice: number }} Cfg */
+/** @typedef {Partial<typeof DEFAULTS>} Cfg */
 /** @typedef {{ pos: Pos | null, orders?: CopyRow[], want?: StopOrderOut | null, mem?: Mem | null, tag?: string, cfg?: Cfg, now: number }} PlanArgs */
 /** @typedef {{ kind: string, quantity?: number, side?: string, type?: string, trigger?: number, price?: number | null, why?: string, id?: string | number, variety?: string, critical?: boolean, level?: string, title?: string, text?: string, key?: string, wrongSide?: boolean }} Action */
 /** @typedef {{ qty: number, covered: number, stop: number | null, by: string, leaving?: number }} Cover */
+/** @typedef {Mem & { ours: string[], adopted: string[], mods: Record<string, number>, sentAt: Record<string, number>, triggeredAt: Record<string, number>, failures: number, retryAt: number }} Memory a memory with every list present */
+/** @typedef {{ gtt?: number | null, sentAt?: number, unprotectedSince?: number | null, failures?: number, retryAt?: number, unsure?: Unsure | null }} GttMem the memory of a position guarded by a GTT */
+/** @typedef {{ id: number, status: string, legs: number, exchange: string, symbol: string, side: string, quantity: number, trigger: number, price: number | null, product?: string }} GttRow what of a GTT the planner reads */

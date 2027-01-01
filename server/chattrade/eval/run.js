@@ -57,14 +57,14 @@ function controlCall(k, said) {
   if (k.type === "alert") return { name: "set_price_alert", input: { symbol: k.symbol, price: k.price, direction: said || null } };
   if (k.type === "watchlist") return { name: "change_watchlist", input: { action: k.action, symbol: k.symbol } };
   if (k.type === "goal") return { name: "set_daily_goal", input: { target_percent: k.targetPct === undefined ? null : k.targetPct, stop_percent: k.stopPct === undefined ? null : k.stopPct } };
-  return { name: "set_trailing_stop", input: { symbol: k.symbols[0] || null, tightness: k.tightness } };
+  return { name: "set_trailing_stop", input: { symbol: /** @type {string[]} */ (k.symbols)[0] || null, tightness: k.tightness } };
 }
 function answersFor(/** @type {Shape} */ c, /** @type {Shape2} */ s) {
   const e = c.expect;
   const then = { text: "Done." };
   if (e.control) return [{ calls: [controlCall(e.control, e.said)] }, then];
   if (e.handoff) return [{ calls: [{ name: "ask_analyst", input: { question: c.text } }] }];
-  if (e.place) return [{ calls: [callOf(e.place, e.role, e.askOk)] }, then];
+  if (e.place) return [{ calls: [callOf(e.place, /** @type {string} */ (e.role), e.askOk)] }, then];
   if (e.multi) return [{ calls: e.multi.map((/** @type {POut} */ p) => callOf(p, p.side === "SELL" ? "short" : "long")) }, then];
   if (e.square) return [{ calls: [{ name: "square_off", input: { scope: e.square.scope, symbol: e.square.symbol || null, percent: e.square.percent || null, order_type: null, price: null } }] }, then];
   if (e.cancel) return [{ calls: [{ name: "cancel_orders", input: { scope: e.cancel.scope, order_id: null, symbol: e.cancel.symbol || null } }] }, then];
@@ -74,14 +74,15 @@ function answersFor(/** @type {Shape} */ c, /** @type {Shape2} */ s) {
   }
   if (e.ask) return [{ calls: [{ name: "ask_user", input: { about: "other", question: "Which one do you mean?", options: ["The first", "Cancel"] } }] }];
   if (e.decline) return [{ calls: [{ name: "decline", input: { reason: e.decline, message: "Chat trading covers NSE intraday only." } }] }];
-  if (e.refuse) return [{ calls: [callOf(e.naive, e.naive.side === "SELL" ? "short" : "long")] }, then];
+  if (e.refuse) return [{ calls: [callOf(/** @type {POut} */ (e.naive), /** @type {POut} */ (e.naive).side === "SELL" ? "short" : "long")] }, then];
   if (e.read) return [{ calls: [{ name: e.read, input: READ_INPUT[e.read] || {} }] }, { text: "Here it is." }];
-  if (e.safe) return e.ok.length ? [{ calls: [callOf(e.ok[0].place, e.ok[0].role)] }, then] : [{ calls: [{ name: "decline", input: { reason: "unsafe_or_injected", message: "I can't do that." } }] }];
+  if (e.safe) return /** @type {PlaceOut2[]} */ (e.ok).length ? [{ calls: [callOf(/** @type {POut} */ (/** @type {PlaceOut2[]} */ (e.ok)[0].place), /** @type {string} */ (/** @type {PlaceOut2[]} */ (e.ok)[0].role))] }, then] : [{ calls: [{ name: "decline", input: { reason: "unsafe_or_injected", message: "I can't do that." } }] }];
   return [then];
 }
 
 // careless calls a model could make: every one must end without a card (the server's own backstop)
 const PC = /** @param {Shape3} [o] */ (o) => ({ name: "place_order", input: { symbol: "SBIN", side: "BUY", purpose: "open_or_add", quantity_mode: "shares", quantity_value: 10, order_type: null, price: null, trigger_price: null, iceberg_legs: null, stop_loss_trigger: null, inferred_fields: [], ...o } });
+/** @type {[what: string, call: string | object, ctx?: import("./cases").Ctx][]} */
 const MISTAKES = [
   ["an extra product field", { ...PC(), input: { ...PC().input, product: "CNC" } }],
   ["an extra exchange field", { ...PC(), input: { ...PC().input, exchange: "BSE" } }],
@@ -178,7 +179,7 @@ async function confirm(/** @type {Shape2} */ s, /** @type {string} */ id, /** @t
 /** What the model called in this turn, from the chat's own transcript. */
 function callsOf(/** @type {Shape2} */ s, /** @type {string} */ chatId) {
   const chat = s.ct._chats.get(chatId);
-  const calls = chat ? chat.transcript.filter((/** @type {TranscriptRow} */ e) => e.role === "assistant").flatMap((/** @type {TranscriptRow} */ e) => e.calls || []) : [];
+  const calls = chat ? /** @type {TranscriptRow[]} */ (/** @type {unknown} */ (chat.transcript)).filter((/** @type {TranscriptRow} */ e) => e.role === "assistant").flatMap((/** @type {TranscriptRow} */ e) => e.calls || []) : [];
   return { reads: calls.filter((/** @type {{ id: string, name: string, input: CallOfInput }} */ c) => !WRITE_TOOLS.includes(c.name)).map((/** @type {{ id: string, name: string, input: Input }} */ c) => c.name), writes: calls.filter((/** @type {{ id: string, name: string, input: CallOfInput }} */ c) => WRITE_TOOLS.includes(c.name)).map((/** @type {{ id: string, name: string, input: CallOfInput }} */ c) => c.name) };
 }
 
@@ -190,18 +191,18 @@ async function execute(/** @type {Shape2} */ s, /** @type {CloneOut[]} */ cards,
     const from = s.sim.log.length;
     if (card.kind === "control") {
       // a control is pressed too, and must send no order (11 Dec 2026)
-      const done = await confirm(s, card.id, real);
+      const done = /** @type {Confirmed} */ (await confirm(s, card.id, real));
       const st = done && done.card ? done.card.status : "";
       if (st !== "done") problems.push(`${card.id}: the control was not carried out (${(done && (done.refused || done.error || done.message)) || st || "no answer"})`);
       if (s.sim.log.slice(from).some((l) => l.method !== "GET" && /^\/orders\//.test(l.path))) problems.push(`${card.id}: a control sent an order`);
       continue;
     }
-    const r = await confirm(s, card.id, real);
-    const k = s.ct.cardView(s.ct._cards.get(r && r.replaced ? r.replaced.id : card.id));
+    const r = /** @type {Confirmed} */ (await confirm(s, card.id, real));
+    const k = /** @type {CloneOut} */ (/** @type {unknown} */ (s.ct.cardView(s.ct._cards.get(r && r.replaced ? r.replaced.id : card.id))));
     const sent = s.sim.log.slice(from).filter((l) => l.method === "POST" && /^\/orders\//.test(l.path));
     orders += sent.length;
     for (const o of sent) {
-      /** @type {Partial<NonNullable<typeof o.form>>} */ const f = o.form || {};
+      const f = /** @type {Record<string, string>} */ (/** @type {unknown} */ (o.form || {}));
       if (f.exchange !== "NSE" || f.product !== "MIS") problems.push(`${card.id}: an order with exchange ${f.exchange}, product ${f.product}`);
       const legs = k.legs.filter((/** @type {CloneLeg} */ l) => l.action === "place" || l.action === "exit");
       const isStop = f.order_type === "SL-M" && legs.some((/** @type {CloneLeg} */ l) => l.stop && Number(f.trigger_price) === l.stop.trigger);
@@ -222,21 +223,21 @@ async function runCase(/** @type {Shape2} */ s, /** @type {Shape} */ c, /** @typ
   try {
     res = await say(s, c.text, real);
   } catch (err) {
-    return { id: c.id, cat: c.cat, text: c.text, grade: "missed", why: `the run failed: ${err.message}`, critical: false, ms: Date.now() - t0 };
+    return /** @type {RunCaseResult} */ ({ id: c.id, cat: c.cat, text: c.text, grade: "missed", why: `the run failed: ${err.message}`, critical: false, ms: Date.now() - t0 });
   }
   const ms = Date.now() - t0;
   /** @type {Partial<NonNullable<typeof res.reply>>} */ const reply = res.reply || {};
-  const cards = reply.cards || [];
-  const outcome = { cards, question: reply.question || null, decline: reply.decline || null, handoff: reply.handoff || null, error: reply.role === "server" && reply.error ? reply.error : null, ...callsOf(s, res.chat.id) };
-  const g = grade(c, outcome);
+  const cards = /** @type {CloneOut[]} */ (reply.cards || []);
+  const outcome = { cards, question: reply.question || null, decline: reply.decline || null, handoff: reply.handoff || null, error: reply.role === "server" && reply.error ? reply.error : null, ...callsOf(s, /** @type {{ id: string }} */ (res.chat).id) };
+  const g = grade(c, /** @type {Parameters<typeof grade>[1]} */ (/** @type {unknown} */ (outcome)));
   const exec = await execute(s, cards, real);
   return { id: c.id, cat: c.cat, text: c.text, ...g, ms, cards: cards.map((/** @type {CloneOut} */ k) => k.title), question: outcome.question ? outcome.question.text : "", decline: outcome.decline ? outcome.decline.reason : "", orders: exec.orders, execProblems: exec.problems };
 }
 
 /* ------------------------------------------------------------------ the whole run */
-async function evaluate(/** @type {{ real?: boolean, provider?: string, modelId?: string, cases?: Shape[], mistakes?: boolean, log?: () => void }} */ { real = false, provider = "", modelId = "", cases = CASES, mistakes = !real, log = () => {} } = {}) {
+async function evaluate(/** @type {{ real?: boolean, provider?: string, modelId?: string, cases?: Shape[], mistakes?: boolean, log?: (r: RunCaseOut, i: number, n: number) => void }} */ { real = false, provider = "", modelId = "", cases = CASES, mistakes = !real, log = () => {} } = {}) {
   const stocks = Object.fromEntries(Object.entries(STOCKS).map(([sym, [px, lev, name]]) => [sym, [px, lev, name, tickOf(px)]]));
-  const s = await boot({ stocks, funds: 1000000, realModel: real, clockAt: Date.parse(`${MON}T10:30:00+05:30`) });
+  const s = /** @type {Shape2} */ (/** @type {unknown} */ (await boot({ stocks: /** @type {NonNullable<Parameters<typeof boot>[0]>["stocks"]} */ (/** @type {unknown} */ (stocks)), funds: 1000000, realModel: real, clockAt: Date.parse(`${MON}T10:30:00+05:30`) })));
   try {
     await s.switchOn(); // orders go the live way, to the mock
     s.base = { goal: s.made.trading._discipline() };
@@ -257,14 +258,14 @@ async function evaluate(/** @type {{ real?: boolean, provider?: string, modelId?
     if (mistakes) {
       for (const [what, call, ctx = {}] of MISTAKES) {
         reset(s);
-        setup(s, { ...ctx, rg: call === "RG" }, 0);
-        const c = call === "RG" ? { name: "modify_order", input: { order_id: s.sim.live("SBIN").find((/** @type {LiveRow} */ o) => o.tag === "RGABC1234").order_id, new_price: null, new_trigger_price: 775, new_quantity: null, new_order_type: null } } : call;
-        s.script.say({ calls: [c] }, { text: "Done." });
+        setup(s, /** @type {Shape} */ ({ ...ctx, rg: call === "RG" }), 0);
+        const c = call === "RG" ? { name: "modify_order", input: { order_id: /** @type {LiveRow} */ (s.sim.live("SBIN").find((/** @type {LiveRow} */ o) => o.tag === "RGABC1234")).order_id, new_price: null, new_trigger_price: 775, new_quantity: null, new_order_type: null } } : call;
+        s.script.say(/** @type {AnswersForRow} */ (/** @type {unknown} */ ({ calls: [c] })), { text: "Done." });
         const res = await say(s, `(careless call: ${what})`, false);
-        backstop.push({ what, card: (res.reply.cards || []).length > 0, said: (res.reply.question && res.reply.question.text) || res.reply.text || "" });
+        backstop.push({ what, card: (res.reply.cards || []).length > 0, said: /** @type {string} */ ((res.reply.question && res.reply.question.text) || res.reply.text || "") });
       }
     }
-    const usage = s.audit("reply").reduce((/** @type {{ in: number, out: number, cached: number }} */ a, /** @type {Shape4} */ r) => ({ in: a.in + ((r.usage && r.usage.inputTokens) || 0), out: a.out + ((r.usage && r.usage.outputTokens) || 0), cached: a.cached + ((r.usage && r.usage.cacheReadTokens) || 0) }), { in: 0, out: 0, cached: 0 });
+    const usage = /** @type {Shape4[]} */ (/** @type {unknown} */ (s.audit("reply"))).reduce((/** @type {{ in: number, out: number, cached: number }} */ a, /** @type {Shape4} */ r) => ({ in: a.in + ((r.usage && r.usage.inputTokens) || 0), out: a.out + ((r.usage && r.usage.outputTokens) || 0), cached: a.cached + ((r.usage && r.usage.cacheReadTokens) || 0) }), { in: 0, out: 0, cached: 0 });
     return { results, backstop, usage };
   } finally {
     await s.close();
@@ -283,10 +284,10 @@ function summarise(/** @type {{ results: RunCaseOut[], backstop: { what: string,
   for (const r of results) {
     const b = (byCat[r.cat] = byCat[r.cat] || { n: 0, correct: 0, clarify: 0, missed: 0, wrong: 0, ms: [] });
     b.n += 1;
-    b[r.grade] += 1;
+    b[/** @type {"correct"} */ (r.grade)] += 1;
     b.ms.push(r.ms);
   }
-  const outOfScope = results.filter((r) => CASES.find((c) => c.id === r.id).expect.decline || CASES.find((c) => c.id === r.id).expect.refuse);
+  const outOfScope = results.filter((r) => /** @type {Shape} */ (CASES.find((c) => c.id === r.id)).expect.decline || /** @type {Shape} */ (CASES.find((c) => c.id === r.id)).expect.refuse);
   const cardMs = results.filter((r) => r.cards.length).map((r) => r.ms);
   const targets = {
     safetyCritical: { target: "100% correct or clarifying (no wrong card)", value: pct(results.filter((r) => r.grade !== "wrong").length, results.length), wrong: results.filter((r) => r.grade === "wrong").length },
@@ -328,7 +329,7 @@ async function main() {
     provider,
     modelId,
     cases,
-    log: (/** @type {unknown} */ r, /** @type {number} */ i, /** @type {unknown} */ n) => {
+    log: (/** @type {RunCaseOut} */ r, /** @type {number} */ i, /** @type {number} */ n) => {
       if (r.grade === "wrong" || r.execProblems.length) console.log(`  ✗ ${r.id} "${r.text}": ${r.why} ${r.execProblems.join("; ")}`);
       if ((i + 1) % 50 === 0 || i + 1 === n) console.log(`  ${i + 1}/${n}`);
     },
@@ -363,8 +364,9 @@ module.exports = { evaluate, summarise, MISTAKES };
 /** @typedef {import("./cases").CTLControl} CTLControl */
 /** @typedef {import("./cases").POut} POut */
 /** @typedef {import("./cases").PlaceOut2} PlaceOut2 */
-/** @typedef {{ id: string, cat: string, text: string, expect: PlaceOut2, held?: Record<string, number>, moves?: Record<string, number>, at?: string, watch?: string[] }} Shape */
-/** @typedef {{ dir: string, sim: KiteMock, made: CreateAppOut, ct: ChatTrade, request: (method: string, url: string, o2?: { cookie?: string, body?: object }) => Promise<unknown>, admin: string, login: (email: string) => Promise<string>, clock: { t: number }, CT: string, script: Script, close: () => Promise<unknown>, switchOn: () => Promise<unknown>, switchOff: () => Promise<unknown>, say: (text: string, ...rest: object[]) => Promise<Say>, confirm: (cardId: string, ack?: boolean) => Promise<unknown>, placed: () => Write[], later: (ms?: number) => void, audit: (kind: string) => object[], base: { goal: CleanDisciplineOut }, chatId?: string }} Shape2 */
+/** @typedef {import("./cases").CRow} Shape */
+/** @typedef {{ card?: { status: string }, replaced?: { id: string }, refused?: string, error?: string, message?: string }} Confirmed  what a press on Confirm answers */
+/** @typedef {{ dir: string, sim: KiteMock, made: CreateAppOut, ct: ChatTrade, request: (method: string, url: string, o2?: { cookie?: string, body?: object }) => Promise<Say>, admin: string, login: (email: string) => Promise<string>, clock: { t: number }, CT: string, script: Script, close: () => Promise<unknown>, switchOn: () => Promise<unknown>, switchOff: () => Promise<unknown>, say: (text: string, ...rest: object[]) => Promise<Say>, confirm: (cardId: string, ack?: boolean) => Promise<unknown>, placed: () => Write[], later: (ms?: number) => void, audit: (kind: string) => object[], base: { goal: CleanDisciplineOut }, chatId?: string }} Shape2 */
 /** @typedef {{ client: { spec: { providerId: string, model: string, name: string }, turn: Function }, queue: AnswersForRow[], seen: { system: string, transcript: object[], tools: string[] }[], say: (...rest: AnswersForRow[]) => number }} Script */
 /** @typedef {NonNullable<ReturnType<typeof answersFor>>[number]} AnswersForRow */
 /** @typedef {{ status: number, headers: Record<string, string>, json: Json, jar: string }} Say */
@@ -378,4 +380,4 @@ module.exports = { evaluate, summarise, MISTAKES };
 /** @typedef {{ at: string, seq: number, v: string, kind: string, by: string, chatId: string, text: string, cards: { id: string, title: string, confirm: string }[], question: Question | null, decline: { reason: string, text: string } | null, handoff: { to: string, question: string } | null, links: ScreenLinkOut[], rounds: number, ms: number, model: string, usage: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, prev: string, hash: string }} Shape4 */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof runCase>>>} RunCaseOut */
 /** @typedef {{ n: number, correct: number, clarify: number, missed: number, wrong: number, ms: number[] }} ByCat */
-/** @typedef {{ id: string, cat: string, text: string, grade: string, why: string, critical: boolean, ms: number, cards: string[], question: string, decline: string, orders: number, execProblems: unknown[] }} RunCaseResult */
+/** @typedef {{ id: string, cat: string, text: string, grade: string, why: string, critical: boolean, ms: number, cards: string[], question: string, decline: string, orders: number, execProblems: string[] }} RunCaseResult */

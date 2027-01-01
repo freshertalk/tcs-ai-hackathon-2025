@@ -23,8 +23,8 @@ const KEEP = 20;
 const MAX_STOCKS = 12;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_-]{0,29}$/;
 const IST = 5.5 * 3600 * 1000;
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 const nums = (/** @type {unknown} */ x, /** @type {number} */ max) => (Array.isArray(x) ? x : []).map(Number).filter((v) => Number.isFinite(v) && v > 0).slice(0, max);
 
 const RESEARCH_SYSTEM = `You are the research analyst on a private trading desk for NSE (India) cash equities. You prepare one stock for the trader's next session. It is either PRE-MARKET (before the open: what to expect today) or POST-MARKET (after the close: what today did, and how to prepare for tomorrow).
@@ -104,8 +104,8 @@ const SUMMARY_SCHEMA = {
 };
 
 /** The parts of the brief a person reads first: a data sheet that needs no AI. */
-function sheet(/** @type {unknown} */ b, /** @type {unknown} */ v) {
-  /** @type {Partial<NonNullable<typeof b.daily>>} */ const d = b.daily || {};
+function sheet(/** @type {Brief} */ b, /** @type {{ circuit?: unknown } | null | undefined} */ v) {
+  /** @type {Partial<NonNullable<Brief["daily"]>>} */ const d = b.daily || {};
   /** @type {Partial<NonNullable<typeof d.indicators>>} */ const ind = d.indicators || {};
   /** @type {Partial<NonNullable<typeof d.levels>>} */ const lv = d.levels || {};
   /** @type {Partial<NonNullable<typeof b.ruleEngine>>} */ const eng = b.ruleEngine || {};
@@ -129,7 +129,7 @@ function sheet(/** @type {unknown} */ b, /** @type {unknown} */ v) {
     swing: eng.swing ? { stance: eng.swing.stance, score: eng.swing.score, conviction: eng.swing.conviction } : null,
     longTerm: eng.longTerm && eng.longTerm.stance ? { stance: eng.longTerm.stance, checks: eng.longTerm.checksMet } : null,
     intraday: eng.intraday && eng.intraday.call ? { call: eng.intraday.call, state: eng.intraday.state, score: eng.intraday.tapeScore } : null,
-    bestBacktests: (b.backtestsOnThisStock || []).filter((x) => x.trades > 0).sort((x, /** @type {number} */ y) => (y.avgPerTradePct || 0) - (x.avgPerTradePct || 0)).slice(0, 3),
+    bestBacktests: (b.backtestsOnThisStock || []).filter((x) => x.trades > 0).sort((x, y) => (y.avgPerTradePct || 0) - (x.avgPerTradePct || 0)).slice(0, 3),
     news: b.companyNews ? { tone: b.companyNews.tone, headline: b.companyNews.headline, at: b.companyNews.gatheredAt } : null,
     circuit: v && v.circuit ? v.circuit : null,
     dataNotes: b.dataNotes || [],
@@ -140,9 +140,10 @@ class Research {
   constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this.name = "ai/research.json";
-    this.job = null; // { id, phase, symbols, done, current, startedAt, finishedAt, error, reportId }
+    /** @type {Job | null} */ this.job = null; // { id, phase, symbols, done, current, startedAt, finishedAt, error, reportId }
   }
 
+  /** @returns {Report[]} */
   _all() {
     const a = this.ai.docs.read(this.name, []);
     return Array.isArray(a) ? a : [];
@@ -168,13 +169,13 @@ class Research {
     const r = this._all().find((x) => x.id === id);
     if (!r) throw new AiError("No such research report.", "not_found", 404);
     const first = r.stocks.find((s) => s.by);
-    return { ...r, track: r.model ? trackOf(this.ai, "research", first && first.by) : null };
+    return { ...r, track: r.model ? trackOf(this.ai, "research", /** @type {string | null} */ (first && first.by)) : null };
   }
 
   /** Starts a research job and returns at once; the page follows it through status(). */
-  start(/** @type {{ symbols: unknown, phase: unknown, news?: unknown, world?: unknown, useAi?: unknown }} */ { symbols, phase, news = false, world = false, useAi = true } = {}) {
+  start(/** @type {{ symbols?: unknown, phase?: unknown, news?: unknown, world?: unknown, useAi?: unknown }} */ { symbols, phase, news = false, world = false, useAi = true } = {}) {
     if (this.job && !this.job.finishedAt) throw new AiError("Research is already running. Wait for it to finish.", "busy", 409);
-    const want = (Array.isArray(symbols) && symbols.length ? symbols : this.ai.market.watchlist()).map((s) => String(s).trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s));
+    const want = (Array.isArray(symbols) && symbols.length ? symbols : this.ai.market.watchlist()).map((/** @type {unknown} */ s) => String(s).trim().toUpperCase()).filter((/** @type {string} */ s) => SYMBOL_RE.test(s));
     const list2 = [...new Set(want)].slice(0, MAX_STOCKS);
     if (!list2.length) throw new AiError("Add stocks to the watchlist first, or pick some.", "invalid", 400);
     const withAi = Boolean(useAi) && this.ai.configured();
@@ -189,7 +190,7 @@ class Research {
     return this.status();
   }
 
-  async _run(/** @type {unknown} */ job, /** @type {{ news: unknown, world: unknown }} */ { news, world }) {
+  async _run(/** @type {Job} */ job, /** @type {{ news: unknown, world: unknown }} */ { news, world }) {
     const ai = this.ai;
     if (world) {
       job.step = "world brief";
@@ -199,19 +200,19 @@ class Research {
         job.failures.push({ symbol: "world brief", error: err.message });
       }
     }
-    const stocks = [];
+    /** @type {Row[]} */ const stocks = [];
     const client = job.withAi ? ai._client(undefined, { job: true }) : null; // a report runs in the background
     // the market's state, once for the whole job: one of the lenses of every direction
-    let tide = null;
+    let tide = /** @type {{ tide: unknown } | null} */ (null);
     try {
-      const c = await ai.market.context();
+      const c = /** @type {Context} */ (await ai.market.context());
       if (c && c.available) tide = { tide: c.tide };
     } catch (_) {
       tide = null;
     }
     for (const symbol of job.symbols) {
       job.current = symbol;
-      const row = { symbol, available: false, sheet: null, direction: null, note: null, error: "" };
+      const row = /** @type {Row} */ ({ symbol, available: false, sheet: null, direction: null, note: null, error: "" });
       try {
         if (news) {
           job.step = "news";
@@ -231,13 +232,13 @@ class Research {
           typeof ai.market.edge === "function" ? ai.market.edge(symbol).catch(() => null) : null,
           typeof ai.market.behaviour === "function" ? ai.market.behaviour(symbol).catch(() => null) : null,
         ]);
-        row.direction = buildDirection({ sheet: row.sheet, edge, profile, market: tide });
+        row.direction = buildDirection(/** @type {Parameters<typeof buildDirection>[0]} */ (/** @type {unknown} */ ({ sheet: row.sheet, edge, profile, market: tide })));
         if (client) {
           job.step = "analysis";
           const user = `Trading-skills file:\n\n${ai.playbook.forPrompt()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
           // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
           const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
-          const triggers = (/** @type {unknown} */ x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
+          const triggers = (/** @type {any} */ x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
           const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => triggers(a.data));
           const d = G.markAll(answer.data, sent, { skip: ["bias", "conviction"] }).answer;
           /** @type {Partial<NonNullable<typeof d.key_levels>>} */ const kl = d.key_levels || {};
@@ -251,7 +252,7 @@ class Research {
             momentum: str(d.momentum, 700),
             volume: str(d.volume_and_volatility, 700),
             levels: { resistances: sentOnly(kl.resistances), supports: sentOnly(kl.supports), pivot: Number(kl.pivot) > 0 && G.wasSent(Number(kl.pivot), sent) ? Number(kl.pivot) : null, note: str(kl.note, 500) },
-            scenarios: (Array.isArray(d.scenarios) ? d.scenarios : []).slice(0, 4).map((s) => ({ if: str(s.if, 300), then: str(s.then, 300) })),
+            scenarios: (Array.isArray(d.scenarios) ? d.scenarios : []).slice(0, 4).map((/** @type {{ if?: unknown, then?: unknown }} */ s) => ({ if: str(s.if, 300), then: str(s.then, 300) })),
             setups: list(d.setups_to_watch, 5, 300),
             news: str(d.news_read, 600),
             risks: list(d.risks, 5, 300),
@@ -262,7 +263,7 @@ class Research {
           };
           job.model = answer.model;
           row.by = answer.askedOf || null;
-          const way = row.note.bias === "bullish" ? "long" : row.note.bias === "bearish" ? "short" : null;
+          const way = /** @type {"long" | "short" | null} */ (row.note.bias === "bullish" ? "long" : row.note.bias === "bearish" ? "short" : null);
           if (way) tell(ai, { feature: "research", by: row.by, symbol, price: verdict.last, side: way, ...(({ entry, stop, targets }) => ({ entry, stop, target: targets[0] }))(G.planInText(row.note.plan[way])) });
         }
       } catch (err) {
@@ -273,14 +274,14 @@ class Research {
       job.done += 1;
     }
     let summary = null;
-    const noted = stocks.filter((s) => s.note);
+    const noted = /** @type {(Row & { note: Note })[]} */ (stocks.filter((s) => s.note));
     if (client && noted.length >= 2) {
       job.current = "";
       job.step = "summary";
       try {
-        let market = null;
+        let market = /** @type {Record<string, unknown> | null} */ (null);
         try {
-          const c = await ai.market.context();
+          const c = /** @type {Context} */ (await ai.market.context());
           if (c && c.available) market = { tide: c.tide, nifty: c.nifty, vix: c.vix, sectors: c.sectors };
         } catch (_) {
           market = null;
@@ -313,3 +314,10 @@ module.exports = { Research, RESEARCH_SYSTEM, RESEARCH_SCHEMA, sheet };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** The market brief of one stock (service.js brief()), as far as the sheet reads it. @typedef {{ price?: { last?: number, [k: string]: unknown }, atr?: number | null, daily?: Daily, ruleEngine?: { swing?: any, longTerm?: any, intraday?: any }, backtestsOnThisStock?: { trades: number, avgPerTradePct?: number | null }[], companyNews?: { tone?: string, headline?: string, gatheredAt?: string } | null, dataNotes?: (string | null)[] }} Brief */
+/** @typedef {{ reading?: any, indicators?: any, levels?: { pivots?: any, supports?: any[], resistances?: any[], movingAverages?: any, week52?: any }, setups?: any[], warnings?: any[], patterns?: any[], returns?: any, volatilityPct?: number | null, liquidity?: any, relativeStrength?: any }} Daily */
+/** @typedef {{ available?: boolean, tide?: unknown, nifty?: unknown, vix?: unknown, sectors?: unknown }} Context */
+/** @typedef {{ id: string, phase: string, symbols: string[], done: number, current: string, step: string, startedAt: string, finishedAt: string | null, error: string, reportId: string | null, withAi: boolean, model?: string, failures: { symbol: string, error: string }[] }} Job */
+/** @typedef {{ bias: string, conviction: string, summary: string, plan: { long: string, short: string, invalidation: string, standAside: string }, [k: string]: unknown }} Note */
+/** @typedef {{ symbol: string, available: boolean, sheet: ReturnType<typeof sheet> | null, direction: ReturnType<typeof buildDirection> | null, note: Note | null, error: string, by?: string | null }} Row */
+/** A stored report. @typedef {{ id: string, at: string, phase: string, model: string | null, summary: { headline: string, [k: string]: unknown } | null, stocks: Row[], failures: { symbol: string, error: string }[] }} Report */

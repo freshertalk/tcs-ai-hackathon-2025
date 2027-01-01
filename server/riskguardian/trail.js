@@ -10,6 +10,7 @@
 
 const M = require("./math");
 const P = require("./profile");
+const { with2 } = require("../figures");
 
 const VERSION = "rg-trail-1";
 
@@ -38,15 +39,16 @@ const FALLBACK_PCT = 2; // a stand-in distance (% of price) for an instrument wi
 function cleanParams(/** @type {Input} */ input, /** @type {Input} */ base = DEFAULT_PARAMS) {
   /** @type {Record<string, number>} */ const out = {};
   for (const k of Object.keys(DEFAULT_PARAMS)) {
-    const v = input && input[k] !== undefined && input[k] !== "" && input[k] !== null ? Number(input[k]) : NaN;
-    out[k] = Number.isFinite(v) ? M.clamp(v, LIMITS[k][0], LIMITS[k][1]) : base[k];
+    const given = /** @type {Record<string, unknown> | null | undefined} */ (input);
+    const v = given && given[k] !== undefined && given[k] !== "" && given[k] !== null ? Number(given[k]) : NaN;
+    out[k] = Number.isFinite(v) ? M.clamp(v, LIMITS[k][0], LIMITS[k][1]) : /** @type {Record<string, number>} */ (base)[k];
   }
   if (out.tightenFull <= out.tightenFrom) out.tightenFull = out.tightenFrom + 1;
-  return out;
+  return /** @type {CleanParamsOut} */ (/** @type {unknown} */ (out));
 }
 
 const sgn = (/** @type {string} */ side) => (side === "short" ? -1 : 1);
-const money = (/** @type {number} */ x) => (Math.round(x * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (/** @type {number} */ x) => with2(Math.round(x * 100) / 100);
 
 /**
  * The expected move of one bar, in rupees: a blend of what the stock is doing now (ATR on this timeframe and the next one
@@ -126,7 +128,7 @@ function inBand(/** @type {number} */ stop, /** @type {string} */ side, /** @typ
 
 function describe(/** @type {DescribeArgs} */ { noise, p, unit, band, k, why, floor, dist, notes, clamped, be }) {
   const src = noise.source === "own" ? "this stock's own pullbacks" : noise.source === "both sides" ? "this stock's pullbacks, both directions" : noise.source === "market" ? "the market's pullbacks (this stock has too little history)" : "the default profile (no history yet)";
-  const bits = [`noise band ${noise.q.toFixed(2)} × expected move ₹${money(unit)} = ₹${money(band)} (${Math.round(p.pct * 100)}th percentile of ${src})`];
+  const bits = [`noise band ${/** @type {number} */ (noise.q).toFixed(2)} × expected move ₹${money(unit)} = ₹${money(band)} (${Math.round(p.pct * 100)}th percentile of ${src})`];
   if (p.mult !== 1) bits[0] = bits[0].replace(" = ₹", ` × ${p.mult} = ₹`);
   if (k < 1) bits.push(`× ${k.toFixed(2)}${why.length ? ` (${why.join("; ")})` : ""}`);
   if (dist > band * k + 1e-9) bits.push(`widened to ₹${money(dist)}: never closer than ${floor.why}`);
@@ -156,7 +158,7 @@ function start(/** @type {Pos} */ pos, /** @type {Ctx} */ ctx, /** @type {CleanP
     const b = inBand(M.toTick(pos.entry - s * dist, tick, -s), side, ctx, tick);
     return { ...base, initialStop: b.stop, stop: b.stop, R: Math.abs(pos.entry - b.stop), unit: null, band: null, dist: Math.abs(pos.entry - b.stop), floor: floorOf(ctx, p), fallback: true, illiquid: false, clamped: b.clamped, reason: `no price bars for this instrument yet: a wide stand-in of ${pct}% until its own movement can be measured` };
   }
-  const band = noise.q * u.unit * p.mult;
+  const band = Number(noise.q) * u.unit * p.mult;
   const floor = floorOf(ctx, p);
   const dist = Math.max(band, floor.value);
   const st = settle(pos.entry - s * dist, side, ctx, p, u.unit, dist);
@@ -167,8 +169,7 @@ function start(/** @type {Pos} */ pos, /** @type {Ctx} */ ctx, /** @type {CleanP
 
 /**
  * One step: the state after this moment's reading. The stop in the answer is at least as protective as the one given.
- * @returns the next state; `book` = { qty } once, when partial booking is on and its level is reached
- * @returns {State}
+ * @returns {State} the next state; `book` = { qty } once, when partial booking is on and its level is reached
  */
 function step(/** @type {State} */ state, /** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ params = DEFAULT_PARAMS) {
   const p = params;
@@ -211,7 +212,7 @@ function step(/** @type {State} */ state, /** @type {Ctx} */ ctx, /** @type {Cle
   k = Math.max(p.minK, Math.min(state.k, k));
 
   const noise = P.noiseAt(ctx.profile, side, p.pct);
-  const band = noise.q * u.unit * p.mult;
+  const band = Number(noise.q) * u.unit * p.mult;
   const floor = floorOf(ctx, p);
   const dist = Math.max(band * k, floor.value);
   const st = settle(peak - s * dist, side, ctx, p, u.unit, dist);
@@ -269,13 +270,11 @@ module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, implied
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./profile").TableOut} TableOut */
-/** @typedef {NonNullable<ReturnType<typeof cleanParams>>} CleanParamsOut */
+/** @typedef {Required<Input>} CleanParamsOut the settings, every one present */
 /** @typedef {NonNullable<ReturnType<typeof floorOf>>} FloorOfOut */
 /** @typedef {{ pct?: number, mult?: number, buffer?: number, snap?: number, beAt?: number, tightenFrom?: number, tightenFull?: number, tightenTo?: number, fade?: number, lastMin?: number, lastMult?: number, minTicks?: number, spreadMult?: number, slipTicks?: number, minK?: number, bookAt?: number, bookFraction?: number }} Input */
 /** @typedef {{ t: number, last: number, high: number, low: number, levels: { price: number, name: string, major?: boolean }[], fading: { on: boolean, why: string[] }, tick: number, bid: number | null, ask: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, implied?: null, minutesLeft?: number | null, profile: Profile | null, costPerShare: number, fallbackPct?: number, atr?: number | null, atrHigher?: number | null, higherRatio?: number, usualPct?: number | null, regime?: number | null, tightenAll?: number | null }} Ctx */
-/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: Noise, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number, trPct20: number, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
-/** @typedef {{ noise: { q: number, source: string, n: number }, p: CleanParamsOut, unit: number, band: number, k: number, why: string[], floor: { value: number, why: string, spread: number }, dist: number, notes: string[], clamped: boolean, be: boolean }} DescribeArgs */
+/** @typedef {import("./profile").Profile} Profile */
+/** @typedef {{ noise: { q: number | null, source: string, n: number }, p: CleanParamsOut, unit: number, band: number, k: number, why: string[], floor: { value: number, why: string, spread: number | null }, dist: number, notes: string[], clamped: boolean, be: boolean }} DescribeArgs */
 /** @typedef {{ side: string, entry: number, qty: number, entryAt: number }} Pos */
-/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number, peak: number, k?: number, gainR?: number, stage?: string, booked?: boolean, at?: number, noise?: { q: number, source: string, n: number }, held?: boolean, stale?: boolean, initialStop?: number, stop: number, R: number, unit?: number | null, band?: number | null, dist?: number, floor?: { value: number, why: string, spread: number | null }, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string, book?: { qty: number } }} State */
+/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number | null, peak: number, k: number, gainR?: number, stage?: string, booked?: boolean, at?: number | null, noise?: { q: number | null, source: string, n: number }, held?: boolean, stale?: boolean, initialStop?: number, stop: number, R: number, unit?: number | null, band?: number | null, dist?: number, floor?: { value: number, why: string, spread: number | null }, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string, book?: { qty: number } }} State */

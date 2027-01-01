@@ -34,7 +34,7 @@ class Feeds {
    * @param calibration  (symbol) → { profile, params, verdict } | null (what the weekly calibration kept)
    * @param marketProfile () → a blended profile for stocks with too little history of their own, or null
    */
-  constructor(/** @type {ConstructorArgs} */ { market, history = null, optionIv = null, calibration = null, marketProfile = null, docs = null, now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { market, history = null, optionIv = null, calibration = null, marketProfile = null, docs = null, now = () => Date.now(), log = console } = /** @type {ConstructorArgs} */ ({})) {
     this.market = market;
     this.history = history;
     this.optionIv = optionIv;
@@ -43,20 +43,20 @@ class Feeds {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    /** @type {Map<string, { day: string, bars: unknown[], all: unknown[] }>} */ this._hist = new Map(); // symbol → { day, bars }
+    /** @type {Map<string, { day: string, bars: Bar[], all?: Bar[] }>} */ this._hist = new Map(); // symbol → { day, bars }
     /** @type {Map<string, { at: number, bars: Bar[] }>} */ this._today = new Map(); // symbol → { at, bars }
     /** @type {Map<string, { sig: string, frame: Frame }>} */ this._frames = new Map(); // key → { sig, frame }
-    /** @type {Map<string, unknown>} */ this._samples = new Map(); // key → [{ t, o, h, l, c, v }] (1-minute bars made from polled prices)
+    /** @type {Map<string, Bar[]>} */ this._samples = new Map(); // key → [{ t, o, h, l, c, v }] (1-minute bars made from polled prices)
     /** @type {Map<string, { day: string, profile: Profile | null }>} */ this._profiles = new Map(); // symbol → { day, profile }
-    /** @type {{ day: string, map: Map<string, unknown> }} */ this._lots = { day: "", map: new Map() };
-    /** @type {{ at: number, value: null, usual: number | null }} */ this._vix = { at: 0, value: null, usual: null };
+    /** @type {{ day: string, map: Map<string, number>, names?: Set<string> }} */ this._lots = { day: "", map: new Map() };
+    /** @type {{ at: number, value: number | null, usual: number | null }} */ this._vix = { at: 0, value: null, usual: null };
   }
 
   async _stored(/** @type {string} */ symbol, /** @type {number} */ now) {
     const day = M.istDay(now);
     const hit = this._hist.get(symbol);
     if (hit && hit.day === day) return hit.bars;
-    let bars = [];
+    /** @type {Bar[]} */ let bars = [];
     try {
       bars = (this.history ? await this.history(symbol) : []) || [];
     } catch (_) {
@@ -98,7 +98,7 @@ class Feeds {
     let profile = all.length ? P.build(all, { symbol, minutes: MINUTES, upTo: dayStart(now) }) : null;
     if (!profile || profile.quality !== "calibrated") {
       const m = this.marketProfile ? this.marketProfile() : null;
-      if (m) profile = { ...m, symbol, own: profile || null };
+      if (m) profile = /** @type {Profile} */ ({ ...m, symbol, own: profile || null });
     }
     if (this._profiles.size > 200) this._profiles.clear();
     this._profiles.set(symbol, { day, profile });
@@ -112,7 +112,7 @@ class Feeds {
       /** @type {Set<string>} */ const names = new Set();
       try {
         for (const d of (await this.market.derivatives()) || []) {
-          if (d.s) map.set(d.s, d.l > 0 ? d.l : 1);
+          if (d.s) map.set(d.s, Number(d.l) > 0 ? /** @type {number} */ (d.l) : 1);
           if (d.n) names.add(d.n);
         }
       } catch (_) {
@@ -125,7 +125,7 @@ class Feeds {
 
   async _vixNow(/** @type {number} */ now) {
     if (now - this._vix.at < 60000) return this._vix;
-    let value = null;
+    /** @type {number | null} */ let value = null;
     try {
       const q = (await this.market.quotes(["INDIA VIX"])).quotes["INDIA VIX"];
       if (q && q.last > 0) value = q.last;
@@ -144,8 +144,8 @@ class Feeds {
     }
     const past = Object.keys(this._vixDays).filter((d) => d < day).sort().slice(-20).map((d) => this._vixDays[d]).filter((x) => x > 0);
     const usual = past.length >= 5 ? M.mean(past) : null;
-    if (value > 0) {
-      this._vixDays[day] = value;
+    if (Number(value) > 0) {
+      this._vixDays[day] = /** @type {number} */ (value);
       if (this.docs && now - (this._vixSavedAt || 0) > 600000) {
         this._vixSavedAt = now;
         const keep = Object.keys(this._vixDays).sort().slice(-60);
@@ -161,8 +161,9 @@ class Feeds {
   }
 
   /** A polled last price added to the engine's own 1-minute bars (instruments without stored history). */
-  sample(/** @type {string} */ key, /** @type {number} */ last, /** @type {number} */ now) {
-    if (!(last > 0)) return;
+  sample(/** @type {string} */ key, /** @type {number | null} */ given, /** @type {number} */ now) {
+    if (!(Number(given) > 0)) return;
+    const last = /** @type {number} */ (given);
     const list = this._samples.get(key) || [];
     const t = Math.floor(now / 60000) * 60000;
     const b = list[list.length - 1];
@@ -186,7 +187,7 @@ class Feeds {
    * Returns { ok, stale, age, last, bid, ask, tick, tickFrom, lot, upperCircuit, lowerCircuit, frame, i, profile, cal, kind,
    *            source, minutesLeft, squareOffAt, implied, vix, ctx(side, extra) }
    */
-  async read(/** @type {Pos} */ pos, /** @type {{ side?: string, extra?: Record<string, never> }} */ { side = "long", extra = {} } = {}) {
+  async read(/** @type {Pos} */ pos, /** @type {{ side?: string, extra?: Since }} */ { side = "long", extra = {} } = {}) {
     const now = this.now();
     const kind = L.kindOf(pos.exchange, pos.symbol);
     const nse = pos.exchange === "NSE";
@@ -201,8 +202,8 @@ class Feeds {
         q = null;
       }
     }
-    const last = q && q.last > 0 ? q.last : pos.last > 0 ? pos.last : null;
-    const age = q && Number.isFinite(quoteAt) ? Math.max(0, now - quoteAt) : pos.last > 0 ? (pos.readAt ? Math.max(0, now - pos.readAt) : 0) : Infinity;
+    const last = q && q.last > 0 ? q.last : Number(pos.last) > 0 ? pos.last : null;
+    const age = q && Number.isFinite(quoteAt) ? Math.max(0, now - Number(quoteAt)) : Number(pos.last) > 0 ? (pos.readAt ? Math.max(0, now - pos.readAt) : 0) : Infinity;
     const depth = q && q.depth ? q.depth : null;
     const bid = depth && depth.b && depth.b[0] && depth.b[0][0] > 0 ? depth.b[0][0] : null;
     const ask = depth && depth.a && depth.a[0] && depth.a[0][0] > 0 ? depth.a[0][0] : null;
@@ -236,7 +237,7 @@ class Feeds {
       }
       // the best and worst price since the position was opened, from finished minutes (a peak between two looks is not lost)
       if (pos.entryAt) {
-        const since = today.filter((/** @type {Bar} */ b) => b.t >= pos.entryAt);
+        const since = today.filter((/** @type {Bar} */ b) => b.t >= Number(pos.entryAt));
         if (since.length) extra = { hiSince: Math.max(...since.map((b) => b.h)), loSince: Math.min(...since.map((b) => b.l)), ...extra };
       }
     } else {
@@ -255,22 +256,22 @@ class Feeds {
 
     const vix = await this._vixNow(now);
     let implied = null;
-    if (nse && this.optionIv && last > 0) {
+    if (nse && this.optionIv && Number(last) > 0) {
       try {
         const iv = this.optionIv(pos.symbol);
-        implied = T.impliedMove({ iv, last, minutes: MINUTES, vix: vix.value, vixUsual: vix.usual });
+        implied = T.impliedMove(/** @type {Parameters<typeof T.impliedMove>[0]} */ (/** @type {unknown} */ ({ iv, last, minutes: MINUTES, vix: vix.value, vixUsual: vix.usual })));
       } catch (_) {
         implied = null;
       }
     }
     const minutesLeft = (sq - now) / 60000;
-    const feed = { ok: last > 0, stale: !(age <= STALE_MS), age, last, bid, ask, tick, tickFrom: fromBook ? "the order book's own prices" : "a safe grid for this price (the book was not readable)", lot, cas, fno, upperCircuit: q ? q.upperCircuit : null, lowerCircuit: q ? q.lowerCircuit : null, frame, i, profile, cal, kind, source, minutesLeft, squareOffAt: sq, implied, vix: vix.value };
-    feed.ctx = (/** @type {string} */ sideOf, /** @type {{ costPerShare: number, fallbackPct: number, tightenAll?: number | null }} */ more = {}) => {
+    const feed = /** @type {Feed} */ ({ ok: Number(last) > 0, stale: !(age <= STALE_MS), age, last, bid, ask, tick, tickFrom: fromBook ? "the order book's own prices" : "a safe grid for this price (the book was not readable)", lot, cas, fno, upperCircuit: q ? q.upperCircuit : null, lowerCircuit: q ? q.lowerCircuit : null, frame, i, profile, cal, kind, source, minutesLeft, squareOffAt: sq, implied, vix: vix.value });
+    feed.ctx = (/** @type {string} */ sideOf, /** @type {More} */ more = /** @type {More} */ ({})) => {
       const base = { tick, bid, ask, upperCircuit: feed.upperCircuit, lowerCircuit: feed.lowerCircuit, implied, minutesLeft: pos.product === "MIS" ? minutesLeft : null, profile };
-      const hi = Math.max(last, M.num(extra.hiSince) ? extra.hiSince : last);
-      const lo = Math.min(last, M.num(extra.loSince) ? extra.loSince : last);
-      if (!frame || i < 0) return { t: now, last, high: hi, low: lo, levels: [], fading: { on: false, why: [] }, ...base, ...more };
-      return C.at(frame, i, sideOf, { last, high: hi, low: lo, ...base, ...more });
+      const hi = Math.max(Number(last), M.num(extra.hiSince) ? extra.hiSince : Number(last));
+      const lo = Math.min(Number(last), M.num(extra.loSince) ? extra.loSince : Number(last));
+      if (!frame || i < 0) return /** @type {import("./trail").Ctx} */ (/** @type {unknown} */ ({ t: now, last, high: hi, low: lo, levels: [], fading: { on: false, why: [] }, ...base, ...more }));
+      return /** @type {import("./trail").Ctx} */ (/** @type {unknown} */ (C.at(frame, i, sideOf, /** @type {Parameters<typeof C.at>[3]} */ (/** @type {unknown} */ ({ last, high: hi, low: lo, ...base, ...more })))));
     };
     return feed;
   }
@@ -282,15 +283,15 @@ module.exports = { Feeds, MINUTES, STALE_MS };
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./math").Bar} Bar */
 /** @typedef {import("./math").AggregateRow} AggregateRow */
 /** @typedef {import("./math").SupertrendRow} SupertrendRow */
 /** @typedef {import("./profile").TableOut} TableOut */
-/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
-/** @typedef {{ market: MarketService, history?: ((symbol: string) => Promise<Promise<unknown>>) | null, optionIv?: ((symbol: string) => unknown) | null, calibration?: ((symbol: string) => unknown) | null, marketProfile?: (() => unknown) | null, docs?: FileDocs | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ market: MarketService, history?: ((symbol: string) => Bar[] | null | Promise<Bar[] | null>) | null, optionIv?: ((symbol: string) => number | null) | null, calibration?: ((symbol: string) => Calibration | null) | null, marketProfile?: (() => Profile | null) | null, docs?: FileDocs | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ key: string, exchange: string, symbol: string, product: string, quantity: number, average: number | null, last: number | null, readAt: number, entryAt: number }} Pos */
-/** @typedef {{ bars: AggregateRow[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: null[], vwap: number[], adx: null[], rsi: (number | null)[], hist: number[], st: (SupertrendRow | null)[], day: number[], days: Day2[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
-/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: null, swings: Swing[] }} Day2 */
-/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */
+/** @typedef {ReturnType<typeof import("./context").build>} Frame */
+/** @typedef {import("./profile").Profile & { own?: import("./profile").Profile | null }} Profile */
+/** @typedef {{ profile?: Profile | null, params?: object | null, verdict?: { accepted?: boolean } | null }} Calibration what the weekly calibration kept for a stock */
+/** @typedef {{ hiSince?: number, loSince?: number }} Since the best and worst price since the position was opened */
+/** @typedef {{ costPerShare: number, fallbackPct: number, tightenAll?: number | null }} More */
+/** @typedef {{ ok: boolean, stale: boolean, age: number, last: number | null, bid: number | null, ask: number | null, tick: number, tickFrom: string, lot: number, cas: boolean, fno: boolean, upperCircuit: number | null, lowerCircuit: number | null, frame: Frame | null, i: number, profile: Profile | null, cal: Calibration | null, kind: string, source: string, minutesLeft: number, squareOffAt: number, implied: number | null, vix: number | null, ctx: (sideOf: string, more?: More) => import("./trail").Ctx }} Feed one instrument at one moment */

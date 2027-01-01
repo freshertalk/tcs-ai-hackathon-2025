@@ -30,14 +30,14 @@ const STOP_FILE = path.join(DATA_DIR, "last-stop.json"); // how the last process
 
 // from the very first line: a crash is logged, written down, the database flushed (at most 1.5 s),
 // and the process exits — pm2 starts a clean one instead of letting it run on in an unknown state
-let flushDocs = null;
-installCrashHandlers({ crashFile: CRASH_FILE, beforeExit: () => (flushDocs ? flushDocs() : null) });
-let supervisor = null; // set below: names the background job a blocked moment fell in
-watchStalls({
+/** @type {(() => Promise<unknown>) | null} */ let flushDocs = null;
+installCrashHandlers(/** @type {Parameters<typeof installCrashHandlers>[0]} */ ({ crashFile: CRASH_FILE, beforeExit: () => (flushDocs ? flushDocs() : null) }));
+/** @type {ReturnType<typeof createApp>["supervisor"] | null} */ let supervisor = null; // set below: names the background job a blocked moment fell in
+watchStalls(/** @type {Parameters<typeof watchStalls>[0]} */ (/** @type {unknown} */ ({
   during: () => (supervisor && supervisor.running ? supervisor.running.id : ""),
   namer: process.env.STALL_WATCH === "0" ? null : require("./stall-watch").nameStalls(),
   cause: stallCause(),
-});
+})));
 
 async function main() {
   // MONGO_URI set → records live in MongoDB (database MONGO_DB, default "stock-trading");
@@ -50,11 +50,11 @@ async function main() {
     process.exit(1);
   }
   flushDocs = () => docs.close();
-  const made = createApp({ docs });
+  const made = createApp({ docs: /** @type {InstanceType<typeof import("./docs").FileDocs>} */ (docs) });
   supervisor = made.supervisor || null;
   const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = made;
 
-  const server = app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, /** @type {string} */ (HOST), () => {
     // fetch the exchanges' official holiday data now, then twice a day
     holidays.start();
     // NSE's own trading-holiday list, once a weekday after the 3:30 PM close (the trading-day rules read it). NSE_HOLIDAY_SYNC=off in
@@ -80,8 +80,7 @@ async function main() {
       if (typeof process.send === "function") process.send("ready");
     };
     if (made.warmup) {
-      made.warmup
-        .start()
+      /** @type {Promise<{ readyMs?: number, state: string, partial?: boolean }>} */ (made.warmup.start())
         .then((st) => console.log(`[warmup] ready in ${((st.readyMs || 0) / 1000).toFixed(1)} s (${st.state}${st.partial ? ", partial" : ""})`))
         .catch((err) => console.error(`[warmup] ${err && err.message ? err.message : err}`))
         .finally(() => {
@@ -94,10 +93,10 @@ async function main() {
 
   // the HTTP server's own limits (server/shield.js, 5 Dec 2026): half-sent requests ("slowloris") time out, idle sockets
   // close, headers are capped, a malformed request is answered 400 and closed — the live streams are not affected
-  hardenServer(server, { maxConnections: Number(process.env.SHIELD_MAX_CONNECTIONS) || 4000 });
+  hardenServer(server, /** @type {Parameters<typeof hardenServer>[1]} */ (/** @type {unknown} */ ({ maxConnections: Number(process.env.SHIELD_MAX_CONNECTIONS) || 4000 })));
 
   server.on("error", (err) => {
-    if (err.code === "EADDRINUSE") {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === "EADDRINUSE") {
       console.error(
         [
           "",
@@ -119,12 +118,12 @@ async function main() {
   // and the trading lease (6 Dec 2026) is let go, so the server pm2 starts next takes over automatic orders at once
   // 6 Dec 2026: the guardians' and the flight deck's timers are stopped first (the flight deck saves its state), so nothing starts an
   // order round while the process is closing; the stops already at Zerodha stay there and the next process adopts them
-  const stopIf = (/** @type {unknown} */ o, /** @type {unknown} */ fn = "stop") => () => o && typeof o[fn] === "function" && o[fn]();
-  const shutdown = makeShutdown({
+  const stopIf = (/** @type {object | null | undefined} */ o, /** @type {string} */ fn = "stop") => () => o && typeof (/** @type {Record<string, unknown>} */ (o)[fn]) === "function" && /** @type {Record<string, () => unknown>} */ (o)[fn]();
+  const shutdown = makeShutdown(/** @type {Parameters<typeof makeShutdown>[0]} */ (/** @type {unknown} */ ({
     server,
     closers: [stopIf(made.warmup), stopIf(made.warmTier), stopIf(made.riskGuardian), stopIf(made.exitGuard), stopIf(made.chatTrade), stopIf(made.flight), stopIf(made.trading, "stopSweeper"), () => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()],
     stopFile: STOP_FILE,
-  });
+  })));
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // pm2 on Windows sends a message instead of a signal

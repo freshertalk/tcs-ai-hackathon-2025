@@ -428,7 +428,11 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
     assert.equal(ready.json.ready, true);
     const steps = s.made.warmup.status().runs.length ? s.made.warmup.status().runs[0].steps : [];
     const acct = steps.find((x) => x.id === "account");
-    if (acct) assert.equal(acct.ok, true, acct.note);
+    assert.equal(acct.ok, true, acct.note);
+    // 1 Jan 2027: the held stocks by name (they were read from a field the rows do not have, so none was warmed)
+    assert.match(acct.note, /^2 open positions/);
+    const held = (await s.made.trading.positions()).net.filter((x) => x.quantity !== 0).map((x) => x.symbol);
+    assert.deepEqual([...s.made.warmup._positions].sort(), held.sort());
 
     // three tabs on the live hub
     const tabs = [[], [], []];

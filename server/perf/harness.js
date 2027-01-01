@@ -285,7 +285,7 @@ async function boot(/** @type {{ size?: number, positions?: number, gaps?: { quo
   const st = new URLSearchParams(/** @type {string} */ (new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   await req("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   const ticker = made.market.ticker;
-  sim.onUpdate = (/** @type {{ type: string, data: Data }} */ msg) => ticker && ticker.emit("text", msg);
+  sim.onUpdate = (/** @type {{ type: string, data: Record<string, unknown> }} */ msg) => void (ticker && ticker.emit("text", msg));
   // open positions, bought in Zerodha's own app
   for (const s of names.slice(0, positions)) sim.manual({ symbol: s, side: "BUY", quantity: 10 });
 

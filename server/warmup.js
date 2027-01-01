@@ -78,9 +78,9 @@ class Warmup {
     this.startedAt = null;
     this.readyAt = null;
     /** @type {Run[]} */ this.runs = []; // the last few runs: { reason, at, ms, steps: [{ id, ok, ms, note }] }
-    this.lastPremarket = null;
+    /** @type {string | null} */ this.lastPremarket = null;
     /** @type {Record<string, string>} */ this.alerted = {}; // alert id → date told
-    /** @type {Set<string>} */ this._waiters = new Set();
+    /** @type {Set<() => void>} */ this._waiters = new Set();
     this._timer = null;
     this._running = null;
     this._onKite = () => this._kiteChanged();
@@ -105,7 +105,7 @@ class Warmup {
     this.state = "warming";
     // resolves the moment the server may say it is ready (foreground steps done, or the budget spent) — not after the background
     this._first = new Promise((resolve) => this._waiters.add(() => resolve(this.status())));
-    this.run({ reason: "start" }).catch((err) => {
+    this.run({ reason: "start" }).catch((/** @type {Error} */ err) => {
       this.log.error(`[warmup] ${err && err.message ? err.message : err}`);
       if (!this.ready) this._markReady(true, "the warm-up failed");
     });
@@ -124,6 +124,7 @@ class Warmup {
    * One warm-up. Foreground steps in order within the budget; the server is ready when they end or the budget does.
    * Background steps follow. Steps that need Zerodha are skipped (and noted) while there is no session.
    */
+  /** @returns {Promise<unknown>} */
   run(/** @type {{ reason?: string, only?: ((s: Shape) => boolean | undefined) | null }} */ { reason = "manual", only = null } = {}) {
     // one at a time; a request that comes while one runs (a login during the start) runs right after it
     if (this._running) return this._running.then(() => this.run({ reason, only }));
@@ -166,7 +167,7 @@ class Warmup {
     });
     this._running = (async () => {
       const how = await Promise.race([foreground.then(() => "done"), budget]);
-      clearTimeout(budgetTimer);
+      clearTimeout(/** @type {NodeJS.Timeout} */ (/** @type {unknown} */ (budgetTimer)));
       if (how === "budget") {
         rec.partial = true;
         this.log.warn(`[warmup] ${reason}: the ${Math.round(this.budgetMs / 1000)} s budget ran out; ready anyway, the rest carries on`);
@@ -338,8 +339,9 @@ module.exports = { Warmup };
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/http").Req} Req */
 /** @typedef {import("express").Response} Response2 */
-/** @typedef {{ id: number, topic: string, at: number, via: string }} Publish */
-/** @typedef {{ steps?: unknown[], kite?: () => { configured: boolean, connected: boolean }, events?: string[] | null, alert?: () => void, flags?: string[] | null, metrics?: Metrics | null, isTradingDay?: () => boolean, budgetMs?: number, holdMs?: number, now?: () => number, log?: Log, publish?: () => Publish }} ConstructorArgs */
-/** @typedef {{ id: string, name: string, run: () => Promise<number>, needsKite?: boolean, background?: boolean, limitMs?: number }} Shape */
+/** @typedef {{ steps?: Shape[], kite?: () => { configured: boolean, connected: boolean }, events?: Emitter | null, alert?: (a: Told) => void, flags?: { on: (name: string) => boolean } | null, metrics?: Metrics | null, isTradingDay?: (day: string) => boolean, budgetMs?: number, holdMs?: number, now?: () => number, log?: Log, publish?: () => unknown }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, run: () => unknown, needsKite?: boolean, background?: boolean, limitMs?: number }} Shape */
 /** @typedef {{ reason: string, at: string, ms: number, steps: Step[], partial: boolean, running: boolean }} Run */
 /** @typedef {{ id: string, name: string, ok: boolean, ms: number, note: string }} Step */
+/** @typedef {{ on?: (event: string, fn: () => void) => unknown, off?: (event: string, fn: () => void) => unknown }} Emitter */
+/** @typedef {{ id: string, kind: string, level: string, title: string, body: string }} Told what the owner is told */

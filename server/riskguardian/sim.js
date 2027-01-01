@@ -18,15 +18,15 @@ const IST = 5.5 * 3600 * 1000;
 const LIVE = new Set(["OPEN", "TRIGGER PENDING"]);
 const { round2: r2 } = require("../figures");
 const json = (/** @type {number} */ status, /** @type {string | Body} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
-const ok = (/** @type {DataRow[] | Record<string, string | ((string | number)[] | DataRow2)[] | Data | null>} */ data) => json(200, { status: "success", data });
+const ok = (/** @type {unknown} */ data) => json(200, { status: "success", data });
 const bad = (/** @type {number} */ status, /** @type {string} */ message, /** @type {string} */ type = "InputException") => json(status, { status: "error", message, error_type: type });
 const stampOf = (/** @type {number} */ ms) => `${new Date(ms + IST).toISOString().slice(0, 19).replace("T", " ")}`;
 
 class BrokerSim {
   constructor(/** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
     this.now = now;
-    /** @type {DataRow[]} */ this.orders = [];
-    /** @type {DataRow[]} */ this.trades = [];
+    /** @type {OrderRow[]} */ this.orders = [];
+    /** @type {TradeRow[]} */ this.trades = [];
     /** @type {Map<string, DataRow2>} */ this.positions = new Map();
     /** @type {GttRow[]} */ this.gtt = [];
     /** @type {Map<string, It>} */ this.inst = new Map(); // "NSE:SBIN" → { exchange, symbol, token, last, close, tick, upper, lower, lot, spread, name }
@@ -40,20 +40,20 @@ class BrokerSim {
     /** @type {Fault[]} */ this.faults = [];
     /** @type {Map<string, number>} */ this.liquidity = new Map(); // key → the most that trades per price event
     /** @type {Set<string>} */ this.locked = new Set(); // keys locked at a circuit
-    this.onUpdate = null;
+    /** @type {((update: { type: string, data: Record<string, unknown> }) => void) | null} */ this.onUpdate = null;
     this.dropUpdates = false;
     this.duplicateUpdates = false;
     this.shownAsLimit = true; // a triggered protected stop shows as a LIMIT order
     this.funds = { opening: 500000, collateral: 0 };
     this.perSecond = 10;
-    /** @type {Map<string, unknown>} */ this.freeze = new Map(); // "NFO:NIFTY26DECFUT" → the largest quantity one order may carry
+    /** @type {Map<string, number>} */ this.freeze = new Map(); // "NFO:NIFTY26DECFUT" → the largest quantity one order may carry
     /** @type {Map<number, number>} */ this._second = new Map();
     this.fetch = (/** @type {string} */ url, /** @type {Init} */ init) => this._fetch(url, init);
   }
 
   /* ---------------------------------------------------------------- controls */
 
-  instrument(/** @type {string} */ exchange, /** @type {string} */ symbol, /** @type {{ last: number, close?: number, tick?: number, upper?: number, lower?: number, lot?: number, spread?: number, name?: string }} */ { last, close = last, tick = 0.05, upper = r2(close * 1.1), lower = r2(close * 0.9), lot = 1, spread = tick, name = symbol } = {}) {
+  instrument(/** @type {string} */ exchange, /** @type {string} */ symbol, /** @type {{ last: number, close?: number, tick?: number, upper?: number, lower?: number, lot?: number, spread?: number, name?: string }} */ { last, close = last, tick = 0.05, upper = r2(close * 1.1), lower = r2(close * 0.9), lot = 1, spread = tick, name = symbol } = /** @type {{ last: number }} */ ({})) {
     const key = `${exchange}:${symbol}`;
     const have = this.inst.get(key);
     const row = { exchange, symbol, token: have ? have.token : (this.nextToken += 1), last, close, tick, upper, lower, lot, spread, name, high: last, low: last, open: last };
@@ -93,7 +93,7 @@ class BrokerSim {
 
   history(/** @type {string} */ exchange, /** @type {string} */ symbol, /** @type {Bar[]} */ bars) {
     const it = this.inst.get(`${exchange}:${symbol}`);
-    this.bars.set(it.token, bars);
+    this.bars.set(/** @type {It} */ (it).token, bars);
   }
 
   order(/** @type {string} */ id) {
@@ -119,23 +119,23 @@ class BrokerSim {
 
   /* ------------------------------------------------------------------ engine */
 
-  _emit(/** @type {DataRow} */ o) {
+  _emit(/** @type {OrderRow} */ o) {
     if (this.dropUpdates || !this.onUpdate) return;
-    const data = { ...o };
+    /** @type {Record<string, unknown>} */ const data = { ...o };
     delete data._mods;
     delete data._by;
     this.onUpdate({ type: "order", data });
     if (this.duplicateUpdates) this.onUpdate({ type: "order", data: { ...data } });
   }
 
-  _protect(/** @type {DataRow} */ o, /** @type {It} */ it) {
+  _protect(/** @type {OrderRow} */ o, /** @type {It} */ it) {
     const p = Number(o.market_protection);
     const option = /\d(CE|PE)$/.test(o.tradingsymbol);
     const auto = option ? (it.last < 10 ? 5 : it.last < 100 ? 3 : it.last < 500 ? 2 : 1) : it.last < 100 ? 2 : it.last < 500 ? 1 : 0.5;
     return (p > 0 ? p : auto) / 100;
   }
 
-  _fill(/** @type {DataRow} */ o, /** @type {number} */ qty, /** @type {number} */ price) {
+  _fill(/** @type {OrderRow} */ o, /** @type {number} */ qty, /** @type {number} */ price) {
     if (qty <= 0) return;
     o.average_price = r2((o.average_price * o.filled_quantity + price * qty) / (o.filled_quantity + qty));
     o.filled_quantity += qty;
@@ -165,7 +165,7 @@ class BrokerSim {
   }
 
   /** How much of an order can trade at this moment, at what price — or nothing. */
-  _try(/** @type {DataRow} */ o) {
+  _try(/** @type {OrderRow} */ o) {
     const key = `${o.exchange}:${o.tradingsymbol}`;
     const it = this.inst.get(key);
     if (!it || !LIVE.has(o.status)) return;
@@ -189,7 +189,7 @@ class BrokerSim {
       o.price = r2(sell ? it.last * (1 - prot) : it.last * (1 + prot));
     } else if (sell ? it.last >= o.price : it.last <= o.price) at = sell ? Math.max(it.last, o.price) : Math.min(it.last, o.price);
     if (at === null) return;
-    const cap = this.liquidity.has(key) ? this.liquidity.get(key) : Infinity;
+    const cap = this.liquidity.has(key) ? /** @type {number} */ (this.liquidity.get(key)) : Infinity;
     this._fill(o, Math.min(o.pending_quantity, cap), at);
   }
 
@@ -202,7 +202,7 @@ class BrokerSim {
     const it = this.inst.get(key);
     const type = form.order_type;
     const qty = Number(form.quantity);
-    /** @type {DataRow} */ const o = { order_id: String((this.nextOrder += 1)), parent_order_id: null, status: "OPEN", status_message: "", variety, exchange: form.exchange, tradingsymbol: form.tradingsymbol, instrument_token: it ? it.token : 0, transaction_type: form.transaction_type, order_type: type, product: form.product, validity: form.validity || "DAY", quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: Number(form.price || 0), trigger_price: Number(form.trigger_price || 0), average_price: 0, tag: form.tag || "", order_timestamp: stampOf(this.now()), placed_by: by === "manual" ? "AB1234" : "API", market_protection: form.market_protection, _mods: 0, _by: by };
+    /** @type {OrderRow} */ const o = /** @type {OrderRow} */ ({ order_id: String((this.nextOrder += 1)), parent_order_id: null, status: "OPEN", status_message: "", variety, exchange: form.exchange, tradingsymbol: form.tradingsymbol, instrument_token: it ? it.token : 0, transaction_type: form.transaction_type, order_type: type, product: form.product, validity: form.validity || "DAY", quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: Number(form.price || 0), trigger_price: Number(form.trigger_price || 0), average_price: 0, tag: form.tag || "", order_timestamp: stampOf(this.now()), placed_by: by === "manual" ? "AB1234" : "API", market_protection: form.market_protection, _mods: 0, _by: by });
     this.orders.push(o);
     const reject = (/** @type {string} */ message) => {
       Object.assign(o, { status: "REJECTED", status_message: message, pending_quantity: 0 });
@@ -232,7 +232,7 @@ class BrokerSim {
     const u = new URL(url);
     const method = init.method || "GET";
     const type = (init.headers && (init.headers["Content-Type"] || init.headers["content-type"])) || "";
-    let form = null;
+    /** @type {Form | null} */ let form = null;
     if (init.body) form = /json/.test(type) ? JSON.parse(init.body) : Object.fromEntries(new URLSearchParams(init.body));
     const req = { method, path: u.pathname, form, at: this.now() };
     this.log.push(req);
@@ -241,14 +241,14 @@ class BrokerSim {
     const fault = this.faults.find((f) => f.left > 0 && (!f.method || f.method === method) && f.path.test(u.pathname));
     if (fault) {
       fault.left -= 1;
-      if (fault.after) await this._route(u, method, form);
+      if (fault.after) await this._route(u, method, /** @type {Form} */ (form));
       if (fault.thrown) throw new Error(fault.message);
       return bad(fault.status, fault.message, fault.type);
     }
-    return this._route(u, method, form);
+    return this._route(u, method, /** @type {Form} */ (form));
   }
 
-  async _route(/** @type {URL} */ u, /** @type {string} */ method, /** @type {DataRow[] | Form | null} */ form) {
+  async _route(/** @type {URL} */ u, /** @type {string} */ method, /** @type {Form} */ form) {
     const p = u.pathname;
     const keys = u.searchParams.getAll("i");
     if (method === "GET" && p === "/user/margins") {
@@ -267,11 +267,11 @@ class BrokerSim {
     if (method === "GET" && p === "/portfolio/holdings") return ok([]);
     if (method === "GET" && p === "/orders") return ok(this.orders.map(({ _mods, _by, ...o }) => o));
     if (method === "GET" && p === "/trades") return ok(this.trades);
-    if (method === "GET" && p === "/quote/ltp") return ok(Object.fromEntries(keys.filter((k) => this.inst.has(k)).map((k) => [k, { instrument_token: this.inst.get(k).token, last_price: this.inst.get(k).last }])));
+    if (method === "GET" && p === "/quote/ltp") return ok(Object.fromEntries(keys.filter((k) => this.inst.has(k)).map((k) => [k, { instrument_token: /** @type {It} */ (this.inst.get(k)).token, last_price: /** @type {It} */ (this.inst.get(k)).last }])));
     if (method === "GET" && p === "/quote") {
       /** @type {Record<string, Data>} */ const out = {};
       for (const k of keys.filter((x) => this.inst.has(x))) {
-        const it = this.inst.get(k);
+        const it = /** @type {It} */ (this.inst.get(k));
         const bid = r2(Math.floor((it.last - it.spread / 2) / it.tick + 1e-6) * it.tick);
         const ask = r2(bid + it.spread);
         const side = (/** @type {number} */ px, /** @type {number} */ dir) => [0, 1, 2, 3, 4].map((i) => ({ price: r2(px + dir * i * it.tick), quantity: 500 + i * 100, orders: 3 + i }));
@@ -281,17 +281,18 @@ class BrokerSim {
     }
     let m = p.match(/^\/instruments\/(NSE|BSE|NFO)$/);
     if (method === "GET" && m) {
-      const rows = [...this.inst.values()].filter((x) => x.exchange === m[1]);
+      const exch = m[1];
+      const rows = [...this.inst.values()].filter((x) => x.exchange === exch);
       const kind = (/** @type {It} */ x) => (/\dCE$/.test(x.symbol) ? "CE" : /\dPE$/.test(x.symbol) ? "PE" : /FUT$/.test(x.symbol) ? "FUT" : "EQ");
       // the desk refuses an instrument list that looks cut short, so the made-up market is padded with names nobody trades
-      const pad = Array.from({ length: 130 }, (_, i) => `${900000 + i},${i},${m[1] === "NFO" ? `ZZPAD${i}26DECFUT` : `ZZPAD${i}`},ZZPAD${i},1,${m[1] === "NFO" ? "2026-12-31" : ""},0,0.05,1,${m[1] === "NFO" ? "FUT" : "EQ"},${m[1]},${m[1]}`);
-      const csv = ["instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange", ...rows.map((x) => `${x.token},${x.token % 100000},${x.symbol},${x.name},${x.last},${m[1] === "NFO" ? "2026-12-31" : ""},0,${x.tick},${x.lot},${kind(x)},${m[1]},${m[1]}`), ...pad].join("\n");
+      const pad = Array.from({ length: 130 }, (_, i) => `${900000 + i},${i},${exch === "NFO" ? `ZZPAD${i}26DECFUT` : `ZZPAD${i}`},ZZPAD${i},1,${exch === "NFO" ? "2026-12-31" : ""},0,0.05,1,${exch === "NFO" ? "FUT" : "EQ"},${exch},${exch}`);
+      const csv = ["instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange", ...rows.map((x) => `${x.token},${x.token % 100000},${x.symbol},${x.name},${x.last},${exch === "NFO" ? "2026-12-31" : ""},0,${x.tick},${x.lot},${kind(x)},${exch},${exch}`), ...pad].join("\n");
       return json(200, csv);
     }
     m = p.match(/^\/instruments\/historical\/(\d+)\/(\w+)$/);
     if (method === "GET" && m) {
-      const from = Date.parse(`${u.searchParams.get("from").replace(" ", "T")}+05:30`);
-      const to = Date.parse(`${u.searchParams.get("to").replace(" ", "T")}+05:30`);
+      const from = Date.parse(`${/** @type {string} */ (u.searchParams.get("from")).replace(" ", "T")}+05:30`);
+      const to = Date.parse(`${/** @type {string} */ (u.searchParams.get("to")).replace(" ", "T")}+05:30`);
       const rows = (this.bars.get(Number(m[1])) || []).filter((b) => b.t >= from && b.t <= to);
       return ok({ candles: rows.map((b) => [`${new Date(b.t + IST).toISOString().slice(0, 19)}+0530`, b.o, b.h, b.l, b.c, b.v]) });
     }
@@ -299,11 +300,11 @@ class BrokerSim {
     if (method === "POST" && m) {
       const sec = Math.floor(this.now() / 1000);
       this._second.set(sec, (this._second.get(sec) || 0) + 1);
-      if (this._second.get(sec) > this.perSecond) return bad(429, "Too many requests", "NetworkException");
+      if (Number(this._second.get(sec)) > this.perSecond) return bad(429, "Too many requests", "NetworkException");
       if (form.tag && !/^[A-Za-z0-9]{1,20}$/.test(form.tag)) return bad(400, "Invalid tag: alphanumeric, 20 characters at most.");
       const type = form.order_type;
       if ((type === "MARKET" || type === "SL-M") && !(Number(form.market_protection) === -1 || Number(form.market_protection) > 0)) return bad(400, "Market orders without market protection are not allowed via API. Please set market protection or use a Limit order.");
-      if (type === "SL-M" && (/\d(CE|PE)$/.test(form.tradingsymbol) || form.exchange === "BSE" || form.exchange === "BFO")) return bad(400, form.exchange === "NFO" ? "SL-M orders are blocked for options. Try placing an SL (limit) order." : "SL-M orders are discontinued by the exchange.", "OrderException");
+      if (type === "SL-M" && (/\d(CE|PE)$/.test(/** @type {string} */ (form.tradingsymbol)) || form.exchange === "BSE" || form.exchange === "BFO")) return bad(400, form.exchange === "NFO" ? "SL-M orders are blocked for options. Try placing an SL (limit) order." : "SL-M orders are discontinued by the exchange.", "OrderException");
       const fz = this.freeze.get(`${form.exchange}:${form.tradingsymbol}`);
       if (fz && Number(form.quantity) > fz) return bad(400, `Order quantity exceeds the freeze quantity limit of ${fz}. Place the order in slices.`, "OrderException");
       const res = this._place(m[1], form);
@@ -321,7 +322,7 @@ class BrokerSim {
       const sell = o.transaction_type === "SELL";
       const trig = form.trigger_price !== undefined ? Number(form.trigger_price) : o.trigger_price;
       const type = form.order_type || o.order_type;
-      if (o.status === "TRIGGER PENDING" && (type === "SL" || type === "SL-M") && (sell ? trig >= it.last : trig <= it.last)) return bad(400, `Trigger price for stoploss ${sell ? "sell" : "buy"} orders should be ${sell ? "lower" : "higher"} than the last traded price.`, "OrderException");
+      if (o.status === "TRIGGER PENDING" && (type === "SL" || type === "SL-M") && (sell ? trig >= /** @type {It} */ (it).last : trig <= /** @type {It} */ (it).last)) return bad(400, `Trigger price for stoploss ${sell ? "sell" : "buy"} orders should be ${sell ? "lower" : "higher"} than the last traded price.`, "OrderException");
       o._mods += 1;
       if (form.order_type) o.order_type = form.order_type;
       if (form.quantity !== undefined) {
@@ -347,10 +348,10 @@ class BrokerSim {
       return ok({ order_id: o.order_id });
     }
     if (method === "GET" && p === "/gtt/triggers") return ok(this.gtt.map((g) => ({ ...g })));
-    /** @returns {{ condition: Condition, orders: Form[], error?: undefined }} */
+    /** @returns {{ condition: ParseRowCondition, orders: ParseRowOrder[], error?: undefined } | { error: JsonOut, condition?: undefined, orders?: undefined }} */
     const gttIn = () => {
-      const condition = JSON.parse(form.condition);
-      const orders = JSON.parse(form.orders);
+      const condition = JSON.parse(/** @type {string} */ (form.condition));
+      const orders = JSON.parse(/** @type {string} */ (form.orders));
       const it = this.inst.get(`${condition.exchange}:${condition.tradingsymbol}`);
       const trig = condition.trigger_values[0];
       if (!it) return { error: bad(400, "Invalid trigger data") };
@@ -364,7 +365,7 @@ class BrokerSim {
       if (this.gtt.filter((g) => g.status === "active").length >= 500) return bad(400, "Maximum number of active GTTs reached.");
       const g = gttIn();
       if (g.error) return g.error;
-      const row = { id: (this.nextGtt += 1), status: "active", type: form.type, condition: g.condition, orders: g.orders, created_at: stampOf(this.now()), updated_at: stampOf(this.now()) };
+      const row = { id: (this.nextGtt += 1), status: "active", type: /** @type {string} */ (form.type), condition: g.condition, orders: g.orders, created_at: stampOf(this.now()), updated_at: stampOf(this.now()) };
       this.gtt.push(row);
       return ok({ trigger_id: row.id });
     }
@@ -393,8 +394,8 @@ module.exports = { BrokerSim };
 /** @typedef {NonNullable<ReturnType<BrokerSim["writes"]>>[number]} Write */
 /** @typedef {NonNullable<ReturnType<BrokerSim["live"]>>[number]} LiveRow */
 /** @typedef {NonNullable<ReturnType<typeof json>> & { headers?: { get: () => unknown } }} JsonOut */
-/** @typedef {{ status: string, data?: DataRow[] | Record<string, string | ((string | number)[] | DataRow2)[] | Data | null>, message?: string, error_type?: string }} Body */
-/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price: number, trigger_price: number, average_price: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string, trade_id?: string, fill_timestamp?: string, _mods: number, _by?: string }} DataRow */
+/** @typedef {{ status: string, data?: unknown, message?: string, error_type?: string }} Body */
+/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price: number, trigger_price: number, average_price: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string, trade_id?: string, fill_timestamp?: string, _mods?: number, _by?: string }} DataRow */
 /** @typedef {{ tradingsymbol: string, exchange: string, instrument_token: number, product: string, quantity: number, overnight_quantity: number, multiplier: number, average_price: number, close_price: number, last_price: number, buy_quantity: number, buy_value: number, sell_quantity: number, sell_value: number, day_buy_quantity: number, day_sell_quantity: number, buy_price?: number, sell_price?: number, pnl?: number, m2m?: number, unrealised?: number, realised?: number }} DataRow2 */
 /** @typedef {{ instrument_token?: number, last_price?: number, ohlc?: Ohlc, volume?: number, average_price?: number, buy_quantity?: number, sell_quantity?: number, upper_circuit_limit?: number, lower_circuit_limit?: number, timestamp?: string, depth?: Depth, enabled?: boolean, net?: number, available?: Available, utilised?: Utilised }} Data */
 /** @typedef {{ open: number, high: number, low: number, close: number }} Ohlc */
@@ -402,10 +403,12 @@ module.exports = { BrokerSim };
 /** @typedef {{ cash: number, opening_balance: number, live_balance: number, collateral: number, intraday_payin: number, adhoc_margin: number }} Available */
 /** @typedef {{ debits: number, exposure: number, span: number, option_premium: number, holding_sales: number, delivery: number, m2m_realised: number, m2m_unrealised: number, payout: number }} Utilised */
 /** @typedef {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal }} Init */
-/** @typedef {{ symbol: string, side: string, quantity: number, type?: string, price?: number }} Shape */
+/** @typedef {{ exchange?: string, symbol: string, side: string, quantity: number, type?: string, price?: number, product?: string, trigger?: number }} Shape */
 /** @typedef {{ exchange: string, symbol: string, token: number, last: number, close: number, tick: number, upper: number, lower: number, lot: number, spread: number, name: string, high: number, low: number, open: number }} It */
 /** @typedef {{ exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string | number, validity?: string, market_protection?: string, tag?: string, price?: string | number, trigger_price?: string | number, iceberg_legs?: string, iceberg_quantity?: string, variety?: string, api_key?: string, request_token?: string, checksum?: string, type?: string, condition?: string, orders?: string }} Form */
 /** @typedef {{ id: number, status: string, type: string, condition: ParseRowCondition, orders: ParseRowOrder[], created_at: string, updated_at: string }} GttRow */
 /** @typedef {{ method: string, path: string, form: Form[] | Form | null, at: number }} LogRow */
-/** @typedef {{ method: string, path: RegExp, left: number, status: number, message: string, type: string, after: boolean, thrown: boolean }} Fault */
+/** @typedef {{ method: string | null, path: RegExp, left: number, status: number, message: string, type: string, after: boolean, thrown: boolean }} Fault */
 /** @typedef {{ exchange: string, tradingsymbol: string, trigger_values: number[], last_price: number }} Condition */
+/** @typedef {DataRow & { pending_quantity: number, filled_quantity: number, cancelled_quantity: number, _mods: number }} OrderRow */
+/** @typedef {{ trade_id: string, order_id: string, exchange: string, tradingsymbol: string, transaction_type: string, product: string, quantity: number, average_price: number, fill_timestamp: string }} TradeRow */

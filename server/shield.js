@@ -99,7 +99,7 @@ const API_CSP = ["default-src 'none'", "img-src 'self' data:", "style-src 'unsaf
  * whole /64 (billions of addresses), so counting each address alone let one machine dodge every limit: its first four
  * groups are the key.
  */
-function addressKey(/** @type {string} */ ip) {
+function addressKey(/** @type {string | undefined} */ ip) {
   const a = String(ip || "?").toLowerCase();
   if (!a.includes(":") || a.startsWith("::ffff:")) return a;
   let [head, tail = ""] = a.split("::");
@@ -120,7 +120,7 @@ function isLocalName(/** @type {string} */ h) {
 }
 
 /** The host names the site answers to: ALLOWED_HOSTS (comma-separated), else PUBLIC_ORIGIN's host and its www twin. */
-function allowedHostsFrom(/** @type {Record<string, string>} */ env = {}) {
+function allowedHostsFrom(/** @type {Partial<Record<string, string>>} */ env = {}) {
   const list = String(env.ALLOWED_HOSTS || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -229,27 +229,28 @@ function createShield(/** @type {Opts} */ opts = {}) {
   // the event loop's delay, averaged over each second; two slow seconds in a row count as overload (one is a hiccup)
   let measured = 0;
   let slowRuns = 0;
-  /** @type {object | null} */ let hist = null;
+  /** @type {ReturnType<typeof monitorEventLoopDelay> | null} */ let hist = null;
   /** @type {NodeJS.Timeout | null} */ let timer = null;
   if (typeof opts.lag !== "function") {
     try {
       hist = monitorEventLoopDelay({ resolution: 20 });
       hist.enable();
       timer = setInterval(() => {
-        measured = Number.isFinite(hist.mean) ? hist.mean / 1e6 : 0;
+        const h = /** @type {NonNullable<typeof hist>} */ (hist);
+        measured = Number.isFinite(h.mean) ? h.mean / 1e6 : 0;
         slowRuns = measured > lagLimit ? slowRuns + 1 : 0;
-        hist.reset();
+        h.reset();
       }, 1000);
       if (timer.unref) timer.unref();
     } catch (_) {
       hist = null; // a runtime without the monitor: overload shedding falls back to the in-flight count only
     }
   }
-  const lagNow = () => (typeof opts.lag === "function" ? Number(opts.lag()) || 0 : measured);
+  const lagNow = () => (typeof opts.lag === "function" ? Number(/** @type {() => number} */ (opts.lag)()) || 0 : measured);
   const overloaded = () => (typeof opts.lag === "function" ? lagNow() > lagLimit : slowRuns >= 2);
 
   let inflight = 0;
-  /** @type {Map<string, unknown>} */ const open = new Map(); // address → open requests (visitors who are not signed in)
+  /** @type {Map<string, number>} */ const open = new Map(); // address → open requests (visitors who are not signed in)
   const stats = { refused: 0, shed: 0, since: Date.now() };
 
   // the health check always answers, so pm2's watchdog and the deploy doctor never mistake overload for a crash
@@ -257,25 +258,31 @@ function createShield(/** @type {Opts} */ opts = {}) {
   // by path, never by a header: anyone can send "Accept: text/event-stream" and would skip the limit (28 Dec 2026, finding R9)
   const longLived = (/** @type {Req2} */ req) => /\/stream$/.test(req.path || "") || req.path === "/api/admin/live";
 
+  // 1 Jan 2027: a signed-in person's order, stop, cancel or exit is never turned away for load. Past the hard limit everyone was, the
+  // owner's own press on Exit included, in the very moment the server was slow. Without a sign-in such an address is like any other.
+  const orderPath = (/** @type {Req2} */ req, /** @type {string} */ path) => req.method !== "GET" && req.method !== "HEAD" && /^\/api\/admin\/(trading|chattrade)\//.test(path);
+
   function middleware(/** @type {Req2} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) {
     const bad = inspect(req, { allowedHosts });
     if (bad) {
       stats.refused += 1;
-      return refuse(req, res, bad[0], bad[1]);
+      return refuse(req, res, /** @type {number} */ (bad[0]), /** @type {string} */ (bad[1]));
     }
     const path = req.path || String(req.url || "").split("?")[0];
     if (essential(path) || longLived(req)) return next();
 
-    const lag = lagNow();
-    if (lag > hardLag || inflight >= maxInflight) {
+    const full = lagNow() > hardLag || inflight >= maxInflight;
+    let user = null;
+    if (!full || orderPath(req, path)) {
+      try {
+        user = who(req);
+      } catch (_) {
+        user = null;
+      }
+    }
+    if (full && !user) {
       stats.shed += 1;
       return refuse(req, res, 503, "busy", 5);
-    }
-    let user = null;
-    try {
-      user = who(req);
-    } catch (_) {
-      user = null;
     }
     if (!user && overloaded()) {
       stats.shed += 1;
@@ -325,11 +332,11 @@ function createShield(/** @type {Opts} */ opts = {}) {
  * close after 5 s, at most 100 headers, and a malformed request (bad CR/LF framing, smuggling attempts) is answered 400
  * and closed without a stack trace in the log. Live streams are not affected: these limits end once a request is in.
  */
-function hardenServer(/** @type {Server} */ server, /** @type {{ headersTimeout: number, requestTimeout: number }} */ opts = {}) {
+function hardenServer(/** @type {Server} */ server, /** @type {ServerLimits} */ opts = {}) {
   if (!server) return server;
   const set = (/** @type {string} */ k, /** @type {number} */ v) => {
     try {
-      server[k] = v;
+      /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (server))[k] = v;
     } catch (_) {
       /* an older runtime without this setting */
     }
@@ -342,8 +349,9 @@ function hardenServer(/** @type {Server} */ server, /** @type {{ headersTimeout:
   if (opts.maxConnections) set("maxConnections", opts.maxConnections);
   server.on("clientError", (err, socket) => {
     if (!socket || socket.destroyed) return;
-    const timeout = err && (err.code === "ERR_HTTP_REQUEST_TIMEOUT" || err.code === "ERR_HTTP_HEADERS_TIMEOUT");
-    const tooBig = err && err.code === "HPE_HEADER_OVERFLOW";
+    const e = /** @type {NodeJS.ErrnoException} */ (err);
+    const timeout = e && (e.code === "ERR_HTTP_REQUEST_TIMEOUT" || e.code === "ERR_HTTP_HEADERS_TIMEOUT");
+    const tooBig = e && e.code === "HPE_HEADER_OVERFLOW";
     const line = timeout ? "408 Request Timeout" : tooBig ? "431 Request Header Fields Too Large" : "400 Bad Request";
     try {
       if (socket.writable && !socket.writableEnded) socket.end(`HTTP/1.1 ${line}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -363,4 +371,5 @@ module.exports = { createShield, hardenServer, inspect, addressKey, allowedHosts
 /** @typedef {import("node:http").Server} Server */
 /** @typedef {{ method: string, url: string, path?: string, headers: { host: string, accept?: string }, socket?: { remoteAddress: string }, on?: Function, once?: Function }} Req */
 /** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} Who */
-/** @typedef {{ env: Record<string, string>, who: (req: Req2) => Who | null, lag: undefined }} Opts */
+/** @typedef {{ env?: Partial<Record<string, string>>, who?: (req: Req2) => Who | null, lag?: () => number }} Opts */
+/** @typedef {{ headersTimeout?: number, requestTimeout?: number, keepAliveTimeout?: number, maxHeadersCount?: number, maxRequestsPerSocket?: number, maxConnections?: number }} ServerLimits */

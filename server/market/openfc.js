@@ -49,7 +49,7 @@ const quantile = (/** @type {number[]} */ xs, /** @type {number} */ q) => {
    of the stock's own past misses stayed within, widened by the usual error of the index cue, which those misses do not contain. */
 const BAND_V = 2; // the learned band scale is counted only on records made with the same kind of band
 const CUE_SD = 0.2; // the index cue's usual error in %, until the record has measured its own
-const spread = (/** @type {number[]} */ res) => ({ q70: Math.max(quantile(res.map(Math.abs), 0.7), 0.1), mad: mean(res.map(Math.abs)) });
+const spread = (/** @type {number[]} */ res) => ({ q70: Math.max(Number(quantile(res.map(Math.abs), 0.7)), 0.1), mad: mean(res.map(Math.abs)) });
 const GAP_CAP = 8; // a gap beyond ±8% is a corporate action or a one-off: it teaches nothing about a normal morning
 
 /**
@@ -57,7 +57,7 @@ const GAP_CAP = 8; // a gap beyond ±8% is a corporate action or a one-off: it t
  * @param daily - [{ t, o, h, l, c }] completed sessions, oldest first
  * @param nifty  the index's daily bars, or null
  */
-function sessions(/** @type {DayBar[]} */ daily, /** @type {DayBar[] | null} */ nifty, /** @type {null} */ us = null) {
+function sessions(/** @type {DayBar[]} */ daily, /** @type {DayBar[] | null} */ nifty, /** @type {UsClose[] | null} */ us = null) {
   const nIdx = new Map((Array.isArray(nifty) ? nifty : []).map((c, i) => [String(c.t).slice(0, 10), i]));
   /** @type {Row[]} */ const rows = [];
   for (let i = 2; i < daily.length; i += 1) {
@@ -67,7 +67,7 @@ function sessions(/** @type {DayBar[]} */ daily, /** @type {DayBar[] | null} */ 
     const gap = pct(cur.o, prev.c);
     if (!num(gap) || Math.abs(gap) > GAP_CAP) continue;
     const j = nIdx.get(String(cur.t).slice(0, 10));
-    const nGap = j > 0 ? pct(nifty[j].o, nifty[j - 1].c) : null;
+    const nGap = /** @type {number} */ (j) > 0 ? pct(/** @type {DayBar[]} */ (nifty)[/** @type {number} */ (j)].o, /** @type {DayBar[]} */ (nifty)[/** @type {number} */ (j) - 1].c) : null;
     rows.push({
       t: String(cur.t).slice(0, 10),
       gap,
@@ -75,7 +75,7 @@ function sessions(/** @type {DayBar[]} */ daily, /** @type {DayBar[] | null} */ 
       closeLoc: prev.h > prev.l ? ((prev.c - prev.l) / (prev.h - prev.l)) * 2 - 1 : 0,
       prevGap: clamp(pct(prev.o, prev2.c) || 0, -GAP_CAP, GAP_CAP),
       nGap: num(nGap) && Math.abs(nGap) <= GAP_CAP ? nGap : null,
-      nPrevRet: j > 1 ? clamp(pct(nifty[j - 1].c, nifty[j - 2].c) || 0, -10, 10) : 0,
+      nPrevRet: /** @type {number} */ (j) > 1 ? clamp(pct(/** @type {DayBar[]} */ (nifty)[/** @type {number} */ (j) - 1].c, /** @type {DayBar[]} */ (nifty)[/** @type {number} */ (j) - 2].c) || 0, -10, 10) : 0,
       usRet: usMove(us, String(prev.t).slice(0, 10), String(cur.t).slice(0, 10)),
     });
   }
@@ -94,9 +94,9 @@ function usBefore(/** @type {{ d: string, c: number }[]} */ us, /** @type {strin
   return lo ? us[lo - 1].c : null;
 }
 /** What the US did between two Indian sessions, in %: its session on the evening of `prev` counts, one on `prev`'s morning does not. */
-function usMove(/** @type {null} */ us, /** @type {string} */ prev, /** @type {string} */ cur) {
+function usMove(/** @type {UsClose[] | null} */ us, /** @type {string} */ prev, /** @type {string} */ cur) {
   if (!Array.isArray(us) || us.length < 60) return null;
-  const v = pct(usBefore(us, cur), usBefore(us, prev));
+  const v = pct(/** @type {number} */ (usBefore(us, cur)), /** @type {number} */ (usBefore(us, prev)));
   return num(v) && Math.abs(v) <= 15 ? v : null;
 }
 
@@ -125,7 +125,7 @@ function fitIndex(/** @type {Row[]} */ rows) {
     const sd = Math.max(sdOf(rows.slice(-250).map((r) => r.gap)), 0.3) || 0.6;
     return { alpha: 0, beta: 1, sd, q70: Z70 * sd, mad: 0.8 * sd, n: use.length, measured: false };
   }
-  const xs = use.map((r) => r.nGap);
+  const xs = /** @type {number[]} */ (use.map((r) => r.nGap));
   const ys = use.map((r) => r.gap);
   const mx = mean(xs);
   const my = mean(ys);
@@ -168,11 +168,11 @@ function solve(/** @type {number[][]} */ A, /** @type {number[]} */ b) {
  */
 function fitPattern(/** @type {Row[]} */ rows, /** @type {{ lambda?: number, features?: string[] }} */ { lambda = 6, features = FEATURES } = {}) {
   const FEATURES = features; // eslint-disable-line no-shadow
-  const use = rows.filter((r) => FEATURES.every((f) => num(r[f]))).slice(-250);
+  const use = rows.filter((r) => FEATURES.every((f) => num(/** @type {Record<string, any>} */ (r)[f]))).slice(-250);
   if (use.length < 60) return null;
-  const mu = FEATURES.map((f) => mean(use.map((r) => r[f])));
-  const sg = FEATURES.map((f, k) => sdOf(use.map((r) => r[f])) || 1);
-  const X = use.map((r) => FEATURES.map((f, k) => (r[f] - mu[k]) / sg[k]));
+  const mu = FEATURES.map((f) => mean(use.map((r) => /** @type {Record<string, any>} */ (r)[f])));
+  const sg = FEATURES.map((f, k) => sdOf(use.map((r) => /** @type {Record<string, any>} */ (r)[f])) || 1);
+  const X = use.map((r) => FEATURES.map((f, k) => (/** @type {Record<string, any>} */ (r)[f] - mu[k]) / sg[k]));
   const my = mean(use.map((r) => r.gap));
   const y = use.map((r) => r.gap - my);
   const p = FEATURES.length;
@@ -188,7 +188,7 @@ const WITH_US = [...FEATURES, "usRet"];
 /**
  * The pattern with the US move added, only for a stock whose own newest 60 openings it would have forecast better, each version
  * fitted on the sessions before them (28 Dec 2026: an IT stock follows the Nasdaq beyond what the Nifty's gap already says).
- * @returns {BestPatternResult}
+ * @returns {BestPatternResult | null}
  */
 function bestPattern(/** @type {Row[]} */ rows, /** @type {number} */ last = 60) {
   const plain = fitPattern(rows);
@@ -201,10 +201,10 @@ function bestPattern(/** @type {Row[]} */ rows, /** @type {number} */ last = 60)
   const miss = (/** @type {FitPatternOut2} */ f) => mean(have.slice(-last).map((r) => Math.abs(applyPattern(f, r) - r.gap)));
   const [without, withUs] = [miss(a), miss(b)];
   if (!(withUs < without * 0.98)) return plain;
-  return { ...fitPattern(rows, { features: WITH_US }), us: { withoutPct: r4(without), withPct: r4(withUs), sessions: last }, plain };
+  return { .../** @type {FitPatternOut} */ (fitPattern(rows, { features: WITH_US })), us: { withoutPct: r4(without), withPct: r4(withUs), sessions: last }, plain };
 }
 
-const applyPattern = (/** @type {FitPatternOut2} */ fit, /** @type {Row} */ x) => fit.intercept + fit.features.reduce((s, f, k) => s + ((x[f] - fit.mu[k]) / fit.sg[k]) * fit.w[k], 0);
+const applyPattern = (/** @type {FitPatternOut2} */ fit, /** @type {Row} */ x) => fit.intercept + fit.features.reduce((s, f, k) => s + ((/** @type {Record<string, any>} */ (x)[f] - fit.mu[k]) / fit.sg[k]) * fit.w[k], 0);
 
 /**
  * The soft evidence as one number between −1 and +1, with what went into it.
@@ -215,9 +215,9 @@ function tiltOf(/** @type {Shape} */ s = {}) {
   /** @type {{ name: string, score: number, weight: number }[]} */ const parts = [];
   let sum = 0;
   let wsum = 0;
-  for (const k of Object.keys(W)) {
+  for (const k of /** @type {(keyof Shape)[]} */ (Object.keys(W))) {
     if (!num(s[k])) continue;
-    const v = clamp(s[k] / 100, -1, 1);
+    const v = clamp(Number(s[k]) / 100, -1, 1);
     parts.push({ name: k, score: Math.round(v * 100), weight: W[k] });
     sum += v * W[k];
     wsum += W[k];
@@ -231,7 +231,8 @@ function tiltOf(/** @type {Shape} */ s = {}) {
 // record again before the next forecast (it only did after the next scored open, so a new correction missed a whole session).
 const LEARN_RULES = 2;
 
-/** What has been learned so far, with the starting values for a desk that has learned nothing yet. */
+/** What has been learned so far, with the starting values for a desk that has learned nothing yet.
+ * @returns {Shape2} */
 function emptyLearning() {
   return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1, gapSlope: 1, rules: LEARN_RULES };
 }
@@ -255,10 +256,10 @@ const EX_MAX = 20; // a payout beyond this % of the price is read as a mistake
  * @param us - { closes: [{ d, c }], move } the Nasdaq's daily closes, and its move since the last Indian close in % (null: not known yet)
  * @param dividend  rupees a share it goes ex-dividend by that morning (0: none)
  * @param isIndex   the symbol IS the index: its open is the cue itself
- * @returns {Shape3}
+ * @returns {Forecast}
  */
-function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = null, cue = null, soft = {}, learned = null, isIndex = false, us = null, dividend = 0 }) {
-  if (!Array.isArray(daily) || daily.length < 3) return { available: false, reason: "Too little price history for this stock to forecast its open." };
+function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = null, cue = null, soft = /** @type {SoftOut} */ ({}), learned = null, isIndex = false, us = null, dividend = 0 }) {
+  if (!Array.isArray(daily) || daily.length < 3) return /** @type {Forecast} */ ({ available: false, reason: "Too little price history for this stock to forecast its open." });
   const L = learned || emptyLearning();
   const rows = sessions(daily, isIndex ? null : nifty, us && num(us.move) ? us.closes : null);
   const x = tonight(daily, isIndex ? null : nifty);
@@ -267,7 +268,7 @@ function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = n
   const cueAdj = cueFix(L, cueRaw); // the cue's own measured bias and size are corrected
   const cueUsed = num(cueAdj) ? cueAdj : 0;
 
-  const experts = { flat: 0 };
+  /** @type {Record<string, number>} */ const experts = { flat: 0 };
   let fit = null;
   let pat = null;
   if (isIndex) {
@@ -276,7 +277,7 @@ function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = n
     fit = fitIndex(rows);
     experts.index = fit.alpha + fit.beta * cueUsed;
     pat = bestPattern(rows);
-    if (pat) experts.pattern = applyPattern(pat, { ...x, nGap: cueUsed, usRet: us ? us.move : null });
+    if (pat) experts.pattern = applyPattern(pat, /** @type {Row} */ (/** @type {unknown} */ ({ ...x, nGap: cueUsed, usRet: us ? us.move : null })));
   }
   const tilt = tiltOf(soft);
   const base = num(experts.pattern) ? experts.pattern : experts.index;
@@ -303,17 +304,17 @@ function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = n
   const gapSlope = !isIndex && num(L.gapSlope) ? clamp(L.gapSlope, 0, 1.2) : 1;
   const gapPct = clamp(gapSlope * blended + bias, -GAP_CAP, GAP_CAP) + exPct;
 
-  const sd = isIndex ? Math.max(num(L.cueMae) ? L.cueMae * 1.25 : ownSd, 0.12) : pat ? pat.sd : fit.sd;
+  const sd = isIndex ? Math.max(num(L.cueMae) ? Number(L.cueMae) * 1.25 : ownSd, 0.12) : pat ? pat.sd : /** @type {FitIndexResult} */ (fit).sd;
   // without a cue for the index, its whole normal gap is unknown too: the band is the stock's own spread of opens
   const sdUsed = num(cueAdj) ? sd : Math.max(sd, ownSd);
   let halfRaw = Z70 * sdUsed;
   let usual = 0.8 * sdUsed;
   if (!isIndex) {
-    const own = pat || fit;
+    const own = /** @type {FitIndexResult} */ (/** @type {unknown} */ (pat || fit));
     const cueSd = num(L.cueMae) && L.cueN >= 8 ? L.cueMae * 1.25 : CUE_SD;
     if (num(cueAdj)) {
-      halfRaw = Math.sqrt(own.q70 ** 2 + (Z70 * fit.beta * cueSd) ** 2);
-      usual = Math.sqrt(own.mad ** 2 + (0.8 * fit.beta * cueSd) ** 2);
+      halfRaw = Math.sqrt(own.q70 ** 2 + (Z70 * /** @type {FitIndexResult} */ (fit).beta * cueSd) ** 2);
+      usual = Math.sqrt(own.mad ** 2 + (0.8 * /** @type {FitIndexResult} */ (fit).beta * cueSd) ** 2);
     } else if (rows.length >= 30) {
       const all = spread(rows.slice(-250).map((r) => r.gap)); // nothing is known of the index: the stock's whole usual gap
       halfRaw = Math.max(own.q70, all.q70);
@@ -340,7 +341,7 @@ function forecastOpen(/** @type {ForecastOpenArgs} */ { symbol, daily, nifty = n
     ...(exPct ? { dividend: { rs: dividend, pct: r4(exPct) } } : {}),
     cue: { gapPct: r4(cueRaw), usedPct: r4(cueAdj), source: (cue && cue.source) || "none", basis: (cue && cue.basis) || "" },
     tilt,
-    fit: isIndex ? null : { beta: r2(fit.beta), alpha: r4(fit.alpha), n: fit.n, sd: r4(sdUsed), pattern: Boolean(pat), us: (pat && pat.us) || null, ownSd: r4(ownSd) },
+    fit: isIndex ? null : { beta: r2(/** @type {FitIndexResult} */ (fit).beta), alpha: r4(/** @type {FitIndexResult} */ (fit).alpha), n: /** @type {FitIndexResult} */ (fit).n, sd: r4(sdUsed), pattern: Boolean(pat), us: (pat && pat.us) || null, ownSd: r4(ownSd) },
     usualMissPct: r2(mine && mine.n >= 8 && num(mine.mae) ? mine.mae : usual),
   };
 }
@@ -363,7 +364,7 @@ function walkForward(/** @type {DayBar[]} */ daily, /** @type {DayBar[]} */ nift
     const pat = fitPattern(past);
     const ix = fitIndex(past);
     const r = rows[k];
-    const pred = pat ? 0.55 * applyPattern(pat, r) + 0.45 * (ix.alpha + ix.beta * r.nGap) : ix.alpha + ix.beta * r.nGap;
+    const pred = pat ? 0.55 * applyPattern(pat, r) + 0.45 * (ix.alpha + ix.beta * Number(r.nGap)) : ix.alpha + ix.beta * Number(r.nGap);
     const half = (pat || ix).q70; // the index's real gap is given here, so no cue error is added
     errs.push(Math.abs(pred - r.gap));
     flat.push(Math.abs(r.gap));
@@ -396,14 +397,14 @@ function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number
   // the index cue: how far off, and which way, it has been
   const cues = idx.filter((r) => r.cue && num(r.cue.gapPct)).slice(-30);
   if (cues.length) {
-    const e = cues.map((r) => r.cue.gapPct - r.actual.gapPct);
+    const e = cues.map((r) => Number(r.cue.gapPct) - r.actual.gapPct);
     L.cueN = cues.length;
     L.cueBias = r4(clamp(mean(e) * (cues.length / (cues.length + 6)), -0.4, 0.4));
     L.cueMae = r4(mean(e.map(Math.abs)));
     // …and whether the real gap is usually smaller (or larger) than it says: a cue that overshoots is trusted for less
     const long = idx.filter((r) => r.cue && num(r.cue.gapPct)).slice(-60);
     if (long.length >= 10) {
-      const x = long.map((r) => r.cue.gapPct - L.cueBias);
+      const x = long.map((r) => Number(r.cue.gapPct) - L.cueBias);
       const xx = x.reduce((a, v) => a + v * v, 0);
       const b = xx > 0 ? x.reduce((a, v, i) => a + v * long[i].actual.gapPct, 0) / xx : 1;
       L.cueSlope = r4(clamp((long.length * b + 15) / (long.length + 15), 0.4, 1.3));
@@ -415,7 +416,7 @@ function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number
   // the experts: the weight follows the recent average miss (a softmax over −miss), pulled toward the start values while the record is thin
   /** @type {Record<string, number>} */ const mae = {};
   for (const k of EXPERTS) {
-    const e = recent.filter((r) => r.experts && num(r.experts[k])).map((r) => Math.abs(r.experts[k] - r.actual.gapPct));
+    const e = recent.filter((r) => r.experts && num(/** @type {Record<string, number>} */ (r.experts)[k])).map((r) => Math.abs(/** @type {Record<string, number>} */ (r.experts)[k] - r.actual.gapPct));
     if (e.length >= 5) mae[k] = mean(e);
   }
   const have = Object.keys(mae);
@@ -456,20 +457,20 @@ function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number
 
   // each stock: its own bias and usual miss (the last 20 scored)
   /** @type {Map<string, Shape3[]>} */ const by = new Map();
-  for (const r of stocks) by.set(r.symbol, [...(by.get(r.symbol) || []), r]);
+  for (const r of stocks) by.set(/** @type {string} */ (r.symbol), [...(by.get(/** @type {string} */ (r.symbol)) || []), r]);
   for (const [sym, list] of by) {
     const last = list.slice(-20);
     // the bias is measured on what the blend said BEFORE its own bias was added, or it would chase itself
     const e = last.map((r) => r.actual.gapPct - (r.gapPct - (num(r.bias) ? r.bias : 0)));
     const n = last.length;
-    L.bySymbol[sym] = { n, bias: r4(clamp(mean(e) * (n / (n + 6)), -0.6, 0.6)), mae: r4(mean(last.map((r) => Math.abs(r.gapPct - r.actual.gapPct)))), last: last[last.length - 1].date };
+    L.bySymbol[/** @type {string} */ (sym)] = { n, bias: r4(clamp(mean(e) * (n / (n + 6)), -0.6, 0.6)), mae: r4(mean(last.map((r) => Math.abs(r.gapPct - r.actual.gapPct)))), last: last[last.length - 1].date };
   }
 
   // the band: scaled so that about 70% of opens fall inside
   const ratios = recent.filter((r) => r.band && r.band.v === BAND_V && num(r.band.halfRaw) && r.band.halfRaw > 0).map((r) => Math.abs(r.gapPct - r.actual.gapPct) / r.band.halfRaw);
   if (ratios.length >= 15) {
     const q = quantile(ratios, 0.7);
-    L.bandScale = r4(clamp((ratios.length * q + 20) / (ratios.length + 20), 0.6, 2.5));
+    L.bandScale = r4(clamp((ratios.length * Number(q) + 20) / (ratios.length + 20), 0.6, 2.5));
   }
 
   // the soft evidence: how much of the remaining miss it explains, in units of the stock's normal gap
@@ -478,8 +479,8 @@ function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number
     let sxy = 0;
     let sxx = 0;
     for (const r of tl) {
-      const xv = r.tilt.score * r.fit.ownSd;
-      const res = r.actual.gapPct - (r.experts.pattern ?? r.experts.index);
+      const xv = r.tilt.score * /** @type {Fit} */ (r.fit).ownSd;
+      const res = r.actual.gapPct - Number(r.experts.pattern ?? r.experts.index);
       sxy += xv * res;
       sxx += xv * xv;
     }
@@ -538,15 +539,17 @@ module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastO
 /** @typedef {NonNullable<ReturnType<typeof fitPattern>> & { us?: { withoutPct: number, withPct: number, sessions: number }, plain?: FitPatternOut }} FitPatternOut2 */
 /** @typedef {{ chart?: number, research?: number, options?: number, news?: number }} Shape */
 /** @typedef {{ n: number, weights: EmptyLearningWeights, bySymbol: EmptyLearningBySymbol, cueBias: number, cueMae: number | null, cueN: number, bandScale: number, tiltK: number, stats: Stats | null, updatedAt: string | null, cueSlope: number, gapSlope: number, rules: number, expertMae?: ExpertMae }} Shape2 */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyLearning>>["weights"]>} EmptyLearningWeights */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyLearning>>["bySymbol"]>} EmptyLearningBySymbol */
-/** @typedef {{ n: number, days: number, maePct: number, flatMaePct: number, betterPct: number, insidePct: number, directionPct: number, directionN: number, trend: { earlierMaePct: number, laterMaePct: number } | null }} Stats */
+/** @typedef {Record<string, number>} EmptyLearningWeights */
+/** @typedef {Record<string, { n: number, bias: number, mae: number, last?: string }>} EmptyLearningBySymbol */
+/** @typedef {{ n: number, days: number, maePct: number, flatMaePct: number, betterPct: number, insidePct: number, directionPct: number | null, directionN: number, trend: { earlierMaePct: number, laterMaePct: number } | null }} Stats */
 /** @typedef {{ flat?: number, index?: number, pattern?: number, signals?: number }} ExpertMae */
 /** @typedef {NonNullable<ReturnType<typeof emptyLearning>> & { expertMae?: ExpertMae }} EmptyLearningOut */
-/** @typedef {{ symbol: string, daily: DayBar[], nifty?: DayBar[] | null, cue: CueOut | null, soft?: SoftOut, learned?: EmptyLearningOut | null, isIndex?: boolean, us?: null, dividend?: number }} ForecastOpenArgs */
-/** @typedef {{ symbol?: string, date: string, gapPct: number, bias?: number, experts: ExpertMae, band: Band, tilt: { score: number, parts: { name: string, score: number, weight: number }[] }, fit: Fit | null, cue: Cue, actual: Actual, isIndex?: boolean, id?: string, madeAt?: string, firstAt?: string, first?: ForecastFirst, revisions?: number, stage?: string, stale?: boolean, prevClose?: number, prevDate?: string, predicted?: number, weights?: ExpertMae, blendPct?: number, usualMissPct?: number, errPct?: number, missPct?: number, inBand?: boolean, expertMiss?: SettleExpertMiss, available?: boolean, gapSlope?: number, reason?: string }} Shape3 */
+/** @typedef {{ symbol: string, daily: DayBar[], nifty?: DayBar[] | null, cue: CueOut | null, soft?: SoftOut, learned?: EmptyLearningOut | null, isIndex?: boolean, us?: { closes: UsClose[], move: number | null } | null, dividend?: number }} ForecastOpenArgs */
+/** @typedef {{ d: string, c: number }} UsClose */
+/** @typedef {{ available: boolean, reason?: string, symbol: string, prevClose: number, prevDate: string, gapPct: number, predicted: number, band: Band, experts: ExpertMae, weights: Record<string, number>, bias: number, blendPct: number, gapSlope: number, dividend?: { rs: number, pct: number }, cue: Cue, tilt: ReturnType<typeof tiltOf>, fit: Fit | null, usualMissPct: number }} Forecast */
+/** @typedef {{ symbol?: string, date: string, gapPct: number, bias?: number, experts: ExpertMae, band: Band, tilt: { score: number, parts: { name: string, score: number, weight: number }[] }, fit: Fit | null, cue: Cue, actual: Actual, isIndex?: boolean, dividend?: { rs?: number, pct: number }, id?: string, madeAt?: string, firstAt?: string, first?: ForecastFirst, revisions?: number, stage?: string, stale?: boolean, prevClose?: number, prevDate?: string, predicted?: number, weights?: ExpertMae, blendPct?: number, usualMissPct?: number, errPct?: number, missPct?: number, inBand?: boolean, expertMiss?: SettleExpertMiss, available?: boolean, gapSlope?: number, reason?: string }} Shape3 */
 /** @typedef {{ halfRaw: number, halfPct: number, v?: number, low?: number, high?: number }} Band */
-/** @typedef {{ ownSd: number, beta?: number, alpha?: number, n?: number, sd?: number, pattern?: boolean, us?: null }} Fit */
+/** @typedef {{ ownSd: number, beta?: number, alpha?: number, n?: number, sd?: number, pattern?: boolean, us?: { withoutPct: number, withPct: number, sessions: number } | null }} Fit */
 /** @typedef {{ gapPct: number | null, usedPct?: number | null, source?: string, basis?: string }} Cue */
 /** @typedef {{ gapPct: number, open?: number, at?: string, source?: string }} Actual */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOpen>>["band"]>} ForecastOpenBand */

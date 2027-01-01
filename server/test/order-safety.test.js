@@ -1079,3 +1079,14 @@ test("1 Jan 2027: a part-filled entry, cancelled for the rest, still gets its st
   assert.ok(cancelled > 0);
   assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.quantity, o.trigger_price]), [["SELL", 30, 790]]);
 });
+
+test("1 Jan 2027: a minute full of orders and moved stops never leaves Exit refused: the way out has a count of its own", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 10 });
+  let refused = 0;
+  for (let i = 0; i < 70; i += 1) if ((await s.request("PUT", "/api/admin/trading/orders/regular/none", { cookie: s.admin, body: { confirm: true } })).status === 429) refused += 1;
+  assert.ok(refused > 0, "the runaway page is stopped");
+  const r = await s.request("POST", "/api/admin/trading/exit", { cookie: s.admin, body: { confirm: true, exchange: "NSE", symbol: "SBIN", product: "MIS", clientRef: ref() } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(s.qty(), 0);
+});

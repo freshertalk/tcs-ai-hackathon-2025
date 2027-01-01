@@ -21,7 +21,7 @@ class MailError extends Error {
 }
 
 /** What a person can act on, for what the mail library throws. The raw text goes to the log only. */
-function friendly(/** @type {unknown} */ err, /** @type {unknown} */ host, /** @type {number} */ port) {
+function friendly(/** @type {{ code?: unknown, message?: unknown } | null | undefined} */ err, /** @type {unknown} */ host, /** @type {number} */ port) {
   const code = String((err && err.code) || "");
   const text = String((err && err.message) || "");
   if (code === "EAUTH" || /invalid login|authentication|535|534/i.test(text)) return "The mail server did not accept the user name or password. (Gmail and Outlook need an app password, not your normal one.)";
@@ -39,7 +39,7 @@ class Mailer {
    * @param env      process.env or a stand-in
    * @param createTransport  nodemailer.createTransport, replaced in tests
    */
-  constructor(/** @type {ConstructorArgs} */ { store, secrets, env = {}, createTransport = nodemailer.createTransport.bind(nodemailer), log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { store, secrets, env = {}, createTransport = nodemailer.createTransport.bind(nodemailer), log = console } = /** @type {ConstructorArgs} */ ({})) {
     this.store = store;
     this.secrets = secrets;
     this.env = env;
@@ -55,7 +55,7 @@ class Mailer {
       let pass = "";
       if (s.passEnc) {
         try {
-          pass = this.secrets.decrypt(s.passEnc);
+          pass = /** @type {string} */ (this.secrets.decrypt(s.passEnc));
         } catch (_) {
           pass = ""; // the key changed or the record is damaged: as if not set
         }
@@ -77,7 +77,7 @@ class Mailer {
     return Boolean(c.host && SMTP_HOST_RE.test(c.host) && EMAIL_RE.test(c.fromEmail) && (!c.user || c.pass));
   }
 
-  _transport(/** @type {unknown} */ c) {
+  _transport(/** @type {ReturnType<Mailer["config"]>} */ c) {
     return this.createTransport({
       host: c.host,
       port: c.port,

@@ -220,7 +220,7 @@ function TenCard({ p, max, onOpen }) {
         <Reading k="Volume" v={isNum(f.volumeX) ? `${times(f.volumeX)} usual` : "—"} cls={f.volumeX >= 1.3 ? "is-up" : ""} />
         <Reading k="Week · month" v={`${pct(f.weekPct, 1)} · ${pct(f.monthPct, 1)}`} />
         <Reading k="Futures OI" v={p.oi ? `${p.oi.label}${isNum(p.oi.oiPct) ? ` ${pct(p.oi.oiPct, 1)}` : ""}` : "not read"} tip={p.oi && p.oi.note ? p.oi.note : "Open interest is read in the evening while Zerodha is connected, for stocks with futures."} />
-        <Reading k="Delivery" v={p.delivery && isNum(p.delivery.pct) ? `${p.delivery.pct}%${isNum(p.delivery.vsAvg) ? ` · ${times(p.delivery.vsAvg)} avg` : ""}` : "—"} tip="The share of the volume taken for delivery (NSE's own file)." />
+        <Reading k="Delivery" v={p.delivery && isNum(p.delivery.pct) ? `${p.delivery.pct}%${isNum(p.delivery.vsAvg) ? ` · ${times(p.delivery.vsAvg)} avg` : ""}${p.delivery.reading && p.delivery.reading !== "ordinary" ? ` · ${p.delivery.reading}` : ""}` : "—"} tip="The share of the volume taken for delivery (NSE's own file)." />
         <Reading k="Against the market" v={isNum(p.beta) ? `${times(p.beta)}` : "—"} tip="How much it has moved for each 1% of the average NIFTY 500 stock." />
       </dl>
 

@@ -91,9 +91,11 @@
 }
 .dg__head {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px 16px;
+}
+.dg__tools {
+  flex: none;
 }
 .dg__head h3 {
   margin: 0;

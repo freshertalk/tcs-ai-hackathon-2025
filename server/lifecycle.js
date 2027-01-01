@@ -102,7 +102,7 @@ function installCrashHandlers(/** @type {InstallCrashHandlersArgs} */ { log = co
  * Write down how this process is leaving — the signal, its memory and how long it ran — so the next one can tell a
  * restart for memory (pm2's max_memory_restart sends SIGINT) from a deploy (best effort, synchronous).
  */
-function recordStop(/** @type {string | null} */ file, /** @type {string} */ signal, /** @type {object} */ proc = process) {
+function recordStop(/** @type {string | null} */ file, /** @type {string} */ signal, /** @type {Pick<NodeJS.Process, "memoryUsage" | "uptime" | "pid">} */ proc = process) {
   if (!file) return;
   try {
     const m = proc.memoryUsage();
@@ -128,15 +128,15 @@ function lastStop(/** @type {string} */ file) {
  * It must also be the stop of the very process that was running at `since`: a job lost to memory in one process must not be excused by a
  * deploy of the next one.
  */
-function plainStop(/** @type {number} */ stop, /** @type {unknown} */ since = 0, /** @type {{ limitMB?: unknown, heapLimitMB?: unknown }} */ { limitMB = memoryLimitMB() || 1024, heapLimitMB = require("node:v8").getHeapStatistics().heap_size_limit / 1048576 } = {}) {
+function plainStop(/** @type {Stopped | null} */ stop, /** @type {unknown} */ since = 0, /** @type {{ limitMB?: number, heapLimitMB?: number }} */ { limitMB = memoryLimitMB() || 1024, heapLimitMB = require("node:v8").getHeapStatistics().heap_size_limit / 1048576 } = {}) {
   const at = stop && stop.at ? Date.parse(stop.at) : NaN;
-  const fits = (/** @type {unknown} */ used, /** @type {number} */ limit) => Number.isFinite(used) && used < limit * 0.72;
+  const fits = (/** @type {unknown} */ used, /** @type {number} */ limit) => Number.isFinite(used) && /** @type {number} */ (used) < limit * 0.72;
   const born = at - Number(stop && stop.upS) * 1000; // when that process started (whole seconds, so 2 s of room below)
-  return Number.isFinite(at) && at >= since && born <= since + 2000 && /SIGINT|SIGTERM|shutdown/.test(String(stop.signal)) && fits(stop.rssMB, limitMB) && fits(stop.heapMB, heapLimitMB);
+  return Number.isFinite(at) && at >= /** @type {number} */ (since) && born <= /** @type {number} */ (since) + 2000 && /SIGINT|SIGTERM|shutdown/.test(String(/** @type {Stopped} */ (stop).signal)) && fits(/** @type {Stopped} */ (stop).rssMB, limitMB) && fits(/** @type {Stopped} */ (stop).heapMB, heapLimitMB);
 }
 
 /** pm2's memory limit for this app in MB (pm2 passes max_memory_restart in bytes), or null when not run by pm2 with one. */
-function memoryLimitMB(/** @type {object} */ env = process.env) {
+function memoryLimitMB(/** @type {Partial<Record<string, string>>} */ env = process.env) {
   const n = Number(env.max_memory_restart);
   return Number.isFinite(n) && n > 0 ? Math.round(n / 1048576) : null;
 }
@@ -151,14 +151,14 @@ function memoryLimitMB(/** @type {object} */ env = process.env) {
 function makeShutdown(/** @type {MakeShutdownArgs} */ { server = null, closers = [], log = console, exit = (c) => process.exit(c), graceMs = 3000, deadlineMs = 8000, stopFile = null } = {}) {
   /** @type {Promise<unknown> | null} */ let closing = null;
   // 29 Dec 2026: every deploy waited the whole grace for the live streams, and nginx answered 502 meanwhile
-  /** @type {Set<string>} */ const open = new Set();
+  /** @type {Set<Answering>} */ const open = new Set();
   if (server && typeof server.on === "function")
     server.on("request", (req, res) => {
       open.add(res);
       res.once("close", () => open.delete(res));
     });
   const endStreams = () => {
-    for (const res of open) if (res.headersSent && /event-stream/.test(String(res.getHeader("content-type") || res._header || ""))) res.end();
+    for (const res of open) if (res.headersSent && /event-stream/.test(String(res.getHeader("content-type") || /** @type {{ _header?: string }} */ (/** @type {unknown} */ (res))._header || ""))) res.end();
   };
   return (signal = "shutdown") => {
     if (closing) return closing;
@@ -172,6 +172,7 @@ function makeShutdown(/** @type {MakeShutdownArgs} */ { server = null, closers =
     if (hard.unref) hard.unref();
     closing = (async () => {
       if (server) {
+        /** @type {Promise<void>} */
         const closed = new Promise((resolve) => server.close(() => resolve()));
         const tidy = () => {
           endStreams();
@@ -210,15 +211,15 @@ function makeShutdown(/** @type {MakeShutdownArgs} */ { server = null, closers =
  * machine had the processor.
  * Returns { mark (), made (lateMs) → words, stop () }
  */
-function stallCause(/** @type {{ perf?: { now: () => number } | object, cpu?: () => { user: number, system: number }, Observer?: Function }} */ { perf = performance, cpu = () => process.cpuUsage(), Observer = PerformanceObserver } = {}) {
+function stallCause(/** @type {{ perf?: { now: () => number }, cpu?: () => { user: number, system: number }, Observer?: ObserverType }} */ { perf = performance, cpu = () => process.cpuUsage(), Observer = /** @type {ObserverType} */ (/** @type {unknown} */ (PerformanceObserver)) } = {}) {
   /** @type {{ from: number, ms: number }[]} */ let cleared = []; // [{ from, ms }] the long memory clearings of the last minute
-  /** @type {object | null} */ let watch = null;
+  /** @type {InstanceType<ObserverType> | null} */ let watch = null;
   try {
-    watch = new Observer((/** @type {{ getEntries: () => object[] }} */ list) => {
+    watch = new Observer((list) => {
       for (const e of list.getEntries()) if (e.duration >= 20) cleared.push({ from: e.startTime, ms: e.duration });
       if (cleared.length > 200) cleared = cleared.slice(-100);
     });
-    watch.observe({ entryTypes: ["gc"] });
+    /** @type {InstanceType<ObserverType>} */ (watch).observe({ entryTypes: ["gc"] });
   } catch (_) {
     watch = null; // a Node without it: the processor time alone is said
   }
@@ -257,10 +258,10 @@ function stallCause(/** @type {{ perf?: { now: () => number } | object, cpu?: ()
  */
 function watchStalls(/** @type {WatchStallsArgs} */ { everyMs = 500, warnMs = 1500, log = console, now = () => Date.now(), during = () => "", namer = null, cause = null } = {}) {
   let expected = now() + everyMs;
-  /** @type {{ late: number, job: string, span: number | null } | null} */ let held = null; // the stall just seen, waiting for its name
+  /** @type {{ late: number, job: string, span: Span | null } | null} */ let held = null; // the stall just seen, waiting for its name
   const say = () => {
     const by = namer ? namer.take() : "";
-    const { late, job, span } = held;
+    const { late, job, span } = /** @type {NonNullable<typeof held>} */ (held);
     const made = cause ? cause.made(span) : "";
     held = null;
     if (by && late >= stats.stalls.maxMs) stats.stalls.maxIn = job ? `${job}, ${by}` : by;
@@ -296,7 +297,7 @@ function watchStalls(/** @type {WatchStallsArgs} */ { everyMs = 500, warnMs = 15
 }
 
 /** pm2's process facts, when pm2 runs this process (it passes them in the environment). */
-function pm2Facts(/** @type {object} */ env = process.env) {
+function pm2Facts(/** @type {Partial<Record<string, string>>} */ env = process.env) {
   if (env.pm_id === undefined) return null;
   const n = Number(env.restart_time);
   return { id: env.pm_id, name: env.name || null, restarts: Number.isFinite(n) ? n : null };
@@ -310,7 +311,11 @@ module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, stall
 /** @typedef {import("node:events").EventEmitter} EventEmitter */
 /** @typedef {import("node:http").Server} Server */
 /** @typedef {{ log?: Log, exit?: (c: number) => number, crashFile?: string | null, beforeExit?: (() => Promise<boolean>) | null, flushMs?: number, burst?: number, burstMs?: number, proc?: EventEmitter }} InstallCrashHandlersArgs */
-/** @typedef {{ server?: Server | null, closers?: (() => Promise<number>)[], log?: Log, exit?: (c: number) => number, graceMs?: number, deadlineMs?: number, stopFile?: null }} MakeShutdownArgs */
-/** @typedef {{ everyMs?: number, warnMs?: number, log?: Log, now?: () => number, during?: () => string, namer?: NameStallsOut | null, cause?: { mark: () => number, made: () => string, stop: () => number } | null }} WatchStallsArgs */
+/** @typedef {{ server?: Server | null, closers?: (() => Promise<number>)[], log?: Log, exit?: (c: number) => number, graceMs?: number, deadlineMs?: number, stopFile?: string | null }} MakeShutdownArgs */
+/** @typedef {{ everyMs?: number, warnMs?: number, log?: Log, now?: () => number, during?: () => string, namer?: NameStallsOut | null, cause?: { mark: () => Span | null, made: (s: Span | null) => string, stop: () => void } | null }} WatchStallsArgs */
 /** @typedef {{ startedAt: string, rejections: { count: number, last: { at: string, message: string } | null }, stalls: Stalls, shuttingDown: boolean }} Stats */
 /** @typedef {{ count: number, maxMs: number, maxAt: string | null, date: string, maxIn?: string, maxMade?: string }} Stalls */
+/** @typedef {{ from: number, to: number, cpuMs: number }} Span the time and processor time between two beats */
+/** @typedef {{ at?: string, signal?: string, rssMB?: number, heapMB?: number, upS?: number }} Stopped what recordStop wrote down */
+/** @typedef {import("node:http").ServerResponse} Answering */
+/** @typedef {new (seen: (list: { getEntries: () => { startTime: number, duration: number }[] }) => void) => { observe: (o: { entryTypes: string[] }) => void, disconnect: () => void }} ObserverType */

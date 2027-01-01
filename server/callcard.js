@@ -129,7 +129,7 @@ class CallCards {
     const bench = this.bench();
     const days = bench && bench.trend && bench.trend.available ? await this.long(sym, bars) : null;
     const own = /** @type {CallCards & { wider?: () => number }} */ (this); // the app may set how much wider the ranges are
-    const card = /** @type {Card} */ (/** @type {unknown} */ (CC.compose({ symbol: sym, bars, days, bench, now, wider: own.wider ? own.wider() : 1 })));
+    const card = /** @type {Card} */ (/** @type {unknown} */ (CC.compose({ symbol: sym, bars, days: /** @type {Parameters<typeof CC.compose>[0]["days"]} */ (/** @type {unknown} */ (days)), bench, now, wider: own.wider ? own.wider() : 1 })));
     if (this._cache.size > 200) this._cache.clear();
     this._cache.set(sym, { at: now, card });
     try {

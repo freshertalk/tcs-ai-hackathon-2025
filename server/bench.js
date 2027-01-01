@@ -337,7 +337,7 @@ class Bench {
       try {
         /** @type {Job} */ (this.job).current = "what the grade's checks were worth";
         await pause();
-        await this.lab.night({ rows, race: RACE.score(raceAcc, this.lab.table()) });
+        await this.lab.night({ rows: /** @type {Parameters<typeof this.lab.night>[0]["rows"]} */ (rows), race: RACE.score(raceAcc, this.lab.table()) });
         await this.lab.consult();
       } catch (err) {
         this.log.error(`[bench] the grade's learning: ${err && err.message ? err.message : err}`);
@@ -643,7 +643,7 @@ module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood };
 /** @typedef {{ available?: boolean, reason?: string, firstScored?: string, to?: string, rows?: any[] }} Shape4 */
 /** @typedef {{ h: number, name?: string, edge?: { missSkill?: unknown } | null, verdict?: string, leads?: boolean }} Row2 */
 /** @typedef {{ r15: number, n15: number, fromOpen: number, n: number }} Proxy */
-/** @typedef {{ date: string, id: string, side: string, min: number, net: number, hit: number, said: number | null, mkt: number | null, daily: number, pace: number, used: number, gap: number, own: number, vwap: number, width: number, range: number }} Row3 */
+/** @typedef {{ date: string, id: string, side: string, min: number | null, net: number | null, hit: number | null, said: number | null, mkt: number | null, daily: number | null, pace: number | null, used: number | null, gap: number | null, own: number | null, vwap: number | null, width: number | null, range: number | null }} Row3 */
 /** @typedef {{ id: string, label: string, from: string, daily: string, daily2: string, skill: number, skill2: number }} TriedRow */
 /** @typedef {{ d2?: Year, t2?: Shape2, d1?: Year, t1?: Shape2 }} Best */
 /** @typedef {{ id: string, label: string, result: string, skill: number }} TriedRow2 */

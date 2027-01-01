@@ -65,34 +65,34 @@ const go = (/** @type {number} */ s, /** @type {number} */ score) => (s ? { s, s
  */
 const IDEAS = [
   { id: "gap-go", plain: 570, levels: [0.5, 1], name: "The gap carries on", text: "opened well away from yesterday's close and has gone further the same way since",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (Math.abs(x.gap) >= z && x.move * sign(x.gap) > 0 ? go(sign(x.gap), Math.abs(x.gap)) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (Math.abs(x.gap) >= z && x.move * sign(x.gap) > 0 ? go(sign(x.gap), Math.abs(x.gap)) : null) },
   { id: "gap-fade", plain: 570, levels: [0.5, 1], name: "The gap closes", text: "opened well away from yesterday's close and has come back towards it since",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (Math.abs(x.gap) >= z && x.move * sign(x.gap) < 0 ? go(-sign(x.gap), Math.abs(x.gap)) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (Math.abs(x.gap) >= z && x.move * sign(x.gap) < 0 ? go(-sign(x.gap), Math.abs(x.gap)) : null) },
   { id: "in-play", plain: 570, levels: [2, 3], name: "Unusually busy, with the move", text: "has traded a multiple of its usual volume by this time; the way it has moved",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && Math.abs(x.move) >= 0.1 ? go(sign(x.move), x.rv) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && Math.abs(x.move) >= 0.1 ? go(sign(x.move), x.rv) : null) },
   { id: "in-play-fade", plain: 570, levels: [2, 3], name: "Unusually busy, against the move", text: "the same stocks, the other way",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && Math.abs(x.move) >= 0.1 ? go(-sign(x.move), x.rv) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && Math.abs(x.move) >= 0.1 ? go(-sign(x.move), x.rv) : null) },
   { id: "strong-close", plain: 570, levels: [1.2, 1.8], name: "Yesterday's strong close carries on", text: "closed yesterday at the end of its range on heavy volume and stands beyond yesterday's high (or low) now",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.yVol) && x.yVol >= z ? (x.yPos >= 0.9 && x.c > x.yHigh ? go(1, x.yVol) : x.yPos <= 0.1 && x.c < x.yLow ? go(-1, x.yVol) : null) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.yVol) && x.yVol >= z ? (x.yPos >= 0.9 && x.c > x.yHigh ? go(1, x.yVol) : x.yPos <= 0.1 && x.c < x.yLow ? go(-1, x.yVol) : null) : null) },
   { id: "leader", plain: 615, levels: [0.4, 0.8], name: "The leader carries on", text: "well ahead of (or behind) the average stock since the open; the same way",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rel) && Math.abs(x.rel) >= z ? go(sign(x.rel), Math.abs(x.rel)) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rel) && Math.abs(x.rel) >= z ? go(sign(x.rel), Math.abs(x.rel)) : null) },
   { id: "leader-fade", plain: 615, levels: [0.4, 0.8], name: "The leader comes back", text: "the same stocks, the other way",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rel) && Math.abs(x.rel) >= z ? go(-sign(x.rel), Math.abs(x.rel)) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rel) && Math.abs(x.rel) >= z ? go(-sign(x.rel), Math.abs(x.rel)) : null) },
   { id: "unusual", plain: 780, levels: [1.5, 2.5], name: "An unusual move keeps going", text: "further from its open than usual at this time, and on the same side of VWAP",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.odd) && x.odd >= z && x.move * x.vw > 0 ? go(sign(x.move), x.odd) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.odd) && x.odd >= z && x.move * x.vw > 0 ? go(sign(x.move), x.odd) : null) },
   { id: "unusual-fade", plain: 780, levels: [1.5, 2.5], name: "An unusual move comes back", text: "the same stocks, the other way",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.odd) && x.odd >= z && x.move * x.vw > 0 ? go(-sign(x.move), x.odd) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.odd) && x.odd >= z && x.move * x.vw > 0 ? go(-sign(x.move), x.odd) : null) },
   { id: "week-trend", plain: 585, levels: [1.5, 3], name: "The week's trend carries on", text: "has moved a long way over five sessions and is moving the same way today, on VWAP's side",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.week) && Math.abs(x.week) >= z && x.move * x.week > 0 && x.vw * x.week > 0 ? go(sign(x.week), Math.abs(x.week)) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.week) && Math.abs(x.week) >= z && x.move * x.week > 0 && x.vw * x.week > 0 ? go(sign(x.week), Math.abs(x.week)) : null) },
   // the levels (28 Dec 2026, the owner: "best stocks levels"): a level is believed only if trading it has paid
   { id: "day-level", plain: 585, levels: [1, 2], name: "Yesterday's high or low breaks and holds", text: "opened inside yesterday's range and stands beyond its high (or low) now, on at least its usual volume",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && x.o <= x.yHigh && x.o >= x.yLow ? (x.c > x.yHigh ? go(1, x.rv) : x.c < x.yLow ? go(-1, x.rv) : null) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z && x.o <= x.yHigh && x.o >= x.yLow ? (x.c > x.yHigh ? go(1, x.rv) : x.c < x.yLow ? go(-1, x.rv) : null) : null) },
   { id: "level-fail", plain: 615, levels: [0.1, 0.3], name: "A break of yesterday's high or low fails", text: "went beyond yesterday's high (or low) today and has come back inside; the way back",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => { const up = x.hi > x.yHigh ? (x.yHigh - x.c) / x.unit : -1; const dn = x.lo < x.yLow ? (x.c - x.yLow) / x.unit : -1; return up >= z && up > dn ? go(-1, up) : dn >= z && dn > up ? go(1, dn) : null; } },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => { const up = x.hi > x.yHigh ? (x.yHigh - x.c) / x.unit : -1; const dn = x.lo < x.yLow ? (x.c - x.yLow) / x.unit : -1; return up >= z && up > dn ? go(-1, up) : dn >= z && dn > up ? go(1, dn) : null; } },
   { id: "open-range", plain: 585, levels: [1, 2], name: "The opening range breaks", text: "stands beyond the high (or low) of its first 15 minutes, on at least its usual volume",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (x.ti > 0 && num(x.rv) && x.rv >= z && num(x.orHigh) ? (x.c > x.orHigh ? go(1, x.rv) : x.c < x.orLow ? go(-1, x.rv) : null) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (x.ti > 0 && num(x.rv) && x.rv >= z && num(x.orHigh) ? (x.c > x.orHigh ? go(1, x.rv) : x.c < Number(x.orLow) ? go(-1, x.rv) : null) : null) },
   { id: "two-weeks", plain: 615, levels: [1, 2], name: "A two-week high or low breaks", text: "stands beyond the highest (or lowest) price of the last 14 sessions, on at least its usual volume",
-    side: (/** @type {RelateRow | FeaturesAtOut} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z ? (x.c > x.top ? go(1, x.rv) : x.c < x.floor ? go(-1, x.rv) : null) : null) },
+    side: (/** @type {Reading} */ x, /** @type {number} */ z) => (num(x.rv) && x.rv >= z ? (x.c > x.top ? go(1, x.rv) : x.c < x.floor ? go(-1, x.rv) : null) : null) },
 ];
 /** @type {{ stop: string, exit: string }[]} */ const VARIANTS = [];
 for (const s of STOPS) for (const e of EXITS) VARIANTS.push({ stop: s.id, exit: e.id });
@@ -103,10 +103,11 @@ const NV = VARIANTS.length;
 /** The stock's whole sessions, oldest first: the bars by minute, the day's figures, and the day so far at each deciding time. */
 function daysOf(/** @type {Bar[]} */ bars) {
   const m = sessions(bars || []);
-  return [...m.keys()].sort().map((date) => dayOf(date, m.get(date)));
+  return [...m.keys()].sort().map((date) => dayOf(date, /** @type {Bar[]} */ (m.get(date))));
 }
 
-/** One session, whole or so far (the live desk): the same figures from the same arithmetic. */
+/** One session, whole or so far (the live desk): the same figures from the same arithmetic.
+ * @returns {Day} */
 function dayOf(/** @type {string} */ date, /** @type {Bar[]} */ bars) {
   const b = [...bars].sort((x, z) => x.t - z.t);
   const at = new Map(b.map((x, i) => [minOf(x.t), i]));
@@ -124,7 +125,7 @@ function dayOf(/** @type {string} */ date, /** @type {Bar[]} */ bars) {
       lo = Math.min(lo, b[i].l);
       pv += ((b[i].h + b[i].l + b[i].c) / 3) * (b[i].v || 0);
     }
-    return { c: b[end].c, v, vwap: v > 0 ? pv / v : null, hi, lo, far: o > 0 ? Math.abs(b[end].c / o - 1) : null };
+    return { c: b[end].c, v, vwap: v > 0 ? pv / v : null, hi, lo, far: Number(o) > 0 ? Math.abs(b[end].c / Number(o) - 1) : null };
   });
   let h = -Infinity;
   let l = Infinity;
@@ -141,27 +142,27 @@ function dayOf(/** @type {string} */ date, /** @type {Bar[]} */ bars) {
 function featuresAt(/** @type {Day[]} */ days, /** @type {number} */ k, /** @type {number} */ ti) {
   const d = days[k];
   const now = d.so[ti];
-  if (k < LOOK || !now || !(d.o > 0) || !(now.c > 0)) return null;
+  if (k < LOOK || !now || !(Number(d.o) > 0) || !(now.c > 0)) return null;
   const past = days.slice(k - LOOK, k);
   const y = past[LOOK - 1];
   /** @type {number[]} */ const tr = [];
   for (let i = 1; i < LOOK; i += 1) tr.push((Math.max(past[i].h, past[i - 1].c) - Math.min(past[i].l, past[i - 1].c)) / past[i - 1].c);
   const atr = mean(tr);
-  if (!(atr > 0) || !(y.c > 0)) return null;
-  const jump = d.o / y.c - 1;
+  if (!(Number(atr) > 0) || !(y.c > 0)) return null;
+  const jump = Number(d.o) / y.c - 1;
   if (Math.abs(jump) * 100 > RULE.gapMax) return null; // a split, a bonus or bad data
   const usualV = mean(past.map((p) => p.so[ti] && p.so[ti].v).filter(num));
   const usualFar = mean(past.map((p) => p.so[ti] && p.so[ti].far).filter(num));
   const usualDay = mean(past.slice(0, -1).map((p) => p.v));
   const back = past[LOOK - 6];
   const wk = y.c / back.c - 1;
-  const raw = now.c / d.o - 1;
+  const raw = now.c / Number(d.o) - 1;
   return {
-    date: d.date, ti, atr: atr * 100, raw, c: now.c, o: d.o, hi: now.hi, lo: now.lo, unit: atr * y.c, top: Math.max(...past.map((p) => p.h)), floor: Math.min(...past.map((p) => p.l)),
-    orHigh: d.so[0] ? d.so[0].hi : null, orLow: d.so[0] ? d.so[0].lo : null, gap: jump / atr, move: raw / atr, rel: null, mkt: null,
-    rv: usualV > 0 ? now.v / usualV : null, odd: usualFar > 0 ? Math.abs(raw) / usualFar : null, vw: now.vwap ? now.c - now.vwap : 0,
-    yVol: usualDay > 0 ? y.v / usualDay : null, yPos: y.h > y.l ? (y.c - y.l) / (y.h - y.l) : 0.5, yHigh: y.h, yLow: y.l,
-    week: Math.abs(wk) < 0.35 ? wk / atr : null,
+    date: d.date, ti, atr: Number(atr) * 100, raw, c: now.c, o: /** @type {number} */ (d.o), hi: now.hi, lo: now.lo, unit: Number(atr) * y.c, top: Math.max(...past.map((p) => p.h)), floor: Math.min(...past.map((p) => p.l)),
+    orHigh: d.so[0] ? d.so[0].hi : null, orLow: d.so[0] ? d.so[0].lo : null, gap: jump / Number(atr), move: raw / Number(atr), rel: /** @type {number | null} */ (null), mkt: /** @type {number | null} */ (null),
+    rv: Number(usualV) > 0 ? now.v / Number(usualV) : null, odd: Number(usualFar) > 0 ? Math.abs(raw) / Number(usualFar) : null, vw: now.vwap ? now.c - now.vwap : 0,
+    yVol: Number(usualDay) > 0 ? y.v / Number(usualDay) : null, yPos: y.h > y.l ? (y.c - y.l) / (y.h - y.l) : 0.5, yHigh: y.h, yLow: y.l,
+    week: Math.abs(wk) < 0.35 ? wk / Number(atr) : null,
   };
 }
 
@@ -175,10 +176,10 @@ function trade(/** @type {Day} */ day, /** @type {{ at: number, s: number, atr: 
   const j0 = day.at.get(at);
   const out = exitMinFor(day.date);
   if (j0 === undefined || at >= out) return null;
-  const z0 = typeof stop === "string" ? STOPS.find((x) => x.id === stop) : stop;
+  const z0 = /** @type {(typeof STOPS)[number]} */ (typeof stop === "string" ? STOPS.find((x) => x.id === stop) : stop);
   const slip = slipPct / 100;
   const entry = day.b[j0].o * (1 + s * slip);
-  const risk = (entry * Math.min(z0.max, Math.max(z0.min, z0.atr * atr))) / 100;
+  const risk = (entry * Math.min(z0.max, Math.max(z0.min, Number(z0.atr) * atr))) / 100;
   let guard = entry - s * risk;
   const target = exit === "target" ? entry + s * 2 * risk : null;
   let px = null;
@@ -221,17 +222,17 @@ function tOf(/** @type {number} */ sum, /** @type {number} */ sq, /** @type {num
  * @returns {FiguresResult}
  */
 function figures(/** @type {ListRow[]} */ list) {
-  if (!list.length) return { n: 0, days: 0 };
+  if (!list.length) return /** @type {FiguresResult} */ ({ n: 0, days: 0 });
   /** @type {Map<number, number[]>} */ const by = new Map();
-  for (const t of list) (by.get(t.d) || by.set(t.d, []).get(t.d)).push(t.R);
-  const xs = [...by.keys()].sort((a, z) => a - z).map((d) => mean(by.get(d)));
-  const sum = xs.reduce((a, x) => a + x, 0);
-  const t = tOf(sum, xs.reduce((a, x) => a + x * x, 0), xs.length);
+  for (const t of list) (by.get(t.d) || /** @type {number[]} */ (by.set(t.d, []).get(t.d))).push(t.R);
+  const xs = [...by.keys()].sort((a, z) => a - z).map((d) => /** @type {number} */ (mean(/** @type {number[]} */ (by.get(d)))));
+  const sum = xs.reduce((a, x) => Number(a) + Number(x), 0);
+  const t = tOf(sum, xs.reduce((a, x) => Number(a) + Number(x) * Number(x), 0), xs.length);
   let run = 0;
   let top = 0;
   let fall = 0;
   for (const x of xs) {
-    run += x;
+    run += Number(x);
     top = Math.max(top, run);
     fall = Math.max(fall, top - run);
   }
@@ -241,11 +242,11 @@ function figures(/** @type {ListRow[]} */ list) {
   };
   const half = Math.floor(xs.length / 2);
   const extra = (/** @type {ListRow} */ x) => (2 * (RULE.stressPct - RULE.slipPct)) / x.riskPct;
-  return {
-    n: list.length, days: xs.length, winPct: r2((100 * list.filter((x) => x.R > 0).length) / list.length), avgR: r3(mean(list.map((x) => x.R))), dayR: r3(sum / xs.length),
+  return /** @type {FiguresResult} */ ({
+    n: list.length, days: xs.length, winPct: r2((100 * list.filter((x) => x.R > 0).length) / list.length), avgR: r3(mean(list.map((x) => x.R))), dayR: r3(Number(sum) / xs.length),
     avgPct: r3(mean(list.map((x) => x.R * x.riskPct))), beforeR: r3(mean(list.map((x) => x.R + x.costR))), costR: r3(mean(list.map((x) => x.costR))), stressR: r3(mean(list.map((x) => x.R - extra(x)))),
     firstHalf: r3(mean(xs.slice(0, half))), secondHalf: r3(mean(xs.slice(half))), t: r2(t), p: t === null ? null : pOfT(t, xs.length - 1), deepestFall: r2(fall), long: part(1), short: part(-1),
-  };
+  });
 }
 const pays = (/** @type {FiguresOut} */ f) => f.avgR > 0 && f.dayR > 0 && f.stressR > 0;
 
@@ -253,7 +254,7 @@ const pays = (/** @type {FiguresOut} */ f) => f.avgR > 0 && f.dayR > 0 && f.stre
  * What luck alone reaches: the best t among all rows, for `flips` made-up histories in which every day's sign is a coin toss
  * (the same toss for every row, so rows that move together still do). @param rows - [{ idx: Int16Array, x: Float32Array, sq }]
  */
-async function luckOf(/** @type {Row[]} */ rows, /** @type {number} */ nDays, /** @type {{ flips?: number, seed?: number, pause?: () => Promise<void> }} */ { flips = RULE.flips, seed = 20261228, pause = async () => {} } = {}) {
+async function luckOf(/** @type {Row[]} */ rows, /** @type {number} */ nDays, /** @type {{ flips?: number, seed?: number, pause?: () => Promise<unknown> }} */ { flips = RULE.flips, seed = 20261228, pause = async () => {} } = {}) {
   const next = rng(seed);
   const best = new Float64Array(flips).fill(-Infinity);
   const S = Array.from({ length: flips }, () => Int8Array.from({ length: nDays }, () => (next() < 0.5 ? -1 : 1)));
@@ -270,29 +271,29 @@ async function luckOf(/** @type {Row[]} */ rows, /** @type {number} */ nDays, /*
     if (r % 200 === 199) await pause();
   }
   const sorted = Float64Array.from(best).sort();
-  return { best: sorted, usual: r2(sorted[Math.floor(flips / 2)]), pOf: (/** @type {number} */ t) => (t === null ? 1 : (1 + sorted.filter((b) => b >= t).length) / (flips + 1)) };
+  return { best: sorted, usual: r2(sorted[Math.floor(flips / 2)]), pOf: (/** @type {number | null} */ t) => (t === null ? 1 : (1 + sorted.filter((b) => b >= t).length) / (flips + 1)) };
 }
 
 /* ------------------------------------------------------------------------------------------- the search */
 
-const nameOf = (/** @type {Shape} */ c) => {
-  const idea = IDEAS.find((x) => x.id === c.idea);
+const nameOf = (/** @type {Combo} */ c) => {
+  const idea = /** @type {Idea} */ (IDEAS.find((x) => x.id === c.idea));
   const T = TIMES[c.ti];
   const clock = `${((Math.floor(T / 60) + 11) % 12) + 1}:${String(T % 60).padStart(2, "0")} ${T >= 720 ? "PM" : "AM"}`;
-  const word = (/** @type {ListRow2[]} */ list, /** @type {string} */ id) => list.find((x) => x.id === id).name;
-  return [`${idea.name} at ${clock}`, c.level ? "only the most unusual" : "", word(MARKETS, c.market), word(SIDES, c.side), c.top === 1 ? "one trade a day" : `up to ${c.top} trades a day`, word(STOPS, c.stop), word(EXITS, c.exit)].filter(Boolean).join(", ");
+  const word = (/** @type {ListRow2[]} */ list, /** @type {string} */ id) => /** @type {ListRow2} */ (list.find((x) => x.id === id)).name;
+  return [`${idea.name} at ${clock}`, c.level ? "only the most unusual" : "", word(MARKETS, c.market), word(SIDES, c.side), c.top === 1 ? "one trade a day" : `up to ${c.top} trades a day`, word(STOPS, /** @type {string} */ (c.stop)), word(EXITS, /** @type {string} */ (c.exit))].filter(Boolean).join(", ");
 };
 
 /** Every way of choosing trades: idea × level × time × market × side × how many a day. */
 function selections() {
-  /** @type {Shape[]} */ const out = [];
+  /** @type {Sel[]} */ const out = [];
   for (const idea of IDEAS) for (let level = 0; level < idea.levels.length; level += 1) for (let ti = 0; ti < TIMES.length; ti += 1) for (const m of MARKETS) for (const s of SIDES) for (const top of PER_DAY) out.push({ idea: idea.id, level, ti, market: m.id, side: s.id, top });
   return out;
 }
 
 /** The trades one selection takes: [{ x, s }], the strongest few a day. `lists` = candidates by "idea|level|ti|day", strongest first. */
-function picksOf(/** @type {Shape} */ sel, /** @type {Map<string, { x: Shape2, s: number, score: number }[]>} */ lists, /** @type {number} */ from, /** @type {number} */ to) {
-  /** @type {({ x: RelateRow | FeaturesAtOut, s: number, score: number })[]} */ const out = [];
+function picksOf(/** @type {Sel} */ sel, /** @type {Map<string, { x: Reading, s: number, score: number }[]>} */ lists, /** @type {number} */ from, /** @type {number} */ to) {
+  /** @type {({ x: Reading, s: number, score: number })[]} */ const out = [];
   for (let d = from; d < to; d += 1) {
     const list = lists.get(`${sel.idea}|${sel.level}|${sel.ti}|${d}`);
     if (!list) continue;
@@ -309,7 +310,7 @@ function picksOf(/** @type {Shape} */ sel, /** @type {Map<string, { x: Shape2, s
 }
 
 /** Each stock's move against the average stock's by the same minute, for readings of ONE minute of ONE day. */
-function relate(/** @type {Shape2[]} */ list) {
+function relate(/** @type {Reading[]} */ list) {
   if (list.length < 5) return list;
   const avg = list.reduce((a, x) => a + x.raw, 0) / list.length;
   for (const x of list) {
@@ -320,13 +321,13 @@ function relate(/** @type {Shape2[]} */ list) {
 }
 
 /** The candidates of one idea at one level among those readings, the strongest first: [{ x, s, score }]. */
-function candidates(/** @type {Idea} */ idea, /** @type {number} */ level, /** @type {(RelateRow | FeaturesAtOut)[]} */ list) {
-  /** @type {{ x: Shape2, s: number, score: number }[]} */ const out = [];
+function candidates(/** @type {Idea} */ idea, /** @type {number} */ level, /** @type {Reading[]} */ list) {
+  /** @type {{ x: Reading, s: number, score: number }[]} */ const out = [];
   for (const x of list) {
     const v = idea.side(x, idea.levels[level]);
     if (v) out.push({ x, s: v.s, score: v.score });
   }
-  return out.sort((/** @type {{ x: Shape2, s: number, score: number }} */ a, /** @type {{ x: Shape2, s: number, score: number }} */ z) => z.score - a.score || (a.x.symbol < z.x.symbol ? -1 : 1));
+  return out.sort((/** @type {{ x: Reading, s: number, score: number }} */ a, /** @type {{ x: Reading, s: number, score: number }} */ z) => z.score - a.score || (a.x.symbol < z.x.symbol ? -1 : 1));
 }
 
 /**
@@ -337,8 +338,8 @@ function candidates(/** @type {Idea} */ idea, /** @type {number} */ level, /** @
  */
 const MOST = Math.max(...PER_DAY);
 async function worldOf(/** @type {WorldOfArgs} */ { symbols, bars, cost, slipPct = RULE.slipPct, step = null, pause = async () => {}, tail = false, member = null }) {
-  /** @type {Map<string, (RelateRow | FeaturesAtOut)[]>} */ const byTime = new Map(); // "date|ti" → readings
-  /** @type {Record<string, Day[]>} */ const tails = {};
+  /** @type {Map<string, Reading[]>} */ const byTime = new Map(); // "date|ti" → readings
+  /** @type {Record<string, ReturnType<typeof shortDay>[]>} */ const tails = {};
   /** @type {Set<string>} */ const all = new Set();
   let stocks = 0;
   for (const symbol of symbols) {
@@ -352,7 +353,7 @@ async function worldOf(/** @type {WorldOfArgs} */ { symbols, bars, cost, slipPct
         const x = featuresAt(days, k, ti);
         if (!x) continue;
         const key = `${x.date}|${ti}`;
-        (byTime.get(key) || byTime.set(key, []).get(key)).push(Object.assign(x, { symbol, out: null }));
+        (byTime.get(key) || /** @type {Reading[]} */ (byTime.set(key, []).get(key))).push(Object.assign(x, { symbol, out: null }));
         all.add(x.date);
       }
     if (tail && days.length >= LOOK) tails[symbol] = days.slice(-LOOK - 1).map(shortDay);
@@ -361,47 +362,47 @@ async function worldOf(/** @type {WorldOfArgs} */ { symbols, bars, cost, slipPct
   }
   const dates = [...all].sort();
   const dayNo = new Map(dates.map((d, i) => [d, i]));
-  /** @type {Map<string, { x: Shape2, s: number, score: number }[]>} */ const lists = new Map();
+  /** @type {Map<string, { x: Reading, s: number, score: number }[]>} */ const lists = new Map();
   for (const [key, list] of byTime) {
     const [date, ti] = key.split("|");
     const d = dayNo.get(date);
-    for (const x of list) x.d = d;
+    for (const x of list) x.d = /** @type {number} */ (d);
     relate(list);
     for (const idea of IDEAS)
       for (let level = 0; level < idea.levels.length; level += 1) {
         // the average stock's move is one number for this minute, so a choice of market or side keeps or drops a whole side:
         // only the strongest few of each side can ever be taken, and only they are kept in memory
         const left = { 1: MOST, [-1]: MOST };
-        const c = candidates(idea, level, list).filter((/** @type {{ x: RelateRow | FeaturesAtOut, s: number, score: number }} */ x) => (left[x.s] -= 1) >= 0);
+        const c = candidates(idea, level, list).filter((/** @type {{ x: Reading, s: number, score: number }} */ x) => (/** @type {Record<number, number>} */ (left)[x.s] -= 1) >= 0);
         if (c.length) lists.set(`${idea.id}|${level}|${ti}|${d}`, c);
       }
   }
   // traded: only what a selection takes ever has a result worked out. x.out[1|−1] = NV results
-  const run = async (/** @type {{ x: Shape2, s: number, score: number }[]} */ picks) => {
-    /** @type {Map<string, ({ x: RelateRow | FeaturesAtOut, s: number, score: number })[]>} */ const by = new Map();
+  const run = async (/** @type {{ x: Reading, s: number, score: number }[]} */ picks) => {
+    /** @type {Map<string, ({ x: Reading, s: number, score: number })[]>} */ const by = new Map();
     for (const p of picks) {
       p.x.out = p.x.out || {};
       if (p.x.out[p.s]) continue;
       p.x.out[p.s] = new Array(NV).fill(null);
-      (by.get(p.x.symbol) || by.set(p.x.symbol, []).get(p.x.symbol)).push(p);
+      (by.get(p.x.symbol) || /** @type {typeof picks} */ (by.set(p.x.symbol, []).get(p.x.symbol))).push(p);
     }
     for (const [symbol, list] of by) {
       const days = new Map(daysOf(levelled(bars(symbol))).map((d) => [d.date, d]));
       for (const p of list) {
         const day = days.get(p.x.date);
         VARIANTS.forEach((v, i) => {
-          p.x.out[p.s][i] = trade(day, { at: TIMES[p.x.ti], s: p.s, atr: p.x.atr, ...v, cost, slipPct });
+          /** @type {Outs} */ (p.x.out)[p.s][i] = trade(/** @type {Day} */ (day), { at: TIMES[p.x.ti], s: p.s, atr: p.x.atr, ...v, cost, slipPct });
         });
       }
       if (step) step(`trades: ${symbol}`);
       await pause();
     }
   };
-  const tradesOf = (/** @type {({ x: RelateRow | FeaturesAtOut, s: number, score: number })[]} */ picks, /** @type {number} */ v) => {
+  const tradesOf = (/** @type {({ x: Reading, s: number, score: number })[]} */ picks, /** @type {number} */ v) => {
     /** @type {ListRow[]} */ const out = [];
     for (const p of picks) {
-      const o = p.x.out[p.s][v];
-      if (o) out.push({ d: p.x.d, s: p.s, ...o });
+      const o = /** @type {Outs} */ (p.x.out)[p.s][v];
+      if (o) out.push({ d: /** @type {number} */ (p.x.d), s: p.s, ...o });
     }
     return out;
   };
@@ -415,16 +416,16 @@ const shortDay = (/** @type {Day} */ d) => ({ date: d.date, h: d.h, l: d.l, c: d
  * One combination's trades on the sessions AFTER a date: how it did on days that did not exist when it was chosen.
  * Returns [{ date, n, R (the day's average) , stress (the same with worse slippage) }] oldest first
  */
-async function forwardOf(/** @type {unknown} */ world, /** @type {unknown} */ c, /** @type {unknown} */ after) {
+async function forwardOf(/** @type {Awaited<ReturnType<typeof worldOf>>} */ world, /** @type {Combo} */ c, /** @type {string} */ after) {
   const v = VARIANTS.findIndex((x) => x.stop === c.stop && x.exit === c.exit);
   const from = world.dates.findIndex((/** @type {string} */ d) => d > after);
   if (v < 0 || from < 0) return [];
   const picks = picksOf(c, world.lists, from, world.dates.length);
   await world.run(picks);
-  const by = new Map();
-  for (const t of world.tradesOf(picks, v)) (by.get(t.d) || by.set(t.d, []).get(t.d)).push(t);
+  /** @type {Map<number, ListRow[]>} */ const by = new Map();
+  for (const t of world.tradesOf(picks, v)) (by.get(t.d) || /** @type {ListRow[]} */ (by.set(t.d, []).get(t.d))).push(t);
   return [...by.keys()].sort((a, z) => a - z).map((d) => {
-    const l = by.get(d);
+    const l = /** @type {ListRow[]} */ (by.get(d));
     return { date: world.dates[d], n: l.length, R: r3(mean(l.map((t) => t.R))), stress: r3(mean(l.map((t) => t.R - (2 * (RULE.stressPct - RULE.slipPct)) / t.riskPct))) };
   });
 }
@@ -439,9 +440,9 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
   const cut = cutOf(dates, RULE.split);
   const sels = selections();
   const tried = sels.length * NV;
-  /** @type {Shape3} */ const base = { kind: "wide", version: VERSION, at: new Date(now).toISOString(), where, stocks: w.stocks, sessions: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, cut, slipPct: w.slipPct, rule: { ...RULE, flips }, tried, ideas: IDEAS.map(({ id, name, text, levels, plain }) => ({ id, name, text, levels, plain })), passed: [] };
+  /** @type {Shape3} */ const base = /** @type {Shape3} */ (/** @type {unknown} */ ({ kind: "wide", version: VERSION, at: new Date(now).toISOString(), where, stocks: w.stocks, sessions: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, cut, slipPct: w.slipPct, rule: { ...RULE, flips }, tried, ideas: IDEAS.map(({ id, name, text, levels, plain }) => ({ id, name, text, levels, plain })), passed: [] }));
   if (!cut) return { ...base, available: false, reason: "Too little stored history: nothing to measure.", rows: [] };
-  const nOld = dayNo.get(cut);
+  const nOld = /** @type {number} */ (dayNo.get(cut));
   const older = sels.map((sel) => picksOf(sel, lists, 0, nOld));
   await run(older.flat()); // all of them in one pass: each stock's history is opened once, not once for every way of choosing
 
@@ -457,14 +458,14 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
         let n = 0;
         let total = 0;
         for (const p of older[i]) {
-          const o = p.x.out[p.s][v];
+          const o = /** @type {Outs} */ (p.x.out)[p.s][v];
           if (!o) continue;
           total += 1;
           if (p.x.d !== last) {
             if (n) x[x.length - 1] /= n;
-            idx.push(p.x.d);
+            idx.push(/** @type {number} */ (p.x.d));
             x.push(0);
-            last = p.x.d;
+            last = /** @type {number} */ (p.x.d);
             n = 0;
           }
           x[x.length - 1] += o.R;
@@ -476,7 +477,7 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
         const sq = x.reduce((a, z) => a + z * z, 0);
         if (sum > 0) positive += 1;
         const c = { ...sels[i], ...VARIANTS[v] };
-        const plain = c.ti === TIMES.indexOf(IDEAS.find((q) => q.id === c.idea).plain) && Object.keys(PLAIN).every((k) => c[k] === PLAIN[k]);
+        const plain = c.ti === TIMES.indexOf(/** @type {Idea} */ (IDEAS.find((q) => q.id === c.idea)).plain) && Object.keys(PLAIN).every((k) => /** @type {Record<string, unknown>} */ (c)[k] === /** @type {Record<string, unknown>} */ (PLAIN)[k]);
         rows.push({ c, sel: i, v, plain, idx: Int16Array.from(idx), x: Float32Array.from(x), sq, t: tOf(sum, sq, idx.length) });
       }
     if (i % 100 === 99) await pause();
@@ -488,9 +489,9 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
   const luckAll = await luckOf(rows, nOld, { flips, seed: 20261229, pause });
   const full = (/** @type {Row} */ r) => {
     const f = figures(tradesOf(older[r.sel], r.v));
-    return { id: Object.values(r.c).join("|"), ...r.c, name: nameOf(r.c), plain: r.plain, older: f, pPlain: r.plain ? r4(luckPlain.pOf(r.t)) : null, pAll: r4(luckAll.pOf(r.t)), chosen: false, newest: null, pass: false, why: "" };
+    return /** @type {Told} */ ({ id: Object.values(r.c).join("|"), ...r.c, name: nameOf(r.c), plain: r.plain, older: f, pPlain: r.plain ? r4(luckPlain.pOf(r.t)) : null, pAll: r4(luckAll.pOf(r.t)), chosen: false, newest: null, pass: false, why: "" });
   };
-  const byT = [...rows].filter((r) => r.t !== null).sort((a, z) => z.t - a.t);
+  const byT = [...rows].filter((r) => r.t !== null).sort((a, z) => Number(z.t) - Number(a.t));
   /** @type {Map<string, Row>} */ const keep = new Map();
   const add = /** @param {Row} [r] */ (r) => r && keep.set(`${r.sel}|${r.v}`, r);
   byT.slice(0, 15).forEach(add);
@@ -499,12 +500,12 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
   const half = RULE.alpha / 2;
   const lucky = (/** @type {Row} */ r) => (r.plain && luckPlain.pOf(r.t) <= half) || luckAll.pOf(r.t) <= half;
   byT.filter(lucky).forEach(add);
-  const told = [...keep.values()].map((r) => ({ r, out: full(r) })).sort((a, z) => z.r.t - a.r.t);
+  /** @type {{ r: Row, out: Told, late?: { x: Reading, s: number, score: number }[] }[]} */ const told = [...keep.values()].map((r) => ({ r, out: full(r) })).sort((a, z) => Number(z.r.t) - Number(a.r.t));
   /** @type {Set<string>} */ const used = new Set();
   for (const { r, out } of told) {
     const f = out.older;
     if (!(f.avgR > 0)) out.why = `It lost ${Math.abs(f.avgR)}R a trade after costs.`;
-    else if (!lucky(r)) out.why = `Luck alone reaches this in ${Math.round(100 * (r.plain ? Math.min(out.pPlain, out.pAll) : out.pAll))} of 100 made-up histories.`;
+    else if (!lucky(r)) out.why = `Luck alone reaches this in ${Math.round(100 * (r.plain ? Math.min(Number(out.pPlain), out.pAll) : out.pAll))} of 100 made-up histories.`;
     else if (!pays(f)) out.why = "Its profit is gone when slippage is a little worse.";
     else if (!(f.firstHalf > 0 && f.secondHalf > 0)) out.why = "It paid in only one half of the older sessions.";
     else if (used.has(r.c.idea)) out.why = "It passed, but a stronger form of the same idea stands for it.";
@@ -523,11 +524,11 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
     x.out.newest = figures(tradesOf(x.late, x.r.v));
   }
   let open = true;
-  [...finalists].sort((a, z) => (a.out.newest.p ?? 1) - (z.out.newest.p ?? 1)).forEach((x, i) => {
+  [...finalists].sort((a, z) => (/** @type {NonNullable<typeof a.out.newest>} */ (a.out.newest).p ?? 1) - (/** @type {NonNullable<typeof z.out.newest>} */ (z.out.newest).p ?? 1)).forEach((x, i) => {
     const f = x.out.newest;
-    if (!(num(f.p) && f.p <= RULE.alpha / (finalists.length - i))) open = false;
-    x.out.pass = open && f.n >= RULE.lateTrades && f.days >= RULE.lateDays && pays(f);
-    x.out.why = x.out.pass ? "It paid on the older sessions beyond luck, and again on the newest ones, after costs." : `It passed on the older sessions but not on the newest: ${f.n ? `${f.avgR}R a trade over ${f.n} trades, t ${f.t}` : "no trades"}.`;
+    if (!(num(/** @type {NonNullable<typeof f>} */ (f).p) && /** @type {NonNullable<typeof f>} */ (f).p <= RULE.alpha / (finalists.length - i))) open = false;
+    x.out.pass = open && /** @type {NonNullable<typeof f>} */ (f).n >= RULE.lateTrades && /** @type {NonNullable<typeof f>} */ (f).days >= RULE.lateDays && pays(/** @type {FiguresResult} */ (f));
+    x.out.why = x.out.pass ? "It paid on the older sessions beyond luck, and again on the newest ones, after costs." : `It passed on the older sessions but not on the newest: ${/** @type {NonNullable<typeof f>} */ (f).n ? `${/** @type {NonNullable<typeof f>} */ (f).avgR}R a trade over ${/** @type {NonNullable<typeof f>} */ (f).n} trades, t ${/** @type {NonNullable<typeof f>} */ (f).t}` : "no trades"}.`;
   });
   const out = told.map((x) => x.out);
   return { ...base, available: true, reason: "", fair: rows.length, positive, bestT: byT.length ? r2(byT[0].t) : null, luck: { all: luckAll.usual, all95: r2(luckAll.best[Math.floor(flips * 0.95)]), plain: luckPlain.usual }, opened: finalists.length > 0, rows: out, passed: out.filter((r) => r.pass).map((r) => r.id) };
@@ -537,7 +538,7 @@ async function measureWide(/** @type {MeasureWideArgs} */ { symbols, bars, cost,
 function sayWide(/** @type {Shape3} */ r) {
   if (!r.available) return [r.reason];
   const rs = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x)}R` : "—");
-  const line = (/** @type {Shape} */ x) => `  ${x.name}: ${x.older.n} trades, ${rs(x.older.beforeR)} before costs, ${rs(x.older.avgR)} after, t ${x.older.t}. ${x.chosen ? "PASSED the older sessions." : x.why}`;
+  const line = (/** @type {Told} */ x) => `  ${x.name}: ${x.older.n} trades, ${rs(x.older.beforeR)} before costs, ${rs(x.older.avgR)} after, t ${x.older.t}. ${x.chosen ? "PASSED the older sessions." : x.why}`;
   const out = [
     `${r.stocks} stocks over ${r.sessions} sessions (${r.from} to ${r.to}); chosen on the sessions before ${r.cut}.`,
     `${r.tried.toLocaleString("en-IN")} combinations tried, ${r.fair.toLocaleString("en-IN")} with enough trades, ${r.positive.toLocaleString("en-IN")} of them above zero after costs.`,
@@ -545,9 +546,9 @@ function sayWide(/** @type {Shape3} */ r) {
     "The best combinations:",
     ...r.rows.slice(0, 10).map(line),
     "The ideas in their plain form:",
-    ...r.rows.filter((/** @type {Shape} */ x) => x.plain).map(line),
+    ...r.rows.filter((/** @type {Told} */ x) => x.plain).map(line),
   ];
-  for (const x of r.rows.filter((/** @type {Shape} */ q) => q.newest)) out.push(`NEWEST SESSIONS, ${x.name}: ${x.newest.n} trades, ${rs(x.newest.avgR)} after costs, t ${x.newest.t}. ${x.pass ? "PASSED." : "Did not hold."}`);
+  for (const x of r.rows.filter((/** @type {Told} */ q) => q.newest)) out.push(`NEWEST SESSIONS, ${x.name}: ${/** @type {NonNullable<typeof x.newest>} */ (x.newest).n} trades, ${rs(/** @type {NonNullable<typeof x.newest>} */ (x.newest).avgR)} after costs, t ${/** @type {NonNullable<typeof x.newest>} */ (x.newest).t}. ${x.pass ? "PASSED." : "Did not hold."}`);
   out.push(r.passed.length ? `${r.passed.length} passed both parts.` : r.opened ? "None passed both parts." : "None passed the older sessions, so the newest ones were not opened.");
   return out;
 }
@@ -555,22 +556,24 @@ function sayWide(/** @type {Shape3} */ r) {
 module.exports = { dayOf, shortDay, relate, candidates, worldOf, forwardOf, nameOf, PER_DAY, VERSION, RULE, IDEAS, STOPS, EXITS, TIMES, VARIANTS, LOOK, daysOf, featuresAt, trade, figures, picksOf, measureWide, sayWide };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof featuresAt>> & { symbol: string, out: Outs | null, d?: number }} Reading  what was known of one stock at one minute */
+/** @typedef {Record<string, (ReturnType<typeof trade>)[]>} Outs  a reading's results, by side and by stop and exit */
+/** @typedef {{ idea: string, level: number, ti: number, market: string, side: string, top: number }} Sel  one way of choosing trades */
+/** @typedef {Sel & { stop?: string, exit?: string }} Combo */
+/** @typedef {Combo & { id: string, name: string, plain: boolean, older: FiguresResult, pPlain: number | null, pAll: number, chosen: boolean, newest: FiguresResult | null, pass: boolean, why: string }} Told  one combination as the record tells it */
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {NonNullable<ReturnType<typeof relate>>[number]} RelateRow */
 /** @typedef {NonNullable<ReturnType<typeof featuresAt>>} FeaturesAtOut */
-/** @typedef {{ date: string, b: Bar[], at?: Map<number, number>, so: SoRow[], o: number, h: number, l: number, c: number, v: number }} Day */
-/** @typedef {{ c: number, v: number, vwap: number, hi: number, lo: number, far: number }} SoRow */
+/** @typedef {{ date: string, b: Bar[], at: Map<number, number>, so: (SoRow | null)[], o: number | null, h: number, l: number, c: number, v: number }} Day */
+/** @typedef {{ c: number, v: number, vwap: number | null, hi: number, lo: number, far: number | null }} SoRow */
 /** @typedef {{ d: number, s: number, R: number, costR: number, riskPct: number, how: string }} ListRow */
 /** @typedef {NonNullable<ReturnType<typeof figures>>} FiguresOut */
-/** @typedef {{ c: Shape, sel: number, v: number, plain: boolean, idx: Int16Array, x: Float32Array, sq: number, t: number }} Row */
-/** @typedef {{ "1"?: ListRow[], idea?: string, level?: number, ti: number, market: string, side?: string, top: number, stop?: string, exit?: string, "-1"?: ListRow[], id?: string, name?: string, plain?: boolean, older: FiguresOut, pPlain?: number | null, pAll?: number, chosen?: boolean, newest: FiguresResult | null, pass?: boolean, why?: string }} Shape */
+/** @typedef {{ c: Combo, sel: number, v: number, plain: boolean, idx: Int16Array, x: Float32Array, sq: number, t: number | null }} Row */
 /** @typedef {{ n: number, days: number, winPct: number, avgR: number, dayR: number, avgPct: number, beforeR: number, costR: number, stressR: number, firstHalf: number, secondHalf: number, t: number, p: number, deepestFall: number, long: { n: number, avgR: number | null }, short: { n: number, avgR: number | null } }} FiguresResult */
 /** @typedef {{ id: string, name: string, atr?: number, min?: number, max?: number }} ListRow2 */
-/** @typedef {{ date: string, ti: number, atr: number, raw: number, c: number, o: number, hi: number, lo: number, unit: number, top: number, floor: number, orHigh: number, orLow: number, gap: number, move: number, rel: number | null, mkt: number | null, rv: number, odd: number, vw: number, yVol: number, yPos: number, yHigh: number, yLow: number, week: number, symbol: string, out: Record<string, ListRow[]> | null, d: number }} Shape2 */
-/** @typedef {{ id: string, plain: number, levels: number[], name: string, text: string, side: (x: RelateRow | FeaturesAtOut, z: number) => { s: number, score: number } | null }} Idea */
-/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], cost: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, step?: ((t: string) => void) | null, pause?: () => Promise<void>, tail?: boolean, member?: (symbol: string, date: string) => boolean | null }} WorldOfArgs */
-/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], cost: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, flips?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown>, world?: null }} MeasureWideArgs */
-/** @typedef {{ kind: string, version: number, at: string, where: string, stocks: number, sessions: number, from: string | null, to: string | null, cut: string | null, slipPct: number, rule: Rule, tried: number, ideas: Idea[], passed: string[], available?: boolean, reason?: string, fair: number, positive: number, bestT?: number | null, luck: { all: number | null, all95: number | null, plain: number | null }, opened?: boolean, rows: Shape[] }} Shape3 */
+/** @typedef {{ id: string, plain: number, levels: number[], name: string, text: string, side: (x: Reading, z: number) => { s: number, score: number } | null }} Idea */
+/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], cost: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, step?: ((t: string) => void) | null, pause?: () => Promise<unknown>, tail?: boolean, member?: ((symbol: string, date: string) => boolean | null) | null }} WorldOfArgs */
+/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], cost: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, flips?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown>, world?: Awaited<ReturnType<typeof worldOf>> | null }} MeasureWideArgs */
+/** @typedef {{ kind: string, version: number, at: string, where: string, stocks: number, sessions: number, from: string | null, to: string | null, cut: string | null, slipPct: number, rule: Rule, tried: number, ideas: Omit<Idea, "side">[], passed: string[], available?: boolean, reason?: string, fair: number, positive: number, bestT?: number | null, luck: { all: number | null, all95: number | null, plain: number | null }, opened?: boolean, rows: Told[] }} Shape3 */
 /** @typedef {{ version: number, notional: number, slipPct: number, stressPct: number, split: number, alpha: number, flips: number, finalists: number, minTrades: number, minDays: number, lateTrades: number, lateDays: number, gapMax: number, marketMove: number }} Rule */
 /** @typedef {{ big1: { n: number, sy: number, sp: number }, calm1: { n: number, sy: number, sp: number }, big3: { n: number, sy: number, sp: number }, calm3: { n: number, sy: number, sp: number } }} T00 */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof worldOf>>>["tails"]> & { T00?: T00, T01?: T00 }} WorldOfTails */

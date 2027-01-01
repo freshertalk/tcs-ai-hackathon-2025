@@ -232,9 +232,9 @@ function candidates(/** @type {{ trades: Shape[], rules: Rules, corrections?: Co
 }
 
 /** The corrections to put on trial today: the weighed changes that are proven so far, dearest mistake first. */
-function propose(/** @type {{ weighed?: Candidate[], today: string, trades: Shape[], rules: Rules, corrections?: Correction[], dates?: string[], barsOf?: (t: Shape) => Bar[] | null }} */ input) {
+function propose(/** @type {{ weighed?: Candidate[], today: string, trades?: Shape[], rules?: Rules, corrections?: Correction[], dates?: string[], barsOf?: (t: Shape) => Bar[] | null }} */ input) {
   const { today } = input;
-  return (input.weighed || candidates(input))
+  return (input.weighed || candidates(/** @type {Parameters<typeof candidates>[0]} */ (input)))
     .filter((x) => x.ok)
     .sort((a, b) => (b.cost || 0) - (a.cost || 0))
     .slice(0, MAX_PER_DAY)
@@ -272,7 +272,7 @@ function evaluate(/** @type {{ corrections: Correction[], trades: Shape[], today
     const at = T.RULE.check;
     const from = c.appliedOn || c.date;
     const recent = c.status === "kept" ? days.slice(-T.RULE.again)[0] : "";
-    const rowsOf = () => (T.isExit(c.changes) ? T.effect({ trades: trades.filter((t) => t.date > from && t.date >= recent), changes: c.changes, from: revertChanges(rules, c.changes), to: rules, barsOf }).rows : (c.shadow || []).filter((/** @type {ShadowRow} */ x) => x.date > from && x.date >= recent && num(x.netR)).map((/** @type {ShadowRow} */ x) => ({ day: x.date, v: -x.netR })));
+    const rowsOf = () => (T.isExit(c.changes) ? T.effect({ trades: trades.filter((t) => t.date > from && t.date >= recent), changes: c.changes, from: revertChanges(rules, c.changes), to: rules, barsOf }).rows : (c.shadow || []).filter((/** @type {ShadowRow} */ x) => x.date > from && x.date >= recent && num(x.netR)).map((/** @type {ShadowRow} */ x) => ({ day: x.date, v: -Number(x.netR) })));
     const s = T.weigh(rowsOf(), { ...at, sessions: 5 });
     const since = days.filter((d) => d > from).length;
     if (s.enough && Number(s.avg) < 0 && (since >= at.sessions || -Number(s.avg) >= Number(s.se))) return end(c, "reverted", s, `It did not help: ${worth(s)}. Taken out.`);
@@ -324,7 +324,7 @@ module.exports = { PATTERNS, WINDOW, VERSION, register, habits, ideas, candidate
 /** @typedef {{ op?: string, param: string, to: any, from?: any }} Change */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof candidates>>[number]["evidence"]>} CandidateEvidence */
 /** @typedef {{ n: number, sessions: number, avgR: number | null, text: string }} Result */
-/** @typedef {{ date: string, symbol: string, side: string, netR: number }} ShadowRow */
+/** @typedef {{ date: string, symbol: string, side: string, netR: number | null }} ShadowRow */
 /** @typedef {{ id: string, title: string, text: string, count: number, recent: number, cost: number | null, firstSeen: string | null, lastSeen: string | null, daysSince: number | null, state: string, correction: Correction2 | null, after: number, avgR?: number | null }} Shape3 */
 /** @typedef {{ id?: string, date: string, summary?: string, status: string } | null} Correction2 */
 /** @typedef {NonNullable<ReturnType<typeof candidates>>[number]} Candidate */

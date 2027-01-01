@@ -99,7 +99,7 @@ function basicLevels(/** @type {Day[]} */ days) {
 }
 
 /** How much the stock has moved for each 1% of the market (the average NIFTY 500 stock), over the latest sessions. */
-function betaOf(/** @type {Day[]} */ days, /** @type {MarketService} */ market) {
+function betaOf(/** @type {Day[]} */ days, /** @type {Map<string, number>} */ market) {
   let sxy = 0;
   let sxx = 0;
   let n = 0;
@@ -117,7 +117,7 @@ function betaOf(/** @type {Day[]} */ days, /** @type {MarketService} */ market) 
 /** The reasons in plain words, each from a reading with its number. */
 function reasonsOf(/** @type {Shape} */ x) {
   /** @type {Partial<NonNullable<typeof x.facts>>} */ const f = x.facts || {};
-  const out = [`Expected to move about ${x.expRangePct}% from high to low, ${times(x.rangeX)} its usual ${x.usualRangePct}% (two sessions in three: ${x.low68Pct}% to ${x.high68Pct}%).`];
+  const out = [`Expected to move about ${x.expRangePct}% from high to low, ${times(/** @type {number} */ (x.rangeX))} its usual ${x.usualRangePct}% (two sessions in three: ${x.low68Pct}% to ${x.high68Pct}%).`];
   if (num(f.rangeX) && f.rangeX >= 1.3) out.push(`The last session's range was ${times(f.rangeX)} its usual${num(f.volumeX) && f.volumeX >= 1.3 ? `, on ${times(f.volumeX)} its usual volume` : ""}.`);
   else if (num(f.volumeX) && f.volumeX >= 1.5) out.push(`The last session's volume was ${times(f.volumeX)} its usual.`);
   if (f.narrow7) out.push("Its narrowest range in seven sessions: a squeeze is often followed by a wider day.");
@@ -126,8 +126,8 @@ function reasonsOf(/** @type {Shape} */ x) {
   if (num(f.closeAt) && f.closeAt >= 0.85) out.push("Closed near the session's high.");
   else if (num(f.closeAt) && f.closeAt <= 0.15) out.push("Closed near the session's low.");
   if (num(f.gapPct) && Math.abs(f.gapPct) >= 1) out.push(`Opened the last session with a gap of ${signed(f.gapPct)}.`);
-  if (num(f.movePct) && Math.abs(f.movePct) >= 2) out.push(`Moved ${signed(f.movePct)} in the last session; ${signed(f.weekPct)} over the week.`);
-  if (x.oi && x.oi.label && x.oi.label !== "little change" && x.oi.label !== "near expiry") out.push(`Futures open interest ${signed(x.oi.oiPct, 1)} with the price ${signed(x.oi.pricePct)}: ${x.oi.label} (${x.oi.note}).${x.oi.worth ? ` ${x.oi.worth}` : ""}`);
+  if (num(f.movePct) && Math.abs(f.movePct) >= 2) out.push(`Moved ${signed(/** @type {number} */ (f.movePct))} in the last session; ${signed(/** @type {number} */ (f.weekPct))} over the week.`);
+  if (x.oi && x.oi.label && x.oi.label !== "little change" && x.oi.label !== "near expiry") out.push(`Futures open interest ${signed(/** @type {number} */ (x.oi.oiPct), 1)} with the price ${signed(/** @type {number} */ (x.oi.pricePct))}: ${x.oi.label} (${x.oi.note}).${x.oi.worth ? ` ${x.oi.worth}` : ""}`);
   if (x.delivery && num(x.delivery.vsAvg) && x.delivery.vsAvg >= 1.3) out.push(`Delivery was ${times(x.delivery.vsAvg)} its average (${x.delivery.pct}% of the volume was taken for delivery).`);
   if (x.trend && x.trend.state) out.push(`The trend as it stands: ${x.trend.state} (${x.trend.agree} of ${x.trend.of} readings), for ${x.trend.age} session${x.trend.age === 1 ? "" : "s"}.`);
   if (x.shapeUsed) out.push("The shape of the last session (its last hour, the close against the average price) is counted.");
@@ -151,14 +151,14 @@ class MorningTen {
     this.groups = groups;
     this.pickId = pickId;
     this.docs = docs;
-    this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
-    this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
-    this.oiWorth = null; // (label) → what it has been worth the next day (server/oistudy.js), set by app.js
+    /** @type {Parameters<typeof markWith>[0] | null} */ this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
+    /** @type {((symbol: string) => unknown) | null} */ this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
+    /** @type {((label: string) => { text?: string, verdict?: string } | null) | null} */ this.oiWorth = null; // (label) → what it has been worth the next day (server/oistudy.js), set by app.js
     this.market = market;
     this.daily = daily;
     this.wide = wide;
     this.universe = universe;
-    this.members = null; // server/members.js, set by the app: which stocks counted on which day
+    /** @type {Members | null} */ this.members = null; // server/members.js, set by the app: which stocks counted on which day
     this.pickFrom = pickFrom;
     this.pickName = pickName;
     this.bench = bench;
@@ -169,7 +169,7 @@ class MorningTen {
     this.onChange = onChange;
     this.now = now;
     this.log = log;
-    this.job = null; // { what, at, step }
+    /** @type {{ what: string, at: string, step: string } | null} */ this.job = null; // { what, at, step }
     this.lastError = "";
     this.timer = null;
   }
@@ -258,8 +258,9 @@ class MorningTen {
   }
 
   /** The ranked stocks that may be picked: those under the exchange's surveillance are left out (30 Dec 2026). */
-  _open(/** @type {Shape[]} */ ranked) {
-    return this.flagOf ? ranked.filter((x) => !this.flagOf(x.symbol)) : ranked;
+  /** @template {{ symbol: string }} T @param {T[]} ranked @returns {T[]} */
+  _open(ranked) {
+    return this.flagOf ? ranked.filter((x) => !(/** @type {(symbol: string) => unknown} */ (this.flagOf))(x.symbol)) : ranked;
   }
 
   /**
@@ -322,7 +323,7 @@ class MorningTen {
       }
     }
     /** @type {Map<string, number>} */ const out = new Map();
-    for (const [date, v] of sum) if (cnt.get(date) >= 20) out.set(date, v / cnt.get(date));
+    for (const [date, v] of sum) if (Number(cnt.get(date)) >= 20) out.set(date, v / Number(cnt.get(date)));
     return out;
   }
 
@@ -333,9 +334,9 @@ class MorningTen {
     const data = loaded || (await this._load());
     // the ten come from the NIFTY 100, so past tens are picked from the stocks that counted on each of those days (server/members.js)
     const view = this.members && this._pickable() ? await this.members.ready() : null;
-    const rep = await IP.bench(data.stocks, { pause: breathe, member: view && view.member });
-    const longest = data.stocks.reduce((a, s) => (s.days.length > a.length ? s.days : a), []);
-    const who = view ? A.said(view, longest.slice(-IP.MAX_SESSIONS).map((/** @type {string} */ d) => d.date)) : null;
+    const rep = await IP.bench(/** @type {Parameters<typeof IP.bench>[0]} */ (/** @type {unknown} */ (data.stocks)), { pause: breathe, member: view && view.member });
+    const longest = data.stocks.reduce((a, s) => (s.days.length > a.length ? s.days : a), /** @type {Day[]} */ ([]));
+    const who = view ? A.said(view, longest.slice(-IP.MAX_SESSIONS).map((d) => d.date)) : null;
     let dataTo = "";
     for (const s of data.stocks) if (s.days[s.days.length - 1].date > dataTo) dataTo = s.days[s.days.length - 1].date;
     const rec = { at: new Date(this.now()).toISOString(), trigger, ms: Date.now() - t0, layer: VERSION, dataTo, data: { stocks: data.stocks.length, withShapes: data.withShapes }, ...(who ? { peopled: { membership: who.membership, text: who.text } } : {}), ...rep };
@@ -346,7 +347,7 @@ class MorningTen {
       return old;
     }
     this.docs.write(MODEL, rec);
-    this.log.log(`[ten] learned on ${data.stocks.length} stocks: ${rep.available ? rep.rows.map((/** @type {HolmRow} */ r) => `${r.id.split(":")[1]} ${r.verdict}`).join("; ") : rep.reason}`);
+    this.log.log(`[ten] learned on ${data.stocks.length} stocks: ${rep.available ? /** @type {HolmRow[]} */ (/** @type {unknown} */ (rep.rows)).map((r) => `${/** @type {string} */ (r.id).split(":")[1]} ${r.verdict}`).join("; ") : rep.reason}`);
     return rec;
   }
 
@@ -360,7 +361,7 @@ class MorningTen {
       board = null;
     }
     if (!board || !board.available) return null;
-    const bySym = new Map(board.rows.map((/** @type {Shape2} */ r) => [r.symbol, r]));
+    const bySym = new Map(/** @type {Shape2[]} */ (/** @type {unknown} */ (board.rows)).map((r) => /** @type {[string, Shape2]} */ ([r.symbol, r])));
     /** @type {Map<string, Oi>} */ const out = new Map();
     for (const symbol of symbols) {
       const f = bySym.get(symbol);
@@ -374,20 +375,20 @@ class MorningTen {
         const near = Math.round((Date.parse(`${f.expiry}T00:00:00Z`) - Date.parse(`${session}T00:00:00Z`)) / DAY);
         const oiPct = b.oi > 0 ? ((a.oi - b.oi) / b.oi) * 100 : null;
         const pricePct = b.c > 0 ? ((a.c - b.c) / b.c) * 100 : null;
-        const bu = buildUp({ pricePct, oiPct, near });
+        const bu = buildUp({ pricePct: /** @type {number} */ (pricePct), oiPct: /** @type {number} */ (oiPct), near });
         out.set(symbol, { future: f.future, expiry: f.expiry, oi: a.oi, oiPct: r1(oiPct), oiWeekPct: w.oi > 0 ? r1(((a.oi - w.oi) / w.oi) * 100) : null, pricePct: r2(pricePct), ...(bu || {}), ...(bu && bu.side && this.oiWorth ? { worth: this.oiWorth(bu.label)?.text || "" } : {}) });
       } catch (_) {
         /* one contract that cannot be read costs nothing */
       }
       await breathe();
     }
-    return { board: board.rows.filter((/** @type {Shape2} */ r) => num(r.oi)).map((/** @type {Shape2} */ r) => [r.symbol, r.oi, r.last, r.expiry]), picks: out, at: board.at };
+    return { board: /** @type {Shape2[]} */ (/** @type {unknown} */ (board.rows)).filter((r) => num(r.oi)).map((r) => [r.symbol, r.oi, r.last, r.expiry]), picks: out, at: board.at };
   }
 
   /** Everything known about one pick: its levels, likely high and low, trend, delivery and the reasons. */
   async _detail(/** @type {RankNowListRow} */ x, /** @type {Stock} */ s, /** @type {DetailArgs} */ { bench, oi, market, evs, session }) {
     const days = s.days;
-    const pick = { ...x, sector: sectorOf(x.symbol), levels: null, range: null, zones: null, trend: null, next: null, delivery: null, oi: oi && oi.picks.get(x.symbol) ? oi.picks.get(x.symbol) : null, beta: r2(betaOf(days, market)), events: [] };
+    /** @type {Shape} */ const pick = { ...x, sector: sectorOf(x.symbol), levels: null, range: null, zones: null, trend: null, next: null, delivery: null, oi: oi && oi.picks.get(x.symbol) ? oi.picks.get(x.symbol) : null, beta: /** @type {number | undefined} */ (r2(betaOf(days, market))), events: [] };
     pick.levels = basicLevels(days);
     pick.plan = pick.levels ? { upAbove: pick.levels.high, downBelow: pick.levels.low, note: "Reference levels (the last session's high and low), not signals: wait for the price to hold beyond one." } : null;
     // the trend as it stands: the plain rule of five trend readings, from the long daily bars
@@ -424,7 +425,11 @@ class MorningTen {
     if (this.delivery && typeof this.delivery.forSymbol === "function") {
       try {
         const d = this.delivery.forSymbol(x.symbol, { days: 5 });
-        if (d && d.available) pick.delivery = { pct: d.last.delivPct, avgPct: d.avgDelivPct, vsAvg: d.last.vsAvgDelivery, asOf: d.asOf, reading: d.reading && d.reading.label ? d.reading.label : null };
+        if (d && d.available) {
+          const last = /** @type {NonNullable<typeof d.last>} */ (d.last);
+          // 1 Jan 2027: the reading's own name is `word`; `label` was asked for, which it never had, so no stock showed one
+          pick.delivery = { pct: last.delivPct, avgPct: d.avgDelivPct, vsAvg: last.vsAvgDelivery, asOf: d.asOf, reading: d.reading ? d.reading.word : null };
+        }
       } catch (_) {
         pick.delivery = null;
       }
@@ -437,7 +442,8 @@ class MorningTen {
       }
     }
     pick.reasons = reasonsOf(pick);
-    if (pick.events.length) pick.reasons.push(`On the calendar that day: ${pick.events.join("; ")}.`);
+    const events = /** @type {string[]} */ (pick.events);
+    if (events.length) /** @type {string[]} */ (pick.reasons).push(`On the calendar that day: ${events.join("; ")}.`);
     return pick;
   }
 
@@ -446,8 +452,8 @@ class MorningTen {
    * one-sector group). The default group's ten are the list's own picks; any other stock gets its details once, however many
    * groups it is in. Returns { groups: { id: { name, group, members, ranked, symbols } }, details: { symbol: pick } } or null
    */
-  async _groupLists(/** @type {Shape[]} */ ranked, /** @type {Map<string, LoadStock>} */ bySym, /** @type {Shape[]} */ own, /** @type {{ bench: Bench | null, market: MarketService, evs: null, session: string, leanProven: boolean }} */ { bench, market, evs, session, leanProven }) {
-    let list = [];
+  async _groupLists(/** @type {RankNowListRow[]} */ ranked, /** @type {Map<string, LoadStock>} */ bySym, /** @type {Shape[]} */ own, /** @type {Omit<DetailArgs, 'oi'>} */ { bench, market, evs, session, leanProven }) {
+    /** @type {GroupDef[]} */ let list = [];
     try {
       list = typeof this.groups === "function" ? this.groups() || [] : [];
     } catch (_) {
@@ -479,7 +485,7 @@ class MorningTen {
     const oi = extra.length ? await this._openInterest(extra, session) : null;
     /** @type {Record<string, Shape>} */ const details = {};
     for (const sym of extra) {
-      const p = await this._detail(byRank.get(sym), bySym.get(sym), { bench, oi, market, evs, session });
+      const p = await this._detail(/** @type {RankNowListRow} */ (byRank.get(sym)), /** @type {LoadStock} */ (bySym.get(sym)), { bench, oi, market, evs, session });
       p.leanProven = leanProven;
       details[sym] = p;
       await breathe();
@@ -509,7 +515,7 @@ class MorningTen {
     this.job = { what: "groups", at: new Date(this.now()).toISOString(), step: "a ten for each stock group" };
     try {
       const data = await this._load({ shapes: true });
-      const rank = IP.rankNow(data.stocks.map((x) => ({ symbol: x.symbol, days: x.days, shape: x.lastShape })), m.model);
+      const rank = IP.rankNow(data.stocks.map((x) => ({ symbol: x.symbol, days: x.days, shape: /** @type {null} */ (x.lastShape) })), m.model);
       if (!rank.available || rank.date !== rec.barsTo) return rec; // the bars moved on: tonight's run prepares a new list anyway
       let evs = null;
       if (this.events) {
@@ -548,7 +554,7 @@ class MorningTen {
 
   /** The groups a page may choose from: the default first, each with whether today's list holds it. */
   groupChoices(/** @type {Rec | null} */ rec) {
-    let list = [];
+    /** @type {GroupDef[]} */ let list = [];
     try {
       list = typeof this.groups === "function" ? this.groups() || [] : [];
     } catch (_) {
@@ -556,7 +562,7 @@ class MorningTen {
     }
     const held = (rec && rec.groups) || {};
     const out = list.map((g) => ({ id: g.id, name: g.name, group: g.group, members: g.symbols.length, ready: Boolean(held[g.id]) || g.id === this.pickId, default: g.id === this.pickId }));
-    if (!out.some((g) => g.default)) out.unshift({ id: this.pickId, name: this.pickName, group: "Broad market indices", members: null, ready: true, default: true });
+    if (!out.some((g) => g.default)) out.unshift({ id: this.pickId, name: this.pickName, group: "Broad market indices", members: /** @type {number} */ (/** @type {unknown} */ (null)), ready: true, default: true });
     return out;
   }
 
@@ -568,11 +574,11 @@ class MorningTen {
     const m = this.record();
     if (!m || !m.available || !m.model) throw new Error("The model has not been learned yet: the nightly run fits it once the NIFTY 500's daily history is in.");
     const data = loaded || (await this._load({ shapes: true }));
-    const rank = IP.rankNow(data.stocks.map((s) => ({ symbol: s.symbol, days: s.days, shape: s.lastShape })), m.model);
+    const rank = IP.rankNow(data.stocks.map((s) => ({ symbol: s.symbol, days: s.days, shape: /** @type {null} */ (s.lastShape) })), m.model);
     if (!rank.available) throw new Error(rank.reason);
     // the session the list is for comes from the clock; bars that end before the last session are said to be old
     const session = forSession || this.target();
-    if (rank.date >= session) throw new Error(`The stored bars already include ${session}.`);
+    if (/** @type {string} */ (rank.date) >= session) throw new Error(`The stored bars already include ${session}.`);
     const old = this.list(session);
     if (old && old.stage === "final" && old.barsTo === rank.date) return old; // already published from these bars
     const bySym = new Map(data.stocks.map((s) => [s.symbol, s]));
@@ -605,7 +611,7 @@ class MorningTen {
     const bench = this.bench();
     /** @type {Shape[]} */ const picks = [];
     for (let k = 0; k < chosen.length; k += 1) {
-      const p = await this._detail(chosen[k], bySym.get(chosen[k].symbol), { bench, oi, market, evs, session });
+      const p = await this._detail(chosen[k], /** @type {LoadStock} */ (bySym.get(chosen[k].symbol)), { bench, oi, market, evs, session });
       p.rank = k + 1;
       p.leanProven = Boolean(m.model.d && m.model.d.leads);
       picks.push(p);
@@ -620,7 +626,7 @@ class MorningTen {
       preparedAt: new Date(this.now()).toISOString(),
       trigger,
       barsTo: rank.date,
-      stale: rank.date < this.lastSession(), // the bars end before the last session: Zerodha was not connected after it
+      stale: /** @type {string} */ (rank.date) < this.lastSession(), // the bars end before the last session: Zerodha was not connected after it
       universe: { stocks: rank.stocks, eligible: rank.eligible, market: rank.market, pickFrom: allowed ? { name: this.pickName, members: allowed.size, ranked: pool.length } : null },
       proven: { activity: Boolean(m.model.a && m.model.a.leads), direction: Boolean(m.model.d && m.model.d.leads), pays: Boolean(m.model.d && m.model.d.pays) },
       picks: picks.slice(0, PICKS),
@@ -644,7 +650,7 @@ class MorningTen {
     // the session's extra inputs, kept for learning later (not used by the model yet)
     if (oi && typeof this.docs.coldPut === "function") {
       try {
-        await this.docs.coldPut(INPUTS, rank.date, { date: rank.date, at: rec.preparedAt, futures: oi.board });
+        await this.docs.coldPut(INPUTS, /** @type {string} */ (rank.date), { date: rank.date, at: rec.preparedAt, futures: oi.board });
       } catch (_) {
         /* a log that could not be written costs the list nothing */
       }
@@ -725,7 +731,7 @@ class MorningTen {
   /** Older lists keep each pick's essentials and outcome only; lists beyond a year are dropped. */
   _tidy() {
     const all = [...this._lists()].sort((a, b) => (a.id < b.id ? 1 : -1));
-    const slim = [];
+    /** @type {import("./types/records").Item[]} */ const slim = [];
     all.slice(KEEP_FULL, KEEP_LISTS).forEach((rec) => {
       if (rec.slim) return;
       slim.push({ ...rec, groups: undefined, details: undefined, slim: true, cues: rec.cues ? { headline: rec.cues.headline, gapPct: rec.cues.gapPct, lean: rec.cues.lean, at: rec.cues.at } : null, reserves: [], picks: rec.picks.map((/** @type {ListPick} */ p) => ({ symbol: p.symbol, sector: p.sector, rank: p.rank, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, low68Pct: p.low68Pct, high68Pct: p.high68Pct, lean: p.lean, leanProven: p.leanProven, plan: p.plan, outcome: p.outcome || null })) });
@@ -838,7 +844,7 @@ class MorningTen {
   async _withoutFlagged(/** @type {List} */ rec, /** @type {string} */ trigger, /** @type {string} */ today) {
     const flagged = (/** @type {string[]} */ list) => list.filter((s) => this.flagOf && this.flagOf(s));
     if (!flagged([...rec.picks.map((/** @type {ListPick} */ p) => p.symbol), ...Object.keys(rec.details || {})]).length) return rec;
-    this.job.step = "preparing again (a stock came under surveillance)";
+    /** @type {NonNullable<MorningTen["job"]>} */ (this.job).step = "preparing again (a stock came under surveillance)";
     try {
       return await this.prepare({ trigger, forSession: today });
     } catch (err) {
@@ -975,7 +981,7 @@ class MorningTen {
   /** What the direction model has measured of itself, for the read-only report. */
   measured() {
     const m = this.record();
-    const d = ((m && m.rows) || []).find((r) => r.id === "inplay:direction");
+    const d = ((m && m.rows) || []).find((/** @type {HolmRow} */ r) => r.id === "inplay:direction");
     if (!d) return null;
     return { version: m.version, at: m.at, dates: d.dates, hitPct: d.hitPct, driftHitPct: d.driftHitPct, netPct: d.netPct, tNet: d.tNet, overPct: d.overPct ?? null, tOver: d.tOver ?? null, picks: Boolean(d.picks), verdict: d.verdict, fill: d.fill || null, weakest: d.weakest || null };
   }
@@ -987,11 +993,11 @@ class MorningTen {
     const sideOf = (/** @type {ListPick} */ p) => (p.lean === "up" ? "long" : p.lean === "down" ? "short" : null);
     const rows = rec.picks.map((/** @type {Shape} */ p) => ({ symbol: p.symbol, side: sideOf(p), rank: p.rank }));
     for (const p of Object.values(rec.details || {})) rows.push({ symbol: p.symbol, side: sideOf(p), more: true });
-    /** @type {{ date: string, side: string, net: number }[]} */ const done = [];
+    /** @type {{ date: string, side: string | null, net: number }[]} */ const done = [];
     for (const l of this._lists())
       if (l.outcome) for (const p of l.picks) if (p.outcome && sideOf(p) && num(p.outcome.fillPct)) done.push({ date: l.session, side: sideOf(p), net: (p.lean === "up" ? 1 : -1) * p.outcome.fillPct - COSTS.roundTripPct() });
-    const of = (/** @type {(x: { date: string, side: string, net: number }) => boolean} */ f) => O.recordOf(done.filter(f), "%");
-    return { id: "ten", name: "Ten at 8 AM", rows, record: { all: of(() => true), long: of((/** @type {{ date: string, side: string, net: number }} */ x) => x.side === "long"), short: of((/** @type {{ date: string, side: string, net: number }} */ x) => x.side === "short") } };
+    const of = (/** @type {(x: { date: string, side: string | null, net: number }) => boolean} */ f) => O.recordOf(/** @type {Parameters<typeof O.recordOf>[0]} */ (done.filter(f)), "%");
+    return { id: "ten", name: "Ten at 8 AM", rows, record: { all: of(() => true), long: of((/** @type {{ date: string, side: string | null, net: number }} */ x) => x.side === "long"), short: of((/** @type {{ date: string, side: string | null, net: number }} */ x) => x.side === "short") } };
   }
 
   view(/** @type {{ group?: string }} */ { group = "" } = {}) {
@@ -1004,11 +1010,11 @@ class MorningTen {
     const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
     const own = gp ? { ...full, picks: gp.picks, reserves: [], group: { id: gp.id, name: gp.name, members: gp.members, ranked: gp.ranked } } : full;
     const marked = own ? markWith(this.oneList, own.picks, session) : null; // the kept record stays as it was published
-    const rec = own ? { ...own, picks: marked.rows } : own;
+    const rec = own ? { ...own, picks: /** @type {NonNullable<typeof marked>} */ (marked).rows } : own;
     const m = this.record();
     const trading = this.isTradingDay(today);
     const min = istMin(now);
-    const safe = (/** @type {() => Result} */ f) => {
+    const safe = (/** @type {() => unknown} */ f) => {
       try {
         return f();
       } catch (_) {
@@ -1029,7 +1035,7 @@ class MorningTen {
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening, once the day's histories are in, and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
       record: this.summary(),
       model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, peopled: m.peopled || null, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
-      stores: { daily: safe(() => this.daily.status()), wide: this.wide ? safe(() => this.wide.status()) : null },
+      stores: { daily: safe(() => this.daily.status()), wide: this.wide ? safe(() => /** @type {WideHistory} */ (this.wide).status()) : null },
       job: this.job ? { ...this.job } : null,
       error: this.lastError,
       note: NOTE,
@@ -1044,7 +1050,7 @@ class MorningTen {
     const gid = G.cleanGroup(group);
     const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
     const marked = full ? markWith(this.oneList, gp ? gp.picks : full.picks, session) : null;
-    const rec = full ? { ...full, picks: marked.rows } : full;
+    const rec = full ? { ...full, picks: /** @type {NonNullable<typeof marked>} */ (marked).rows } : full;
     const m = this.record();
     const s = this.summary();
     return {
@@ -1086,17 +1092,17 @@ module.exports = { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, VERSION,
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["record"]>>["model"]>} RecordModel */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} Day */
-/** @typedef {{ symbol: string, close?: number, usualRangePct?: number, expRangePct?: number, low68Pct?: number, high68Pct?: number, rangeX?: number, lean: string | null, pUp?: number | null, leanHitPct?: null, shapeUsed?: boolean, facts?: Facts, pushesA?: { id: string, name: string, push: number }[], pushesD?: { id: string, name: string, push: number }[], leanStrength?: number, sector?: string, levels?: Levels, range?: RangeT | null, zones?: { resistances: Resistance[], supports: Resistance[], measured: boolean } | null, trend?: Trend, next?: null, delivery?: null, oi?: Oi | null, beta?: number, events?: string[], plan?: { upAbove: number, downBelow: number, note: string }, reasons?: string[], rank?: number, leanProven?: boolean, expOpen?: { price: number, gapPct: number, beta: number }, outcome?: Outcome }} Shape */
-/** @typedef {{ date: string, open: number, high: number, low: number, prevClose: number, movePct: number, gapPct: number, rangePct: number, rangeX: number, volumeX: number, closeAt: number, narrow7: boolean, inside: boolean, breakout: string | null, weekPct: number, monthPct: number, in20: number, above50: boolean, volPct: number }} Facts */
+/** @typedef {{ symbol: string, close?: number, usualRangePct?: number, expRangePct?: number, low68Pct?: number, high68Pct?: number, rangeX?: number, lean: string | null, pUp?: number | null, leanHitPct?: number | null, shapeUsed?: boolean, facts?: Facts, pushesA?: { id: string, name: string, push: number }[], pushesD?: { id: string, name: string, push: number }[], leanStrength?: number, sector?: string, levels?: Levels | null, range?: RangeT | null, zones?: { resistances: Resistance[], supports: Resistance[], measured: boolean } | null, trend?: Trend | null, next?: Next1 | null, delivery?: Deliv | null, oi?: Oi | null, beta?: number, events?: string[], plan?: { upAbove: number, downBelow: number, note: string } | null, reasons?: string[], rank?: number, leanProven?: boolean, expOpen?: { price: number, gapPct: number, beta: number }, outcome?: Outcome }} Shape */
+/** @typedef {{ date: string, open: number, high: number, low: number, prevClose: number, movePct: number, gapPct: number, rangePct: number, rangeX: number, volumeX: number | null, closeAt: number, narrow7: boolean, inside: boolean, breakout: string | null, weekPct: number, monthPct: number, in20: number, above50: boolean, volPct: number }} Facts */
 /** @typedef {{ high: number, low: number, close: number, pivot: number, r1: number, s1: number, r2: number, s2: number, high20: number, low20: number }} Levels */
 /** @typedef {{ from?: number, fromWhat?: string, high?: { half: number, p68: number, p90: number }, low?: { half: number, p68: number, p90: number }, proven?: boolean, method?: string, available?: boolean, forSession?: string }} RangeT */
-/** @typedef {{ price: number, awayPct: number, names: string[], proven: boolean, holdPct: number | null, mirrorPct: number | null }} Resistance */
-/** @typedef {{ state: string, agree: number, of: number, age: number, changePct: number, change: string }} Trend */
-/** @typedef {{ future: string, expiry: string, oi: number, oiPct: number, oiWeekPct: number, pricePct: number, label: string, note: string, side: string }} Oi */
+/** @typedef {{ price: number, awayPct: number, names: string[], proven: boolean, holdPct: number | null | undefined, mirrorPct: number | null }} Resistance */
+/** @typedef {{ state: string, agree: number | null, of: number | null, age: number | null, changePct: number | null, change: string, plain?: boolean }} Trend */
+/** @typedef {{ future: string, expiry: string, oi: number, oiPct: number | null, oiWeekPct: number | null, pricePct: number | null, label?: string, note?: string, side?: string, worth?: string }} Oi */
 /** @typedef {{ open: number, high: number, low: number, close: number, rangePct: number, ocPct: number, leanRight: boolean | null, inBand: boolean, upBroke: boolean, downBroke: boolean, fillPct?: number }} Outcome */
-/** @typedef {{ docs: FileDocs, market?: MarketService | null, daily: LongHistory, wide?: WideHistory | null, universe: () => string[], pickFrom?: (() => unknown) | null, pickName?: string, pickId?: string, groups?: (() => object[]) | null, bench?: () => unknown, delivery: DeliveryStore | null, events?: (() => unknown) | null, isTradingDay?: (d: string) => boolean, kiteOn?: () => boolean, onChange?: ((name: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, market?: MarketService | null, daily: LongHistory, wide?: WideHistory | null, universe: () => string[], pickFrom?: (() => string[] | null) | null, pickName?: string, pickId?: string, groups?: (() => GroupDef[] | null) | null, bench?: () => Bench | null, delivery: DeliveryStore | null, events?: (() => Filed | Promise<Filed>) | null, isTradingDay?: (d: string) => boolean, kiteOn?: () => boolean, onChange?: ((name?: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ id: string, session: string, layer?: string, model?: string, stage: string, preparedAt?: string, trigger?: string, barsTo?: string, stale?: boolean, universe: Universe, proven: { activity?: boolean, direction?: boolean, pays?: boolean }, picks: Shape[], reserves?: Shape[], cues?: CuesOut | ListCues | null, publishedAt?: string | null, outcome?: Outcome2 | null, groups?: GroupListsGroups | ListGroups, details?: GroupListsDetails | ListDetails }} Rec */
-/** @typedef {{ stocks?: number, eligible?: number, market?: MarketService, pickFrom?: { name: string, members: number, ranked: number } | null }} Universe */
+/** @typedef {{ stocks?: number, eligible?: number, market?: unknown, pickFrom?: { name: string, members: number, ranked: number } | null }} Universe */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["_lists"]>>[number]["picks"]>[number] & { outcome?: Outcome | null, agree?: StatusOfOut }} ListPick */
 /** @typedef {NonNullable<Awaited<ReturnType<MorningTen["_cues"]>>> & { refreshed?: boolean }} CuesOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["_lists"]>>[number]["cues"]> & { refreshed?: boolean }} ListCues */
@@ -1120,17 +1126,22 @@ module.exports = { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, VERSION,
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<MorningTen["_lists"]>>[number]["details"]>["S21"]>} ListDetailsS21 */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<MorningTen["_lists"]>>[number]["details"]>["S33"]>} ListDetailsS33 */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["_lists"]>>[number]["details"]> & { INDUSINDBK?: ListDetailsINDUSINDBK, ICICIBANK?: ListDetailsICICIBANK, KOTAKBANK?: ListDetailsKOTAKBANK, S32?: ListDetailsS32, S20?: ListDetailsS20, S38?: ListDetailsS38, S37?: ListDetailsS37, S34?: ListDetailsS34, S35?: ListDetailsS35, S21?: ListDetailsS21, S33?: ListDetailsS33 }} ListDetails */
-/** @typedef {{ symbol: string, days: Day[], shapes: Map<string, number[]> | null, lastShape: null, moves?: Map<string, number> }} Stock */
+/** @typedef {{ symbol: string, days: Day[], shapes: Map<string, number[]> | null, lastShape: number[] | null, moves?: Map<string, number> }} Stock */
 /** @typedef {NonNullable<Awaited<ReturnType<MorningTen["_load"]>>>} LoadOut */
 /** @typedef {{ symbol: string, future: string, token: number, expiry: string, last: number, oi: number }} Shape2 */
-/** @typedef {{ available: boolean, range: { model: { leader: string, lines: { adr: object }, har: { har: null, hargap: null } } } }} Bench */
-/** @typedef {{ bench: Bench, oi: { board: ((string | number)[])[], picks: Map<string, Oi>, at: string }, market: MarketService, evs: null, session: string }} DetailArgs */
+/** @typedef {import("./market/callcard").Bench} Bench */
+/** @typedef {{ bench: Bench | null, oi: { board: ((string | number)[])[], picks: Map<string, Oi>, at: string } | null, market: Map<string, number>, evs: Filed | null, session: string, leanProven?: boolean }} DetailArgs */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<MorningTen["_load"]>>>["stocks"]>[number]} LoadStock */
 /** @typedef {NonNullable<ReturnType<MorningTen["_lists"]>>[number] & { slim?: boolean }} List */
 /** @typedef {{ stocks: number, kept: number, sessions: number, to: string, membership?: string, running?: boolean, job?: null }} Result */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["groupPicks"]>>["picks"]>[number]} GroupPicksPick */
 /** @typedef {{ name: string, group: string, members: number, ranked: number, symbols: string[] }} Group */
-/** @typedef {{ scored: number, session: string, picks: number, busy?: undefined }} NightResult */
-/** @typedef {{ available?: boolean, at?: string, kite?: boolean, headline?: string, lean?: { word: string, agreement: number, firm: boolean }, gapPct?: number, open?: { label: string, basis: string, expected: number }, gift?: boolean, sectors?: { sector: string, bias: string, why: string }[], cautions?: unknown[], markets?: MarketService[], reason?: undefined, refreshed?: boolean, type?: string, items?: Items }} CuesResult */
+/** @typedef {{ scored?: number, session?: string, picks?: number, busy?: boolean }} NightResult */
+/** @typedef {{ available?: boolean, at?: string, kite?: boolean, headline?: string, lean?: { word: string, agreement: number, firm: boolean } | null, gapPct?: number | null, open?: { label: string, basis: string, expected: number } | null, gift?: boolean, sectors?: { sector: string, bias: string, why: string }[], cautions?: unknown[], markets?: unknown[], reason?: string, refreshed?: boolean, type?: string, items?: Items }} CuesResult */
 /** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: { name: object, value: object, change: object, as_of: object, read: object } }} Items */
-/** @typedef {{ sessions: number, note: string, from?: string, to?: string, rangePct?: number, allRangePct?: number, wider?: number, compared?: number, inBandPct?: number, leanCalls?: number, leanRightPct?: number | null, leanAnyPct?: number | null, days?: Outcome2[] }} SummaryResult */
+/** @typedef {{ sessions: number, note: string, from?: string, to?: string, rangePct?: number, allRangePct?: number | null, wider?: number, compared?: number, inBandPct?: number | null, leanCalls?: number, leanRightPct?: number | null, leanAnyPct?: number | null, days?: Outcome2[] }} SummaryResult */
+/** @typedef {{ direction: string | null, probability: number | null, proven: boolean, layer: string }} Next1 the call card's read of the next day */
+/** @typedef {{ pct: number | null, avgPct: number | null | undefined, vsAvg: number | null | undefined, asOf: string | undefined, reading: string | null }} Deliv */
+/** @typedef {{ id: string, name: string, group: string, symbols: string[], oneSector?: boolean }} GroupDef one stock group (market/groups.js) */
+/** @typedef {Parameters<typeof eventsOn>[0]} Filed the calendar eventsOn reads */
+/** @typedef {InstanceType<typeof import("./members").Members>} Members */

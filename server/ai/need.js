@@ -63,7 +63,7 @@ const lower = (/** @type {string} */ s) => String(s || "").replace(/^./, (c) => 
  * @param changePct       today's move in %;  usualPct the stock's usual daily range in %
  * @param volumePace      volume against the usual by this time
  */
-function newsNeed(/** @type {{ decisionNeeded?: boolean, newsAgeMin?: number | null, changePct?: number | null, usualPct?: number | null, volumePace?: number | null, event?: string | null }} */ { decisionNeeded = false, newsAgeMin = null, changePct = null, usualPct = null, volumePace = null, event = null } = {}) {
+function newsNeed(/** @type {{ decisionNeeded?: boolean, newsAgeMin?: number | null, changePct?: number | null, usualPct?: number | null, volumePace?: number | null, event?: CardEvent | null }} */ { decisionNeeded = false, newsAgeMin = null, changePct = null, usualPct = null, volumePace = null, event = null } = {}) {
   const fresh = num(newsAgeMin) && newsAgeMin < 30;
   if (fresh) return { need: false, why: [], skip: "The news was read less than half an hour ago." };
   /** @type {string[]} */ const why = [];
@@ -88,17 +88,17 @@ function factsKey(/** @type {Card} */ card) {
  * Returns { helps: "yes"|"no"|"unknown", n, note }
  * @returns {AiVerdictResult}
  */
-function aiVerdict(/** @type {unknown[]} */ byAi = []) {
-  const of = (/** @type {string} */ id) => byAi.find((g) => g.id === id) || { n: 0, avgR: null };
+function aiVerdict(/** @type {Graded[]} */ byAi = []) {
+  const of = (/** @type {string} */ id) => byAi.find((g) => g.id === id) || /** @type {Graded} */ ({ n: 0, avgR: null });
   const take = of("take");
   const other = [of("wait"), of("avoid")].filter((g) => g.n > 0);
   const n = take.n + other.reduce((s, g) => s + g.n, 0);
   const otherN = other.reduce((s, g) => s + g.n, 0);
   if (n < JUDGE_MIN || take.n < 8 || otherN < 8) return { helps: "unknown", n, note: `${n} settled call${n === 1 ? "" : "s"} carry an AI answer; ${JUDGE_MIN} are needed (at least 8 "take" and 8 "wait" or "avoid") before the AI is judged.` };
-  const otherAvg = other.reduce((s, g) => s + g.avgR * g.n, 0) / otherN;
-  const gap = Math.round((take.avgR - otherAvg) * 100) / 100;
+  const otherAvg = other.reduce((s, g) => s + Number(g.avgR) * g.n, 0) / otherN;
+  const gap = Math.round((Number(take.avgR) - otherAvg) * 100) / 100;
   const errs = [take, ...other].map((g) => g.se);
-  const error = errs.every((x) => typeof x === "number") ? Math.sqrt(take.se ** 2 + other.reduce((s, g) => s + ((g.n / otherN) * g.se) ** 2, 0)) : null;
+  const error = errs.every((x) => typeof x === "number") ? Math.sqrt(Number(take.se) ** 2 + other.reduce((s, g) => s + ((g.n / otherN) * Number(g.se)) ** 2, 0)) : null;
   if (gap > 0 && (error === null || gap <= 2 * error)) return { helps: "unknown", n, gap, note: `Calls the AI said "take" to are ahead by ${gap}R each over ${n} settled calls, but a gap that size can still be luck.` };
   return gap > 0
     ? { helps: "yes", n, gap, note: `Calls the AI said "take" to made ${gap}R more each than the ones it said "wait" or "avoid" to (${n} settled calls).` }
@@ -125,7 +125,7 @@ class NeedGate {
     this._rec = null;
     this._open = 0; // automatic requests in flight: the spend guard lets "need" through only while this is above zero
     /** @type {Map<string, { at: number, key: string }>} */ this._last = new Map(); // "kind|symbol" -> { at, key }
-    this._recent = []; // times of the newest automatic requests (the breaker's window)
+    /** @type {number[]} */ this._recent = []; // times of the newest automatic requests (the breaker's window)
     this._rev = 0;
   }
 
@@ -173,7 +173,7 @@ class NeedGate {
       gapMin: patch.gapMin === undefined || !(Number(patch.gapMin) >= 5) ? cur.gapMin : Math.min(240, Math.round(Number(patch.gapMin))),
       limitUsd: patch.limitUsd === undefined ? cur.limitUsd : lim(patch.limitUsd, 10000),
       limitChosen: Boolean(cur.limitChosen) || patch.limitUsd !== undefined,
-      limitCalls: patch.limitCalls === undefined ? cur.limitCalls : lim(patch.limitCalls, 100000) === null ? null : Math.round(lim(patch.limitCalls, 100000)),
+      limitCalls: patch.limitCalls === undefined ? cur.limitCalls : lim(patch.limitCalls, 100000) === null ? null : Math.round(/** @type {number} */ (lim(patch.limitCalls, 100000))),
       by,
       at: new Date(this.now()).toISOString(),
     };
@@ -240,7 +240,7 @@ class NeedGate {
     }
     this._recent.push(now);
     this._last.set(`${kind}|${symbol}`, { at: now, key });
-    if (this._last.size > 400) this._last.delete(this._last.keys().next().value);
+    if (this._last.size > 400) this._last.delete(/** @type {string} */ (this._last.keys().next().value));
     this._open += 1;
     return true;
   }
@@ -322,7 +322,7 @@ module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS,
 /** @typedef {import("../market/standing").StandingOut} StandingOut */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("./engine").PaidTodayOut} PaidTodayOut */
-/** @typedef {{ symbol: string, at?: string, available: boolean, reason?: string, core?: CoreRow[], rule?: string, grade: string, action?: string, score: number, max?: number, headline?: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], state?: string, stand?: StandingOut, side?: string, last: number, facts: Facts, setup: CoreRow | null, losing?: null, alone?: boolean, setupsNote?: string, plan: Plan, odds?: Odds, size: Size, gate?: { allowed: boolean, reasons: { level: string, text: string }[] }, clock: Clock, event: string | null, ai?: null, callId: string, record?: RecordT, management?: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket?: Ticket, margin?: null }} Card */
+/** @typedef {{ symbol: string, at?: string, available: boolean, reason?: string, core?: CoreRow[], rule?: string, grade: string, action?: string, score: number, max?: number, headline?: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], state?: string, stand?: StandingOut, side?: string, last: number, facts: Facts, setup: CoreRow | null, losing?: null, alone?: boolean, setupsNote?: string, plan: Plan, odds?: Odds, size: Size, gate?: { allowed: boolean, reasons: { level: string, text: string }[] }, clock: Clock, event: CardEvent | null, ai?: null, callId: string, record?: RecordT, management?: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket?: Ticket, margin?: null }} Card */
 /** @typedef {{ id: string, name: string, what: string, proof: string, why?: string }} CoreRow */
 /** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct?: number, changePct?: number, gapPct?: number, usualPct?: number, rsi5?: number | null, marketLean: number, dailyTrend?: string, rr: number, spreadR?: number | null, chaseR?: number }} Facts */
 /** @typedef {{ side: string, entry: number, stop: number, target: number, protectAt?: number, tickSize?: number, riskPerShare?: number, riskPct: number, rr: number, source: string, entryNote?: string, holdMin?: number | null }} Plan */
@@ -336,6 +336,8 @@ module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS,
 /** @typedef {{ docs: FileDocs, paidOk?: () => boolean, verdict?: (() => AiVerdictOut) | null, spent?: (() => PaidTodayOut) | null, onTrip?: ((why: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<NeedGate["note"]>>} NoteOut */
 /** @typedef {{ limitUsd?: number | null, on?: boolean, gapMin?: number, limitCalls?: string | number | null }} Patch */
-/** @typedef {{ kind: string, symbol: string, why: string, auto: boolean, provider: string, model?: string, name?: string, usage?: Usage, ms: number, ok?: boolean, error?: string }} Shape */
+/** @typedef {{ kind: string, symbol: string, why: string, auto: boolean, provider: string, model?: string, name?: string, usage?: Partial<Usage>, ms: number, ok?: boolean, error?: string }} Shape */
 /** @typedef {{ input: number, output: number, cacheRead: number, searches?: number }} Usage */
 /** @typedef {{ helps: string, n: number, note: string, gap?: number }} AiVerdictResult */
+/** @typedef {{ level: string, text: string }} CardEvent */
+/** One group of the review's calls, by what the AI said. @typedef {{ id?: string, n: number, avgR: number | null, se?: number | null }} Graded */

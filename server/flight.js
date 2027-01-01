@@ -67,9 +67,9 @@ const COLS = ["t", "last", "bid", "ask", "buyersPct", "bookPressure", "exitPress
 /** @type {Record<string, string | number | boolean>} */ const DEFAULTS = { aiMode: "change", aiDailyCap: 30, notify: true };
 const AI_MODES = ["change", "ask", "off"];
 
-const { num, r2, istDate } = require("./figures");
+const { num, r2, istDate, with2 } = require("./figures");
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const rs = (/** @type {number | null | undefined} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const rs = (/** @type {number | null | undefined} */ x) => (num(x) ? `₹${with2(Number(x))}` : "—");
 const signed = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 
 class FlightError extends Error {
@@ -320,7 +320,7 @@ class FlightDeck extends EventEmitter {
     rec.flights[id] = flight;
     const pos = { symbol: row.symbol, side, qty: Math.abs(row.quantity), avg: row.average, entryAt, product: row.product };
     /** @type {Slot} */ const slot = { key, id, token: row.token || null, exchange: row.exchange, ...pos, memory: /** @type {Memory} */ (/** @type {unknown} */ (newMemory(pos))), ctx: { at: 0, bars: [], levels: [], pulse: null, news: null, liveCall: null }, tick: null, advice: null, lookAt: 0, snapAt: 0, ai: flight.ai.length ? flight.ai[flight.ai.length - 1] : null, aiAt: 0, notifiedAt: 0, flight, release: null, daily: [], dailyAt: 0, map: null, levels: flight.levels.length ? flight.levels[flight.levels.length - 1] : null, levelsAt: flight.levels.length ? flight.levels[flight.levels.length - 1].at : 0, levelsBusy: false };
-    if (!slot.token && typeof this.market._token === "function") slot.token = this.market._token(row.symbol);
+    if (!slot.token && typeof this.market._token === "function") slot.token = this.market._token(row.symbol) ?? null;
     if (slot.token && typeof this.market.followBook === "function") slot.release = this.market.followBook(slot.token);
     this.slots.set(key, slot);
     if (!flight.events.length) this._event(slot, "entry", { text: `${side === "long" ? "Bought" : "Sold short"} ${slot.qty} at ${rs(slot.avg)}.${now - entryAt > 90000 ? ` (On the board from ${clock(now)}.)` : ""}`, price: slot.avg }, entryAt);

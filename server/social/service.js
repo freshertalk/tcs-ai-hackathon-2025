@@ -204,13 +204,13 @@ class SocialService extends EventEmitter {
 
   async _indexNow() {
     if (this._index && this.now() - this._index.at < 6 * 3600000) return this._index.idx;
-    let list = [];
+    /** @type {import("../market/service").ListRow[]} */ let list = [];
     try {
       list = this.market && this.market.instruments ? await this.market.instruments() : [];
     } catch (_) {
       list = [];
     }
-    const idx = buildIndex(list.filter((/** @type {{ s: string, n: string, k: string }} */ x) => x.k !== "INDEX"));
+    const idx = buildIndex(list.filter((x) => x.k !== "INDEX"));
     this._index = { at: this.now(), idx };
     return idx;
   }

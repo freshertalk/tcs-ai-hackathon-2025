@@ -84,7 +84,7 @@ const BRIEF_SCHEMA = {
 };
 
 const SECTOR_IDS = ["banks", "it", "pharma", "auto", "metals", "energy", "power", "fmcg", "realty", "telecom", "infra", "defence", "psu", "cement", "aviation", "chemicals"];
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).slice(0, n);
 
 class SocialAI {
   constructor(/** @type {AiService} */ ai) {
@@ -100,7 +100,7 @@ class SocialAI {
     return this.models().length > 0;
   }
 
-  async _ask(/** @type {string} */ model, /** @type {string} */ system, /** @type {string} */ user, /** @type {unknown} */ schema, /** @type {unknown} */ maxTokens, /** @type {unknown} */ fresh = false) {
+  async _ask(/** @type {Model} */ model, /** @type {string} */ system, /** @type {string} */ user, /** @type {Schema} */ schema, /** @type {number} */ maxTokens, /** @type {boolean} */ fresh = false) {
     const r = await clientFor(this.ai, model, 90000).ask({ system, user, schema, maxTokens, effort: "low", fresh });
     return r.data;
   }
@@ -110,25 +110,25 @@ class SocialAI {
    * @param items - [{ id, title, text, source, at }] (the rules already found them market-related)
    * Returns { results: Map(id → reading), used: [{ model, items, ok, error }] }
    */
-  async organise(/** @type {unknown} */ items, /** @type {{ batch?: unknown }} */ { batch = 8 } = {}) {
+  async organise(/** @type {Item[]} */ items, /** @type {{ batch?: number }} */ { batch = 8 } = {}) {
     const models = this.models();
     const results = new Map();
-    const used = [];
+    /** @type {Used[]} */ const used = [];
     if (!models.length || !items.length) return { results, used };
     const batches = [];
     for (let i = 0; i < items.length; i += batch) batches.push(items.slice(i, i + batch));
-    const one = async (/** @type {unknown} */ b) => {
+    const one = async (/** @type {Item[]} */ b) => {
       const user = `Items (JSON):\n${JSON.stringify(outside(b.map((x) => ({ id: x.id, source: x.source, at: x.at, title: x.title, text: str(x.text, 500) }))))}`;
       for (const m of models) {
         try {
           const d = await this._ask(m, ITEM_SYSTEM, user, ITEM_SCHEMA, 6000);
           for (const x of Array.isArray(d && d.items) ? d.items : []) {
-            if (!b.some((/** @type {number} */ y) => y.id === x.id)) continue;
+            if (!b.some((y) => y.id === x.id)) continue;
             results.set(x.id, {
               relevant: Boolean(x.relevant),
               summary: str(x.summary, 240),
-              symbols: (Array.isArray(x.symbols) ? x.symbols : []).map((s) => str(s, 20).toUpperCase().replace(/[^A-Z0-9&-]/g, "")).filter(Boolean).slice(0, 6),
-              sectors: (Array.isArray(x.sectors) ? x.sectors : []).map((s) => str(s, 20).toLowerCase()).filter((s) => SECTOR_IDS.includes(s)).slice(0, 4),
+              symbols: (Array.isArray(x.symbols) ? x.symbols : []).map((/** @type {unknown} */ s) => str(s, 20).toUpperCase().replace(/[^A-Z0-9&-]/g, "")).filter(Boolean).slice(0, 6),
+              sectors: (Array.isArray(x.sectors) ? x.sectors : []).map((/** @type {unknown} */ s) => str(s, 20).toLowerCase()).filter((/** @type {string} */ s) => SECTOR_IDS.includes(s)).slice(0, 4),
               event: str(x.event, 20),
               sentiment: ["bullish", "bearish", "neutral"].includes(x.sentiment) ? x.sentiment : "neutral",
               impact: ["high", "medium", "low"].includes(x.impact) ? x.impact : "low",
@@ -139,7 +139,7 @@ class SocialAI {
           used.push({ model: m.name, items: b.length, ok: true });
           return;
         } catch (err) {
-          used.push({ model: m.name, items: b.length, ok: false, error: str(err && err.message, 160) });
+          used.push({ model: m.name, items: b.length, ok: false, error: str(err && /** @type {Error} */ (err).message, 160) });
         }
       }
     };
@@ -148,7 +148,7 @@ class SocialAI {
   }
 
   /** The brief over the organised items: the default model (a fallback when it fails). */
-  async brief(/** @type {unknown} */ items, /** @type {unknown} */ tally, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
+  async brief(/** @type {Item[]} */ items, /** @type {unknown} */ tally, /** @type {{ fresh?: boolean }} */ { fresh = false } = {}) {
     const models = this.models();
     if (!models.length || !items.length) return null;
     const user = `The desk's tally (mentions, net sentiment):\n${JSON.stringify(tally)}\n\nOrganised items (newest first):\n${JSON.stringify(outside(items.slice(0, 60)))}`;
@@ -158,11 +158,11 @@ class SocialAI {
         return {
           headline: str(d.headline, 240),
           mood: ["risk_on", "risk_off", "mixed"].includes(d.mood) ? d.mood : "mixed",
-          themes: (d.themes || []).slice(0, 6).map((x) => ({ title: str(x.title, 100), detail: str(x.detail, 400) })),
-          watch: (d.watch || []).slice(0, 10).map((x) => ({ symbol: str(x.symbol, 20).toUpperCase(), direction: ["up", "down", "unclear"].includes(x.direction) ? x.direction : "unclear", why: str(x.why, 300) })),
-          sectors: (d.sectors || []).slice(0, 8).map((x) => ({ sector: str(x.sector, 60), bias: ["tailwind", "headwind", "watch"].includes(x.bias) ? x.bias : "watch", why: str(x.why, 300) })),
-          risks: (d.risks || []).slice(0, 6).map((x) => str(x, 300)),
-          checklist: (d.checklist || []).slice(0, 6).map((x) => str(x, 300)),
+          themes: (d.themes || []).slice(0, 6).map((/** @type {any} */ x) => ({ title: str(x.title, 100), detail: str(x.detail, 400) })),
+          watch: (d.watch || []).slice(0, 10).map((/** @type {any} */ x) => ({ symbol: str(x.symbol, 20).toUpperCase(), direction: ["up", "down", "unclear"].includes(x.direction) ? x.direction : "unclear", why: str(x.why, 300) })),
+          sectors: (d.sectors || []).slice(0, 8).map((/** @type {any} */ x) => ({ sector: str(x.sector, 60), bias: ["tailwind", "headwind", "watch"].includes(x.bias) ? x.bias : "watch", why: str(x.why, 300) })),
+          risks: (d.risks || []).slice(0, 6).map((/** @type {unknown} */ x) => str(x, 300)),
+          checklist: (d.checklist || []).slice(0, 6).map((/** @type {unknown} */ x) => str(x, 300)),
           by: m.name,
         };
       } catch (_) {
@@ -180,3 +180,7 @@ module.exports = { SocialAI };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {ReturnType<typeof team>["models"][number]} Model */
+/** @typedef {import("./client").Schema} Schema */
+/** A post or headline. @typedef {{ id: string, title?: string, text?: string, source?: string, at?: string }} Item */
+/** @typedef {{ model: string, items: number, ok: boolean, error?: string }} Used */

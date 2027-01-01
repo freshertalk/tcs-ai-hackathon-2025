@@ -64,8 +64,8 @@ function insights(/** @type {RetroDaysDay[]} */ days = []) {
   let peak = 0;
   let drawdown = 0;
   const equity = traded.map((d) => {
-    cum += d.booked;
-    run = d.booked > 0 ? (run > 0 ? run + 1 : 1) : d.booked < 0 ? (run < 0 ? run - 1 : -1) : 0;
+    cum += Number(d.booked);
+    run = Number(d.booked) > 0 ? (run > 0 ? run + 1 : 1) : Number(d.booked) < 0 ? (run < 0 ? run - 1 : -1) : 0;
     bestRun = Math.max(bestRun, run);
     worstRun = Math.min(worstRun, run);
     peak = Math.max(peak, cum);
@@ -81,8 +81,8 @@ function insights(/** @type {RetroDaysDay[]} */ days = []) {
     trades: trades.length,
     net: r2(cum),
     winRate: pct(wins.length, trades.length),
-    greenDays: traded.filter((d) => d.booked > 0).length,
-    dayWinRate: pct(traded.filter((d) => d.booked > 0).length, traded.length),
+    greenDays: traded.filter((d) => Number(d.booked) > 0).length,
+    dayWinRate: pct(traded.filter((d) => Number(d.booked) > 0).length, traded.length),
     avgWin: wins.length ? r2(gain / wins.length) : null,
     avgLoss: losses.length ? r2(-loss / losses.length) : null,
     profitFactor: loss > 0 ? r2(gain / loss) : null,

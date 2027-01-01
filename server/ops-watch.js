@@ -36,7 +36,7 @@ class OpsWatch {
    * @param page       the private area's address, for "open … and log in"
    * @param freeBytes  () → free bytes where the data is kept
    */
-  constructor(/** @type {ConstructorArgs} */ { docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = /** @type {ConstructorArgs} */ ({})) {
     this.docs = docs;
     this.market = market;
     this.recorder = recorder;
@@ -52,10 +52,10 @@ class OpsWatch {
         const s = fs.statfsSync(dataDir);
         return s.bavail * s.bsize;
       });
-    this.index = null; // { day, traded, at }: has NIFTY 50 moved since 9:15, by its own quote? traded is null when it could not be read
+    /** @type {Index | null} */ this.index = null; // { day, traded, at }: has NIFTY 50 moved since 9:15, by its own quote? traded is null when it could not be read
     this.seenFrom = 0; // the first look of this session with stocks asked for: a stream that never spoke is counted from here
     // each check: undefined = cannot be said now, "" = in order, else what is wrong. `hold`: it must last this long before it is told
-    this.checks = [
+    /** @type {Check[]} */ this.checks = [
       { id: "closed", title: "The exchange looks closed", over: "The exchange is trading", level: "warn", read: (/** @type {number} */ t, /** @type {number} */ m) => this._closed(t, m) },
       { id: "feed", title: "Live prices have stopped", over: "Live prices are back", level: "danger", read: (/** @type {number} */ t, /** @type {number} */ m) => this._feed(t, m) },
       { id: "recorder", title: "The market is not being recorded", over: "The market is being recorded again", level: "warn", hold: RECORDER_MS, read: (/** @type {number} */ t, /** @type {number} */ m) => this._recorder(t, m) },
@@ -74,7 +74,7 @@ class OpsWatch {
     const t = this.now();
     const m = minuteOf(t);
     if (!this.isTradingDay(istDate(t)) || m < FROM || m >= TO) return [];
-    this.out = [];
+    /** @type {Said[]} */ this.out = [];
     this.changed = false;
     this._login(t, m);
     for (const c of this.checks) this._one(c, t, m);
@@ -82,7 +82,7 @@ class OpsWatch {
     return this.out;
   }
 
-  _one(/** @type {Shape} */ c, /** @type {number} */ t, /** @type {number} */ m) {
+  _one(/** @type {Check} */ c, /** @type {number} */ t, /** @type {number} */ m) {
     let wrong;
     try {
       wrong = c.read(t, m);
@@ -110,7 +110,7 @@ class OpsWatch {
     this._say({ id: c.id, level: c.level, title: c.title, body: wrong, over: false }, t);
   }
 
-  _say(/** @type {Shape} */ msg, /** @type {number} */ t) {
+  _say(/** @type {Msg} */ msg, /** @type {number} */ t) {
     const x = { ...msg, at: new Date(t).toISOString() };
     this.out.push(x);
     this.log.log(`[ops] ${x.title}: ${x.body}`);
@@ -136,7 +136,7 @@ class OpsWatch {
   }
 
   _live(/** @type {number} */ m) {
-    return m >= OPEN && m < CLOSE && Boolean(this.market) && this.market.mode() === "kite";
+    return m >= OPEN && m < CLOSE && Boolean(this.market) && /** @type {MarketService} */ (this.market).mode() === "kite";
   }
 
   /**
@@ -147,12 +147,12 @@ class OpsWatch {
   _exchange(/** @type {number} */ t, /** @type {number} */ m) {
     const tk = this.market && this.market.ticker;
     const day = istDate(t);
-    if (!tk || !this._live(m) || typeof this.market.quotes !== "function" || (tk.tickAt || 0) >= Date.parse(`${day}T09:15:00+05:30`)) return "";
+    if (!tk || !this._live(m) || typeof (/** @type {MarketService} */ (this.market).quotes) !== "function" || (tk.tickAt || 0) >= Date.parse(`${day}T09:15:00+05:30`)) return "";
     if (!this.index || this.index.day !== day || t - this.index.at >= MIN) {
       const was = this.index && this.index.day === day ? this.index : null;
       const mine = (this.index = { day, at: t, traded: was ? was.traded : undefined });
       Promise.resolve()
-        .then(() => this.market.quotes(["NIFTY 50"]))
+        .then(() => /** @type {MarketService} */ (this.market).quotes(["NIFTY 50"]))
         .then((r) => {
           const when = String(r.quotes["NIFTY 50"]?.time || "");
           mine.traded = when ? when.slice(0, 10) === day && when.slice(11, 16) >= "09:15" : null;
@@ -166,7 +166,7 @@ class OpsWatch {
   _closed(/** @type {number} */ t, /** @type {number} */ m) {
     if (!this._live(m)) return undefined;
     const shut = m >= OPEN + 5 && this._exchange(t, m) === "closed";
-    this.market.looksClosed = shut ? istDate(t) : "";
+    /** @type {MarketService} */ (this.market).looksClosed = shut ? istDate(t) : "";
     return shut ? "Nothing has traded since 9:15 and NIFTY 50 still stands at its last session, though the calendar has a trading day today. Look at nseindia.com. The desk goes on by itself when prices move." : "";
   }
 
@@ -221,13 +221,13 @@ class OpsWatch {
     this._dutyAt = t;
     const duties = this.supervisor.status().duties;
     const was = this.s.behind;
-    this.s.behind = Object.fromEntries(duties.filter((/** @type {Shape2} */ d) => d.state === "behind").map((/** @type {Shape2} */ d) => [d.id, was[d.id] || t]));
+    this.s.behind = Object.fromEntries(duties.filter((/** @type {Duty} */ d) => d.state === "behind").map((/** @type {Duty} */ d) => [d.id, was[d.id] || t]));
     if (JSON.stringify(was) !== JSON.stringify(this.s.behind)) this.changed = true;
-    const bad = duties.filter((/** @type {Shape2} */ d) => d.state === "failed" || t - (this.s.behind[d.id] || t) > OVERDUE_MS);
+    const bad = duties.filter((/** @type {Duty} */ d) => d.state === "failed" || t - (this.s.behind[d.id] || t) > OVERDUE_MS);
     this._dutyWas = bad.length
       ? `${bad
           .slice(0, 3)
-          .map((/** @type {Shape2} */ d) => `${d.name}: ${d.state === "failed" ? `failed (${String(d.lastError).slice(0, 100)})` : `waiting since ${new Date(this.s.behind[d.id] + IST).toISOString().slice(11, 16)} (${d.reason})`}`)
+          .map((/** @type {Duty} */ d) => `${d.name}: ${d.state === "failed" ? `failed (${String(d.lastError).slice(0, 100)})` : `waiting since ${new Date(this.s.behind[d.id] + IST).toISOString().slice(11, 16)} (${d.reason})`}`)
           .join("; ")}${bad.length > 3 ? `; and ${bad.length - 3} more` : ""}. It is tried again by itself: see ${this.page} → Automation.`
       : "";
     return this._dutyWas;
@@ -237,7 +237,7 @@ class OpsWatch {
   status() {
     return Object.entries(this.s.kinds)
       .filter(([, k]) => k.since && k.told)
-      .map(([id, k]) => ({ id, title: this.checks.find((c) => c.id === id).title, since: new Date(k.since).toISOString() }));
+      .map(([id, k]) => ({ id, title: /** @type {Check} */ (this.checks.find((c) => c.id === id)).title, since: new Date(k.since).toISOString() }));
   }
 }
 
@@ -249,6 +249,9 @@ module.exports = { OpsWatch, NAME };
 /** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
 /** @typedef {InstanceType<typeof import("./supervisor").Supervisor>} Supervisor */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs?: FileDocs | null, market?: MarketService | null, recorder?: Recorder | null, supervisor?: Supervisor | null, dataDir?: string, freeBytes?: null, isTradingDay?: (d: string) => boolean, tell?: (x: unknown) => Promise<void>, page?: string, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, title: string, over: string | boolean, level: string, read?: (t: number, m: number) => string | undefined, hold?: number, body?: string }} Shape */
-/** @typedef {{ id: string, name: string, state: string, lastError?: string, reason: string }} Shape2 */
+/** @typedef {{ docs?: (FileDocs & { unsaved?: () => { names: string[], error: unknown } | null }) | null, market?: MarketService | null, recorder?: Recorder | null, supervisor?: Supervisor | null, dataDir?: string, freeBytes?: (() => number) | null, isTradingDay?: (d: string) => boolean, tell?: (x: Said) => unknown, page?: string, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, title: string, over: string, level: string, read: (t: number, m: number) => string | undefined, hold?: number }} Check */
+/** @typedef {{ id: string, level: string, title: string, body: string, over: boolean }} Msg */
+/** @typedef {Msg & { at: string }} Said  a message as it is told */
+/** @typedef {{ day: string, at: number, traded: boolean | null | undefined }} Index */
+/** @typedef {{ id: string, name: string, state: string, lastError?: string, reason: string }} Duty */

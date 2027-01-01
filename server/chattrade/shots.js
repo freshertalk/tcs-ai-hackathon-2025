@@ -17,8 +17,8 @@
 
 const V = require("./validate");
 
-const { num } = require("../figures");
-const rs = (/** @type {unknown} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const { num, with2 } = require("../figures");
+const rs = (/** @type {unknown} */ x) => `₹${with2(Math.round(Number(x) * 100) / 100)}`;
 const fail = (/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 409) => Object.assign(new Error(message), { code, status });
 const DONE = new Set(["COMPLETE", "REJECTED", "CANCELLED"]);
 const WAITING = new Set(["OPEN", "TRIGGER PENDING", "PLACED", "MODIFIED", "OPEN PENDING", "MODIFY PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED"]);

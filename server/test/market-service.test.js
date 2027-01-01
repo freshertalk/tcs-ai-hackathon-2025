@@ -147,7 +147,9 @@ async function boot(extra = {}) {
   const made = createApp({
     dataDir: dir,
     buildDir: path.join(dir, "no-build"),
-    env: { SETUP_TOKEN: "tok" },
+    // the front guard turns visitors away while the event loop is behind (test/shield.test.js has its own tests): on a busy machine
+    // it did so in the middle of this file's sign-in, and a test about candles failed (1 Jan 2027)
+    env: { SETUP_TOKEN: "tok", SHIELD_LAG_MS: "600000", SHIELD_HARD_LAG_MS: "600000" },
     google: () => ({
       authUrl: ({ state, nonce: n }) => {
         nonce = n;
@@ -166,6 +168,7 @@ async function boot(extra = {}) {
     // than two seconds (a busy machine) would see that read in its log of what was sent to Zerodha
     flightWatch: false,
     liveBook: false,
+    disciplineWatch: false, // the same: its first look comes after five seconds
     now: () => clock.ms,
     ...extra,
   });
@@ -1589,7 +1592,9 @@ test("31 Dec 2026: a screen's first reads in one request: each as the same perso
   t.after(s.close);
   const q = ["/api/admin/market/status", "/api/admin/trading/status", "/api/admin/market/next-session"].map((p) => `p=${encodeURIComponent(p)}`).join("&");
   assert.equal((await s.request("GET", `/api/admin/reads?${q}`)).status, 401);
-  const r = await s.request("GET", `/api/admin/reads?${q}`, { cookie: s.admin });
+  // a read that is not ready in reads.js WAIT_MS is left out, and the page asks again: so does this test on a busy machine
+  let r = await s.request("GET", `/api/admin/reads?${q}`, { cookie: s.admin });
+  for (let i = 0; i < 5 && r.status === 200 && Object.keys(r.json.reads).length < 2; i += 1) r = await s.request("GET", `/api/admin/reads?${q}`, { cookie: s.admin });
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.json.reads).sort(), ["/api/admin/market/next-session", "/api/admin/market/status"]);
   const alone = (await s.request("GET", "/api/admin/market/status", { cookie: s.admin })).json;

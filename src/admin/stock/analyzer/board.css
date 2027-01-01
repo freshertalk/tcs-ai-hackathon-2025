@@ -539,6 +539,18 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* a phone: two in a row, each as tall as its words need; one below the other they pushed the conditions off the screen (1 Jan 2027) */
+@media (max-width: 620px) {
+  .cs-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cs-presets .adm-btn {
+    width: 100%;
+    height: auto;
+    white-space: normal;
+  }
+}
 .cs-saved {
   display: inline-flex;
   align-items: center;
@@ -595,6 +607,17 @@
   background: transparent;
   color: var(--ink-2);
   cursor: pointer;
+}
+@media (max-width: 620px) {
+  /* the condition's name and its cross on one line, what it asks for on the next: side by side, every field had a line of its own */
+  .cs-cond {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .cs-cond__b {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 .cs-bar {
   display: flex;

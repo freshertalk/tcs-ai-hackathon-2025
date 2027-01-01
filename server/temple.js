@@ -106,7 +106,7 @@ class Temple {
     const d = this.docs.read(NAME, null) || {};
     if (!Array.isArray(d.library)) d.library = [];
     if (d.source && d.source.kind === "file") {
-      if (d.source.fileName && !d.library.some((x) => x.fileName === d.source.fileName)) d.library.unshift({ id: crypto.randomBytes(6).toString("hex"), fileName: d.source.fileName, mime: d.source.mime, size: d.source.size || 0, label: d.source.label || "Uploaded audio", uploadedAt: d.source.uploadedAt || new Date(this.now()).toISOString(), setBy: d.source.setBy || "" });
+      if (d.source.fileName && !d.library.some((/** @type {ReadLibraryRow} */ x) => x.fileName === d.source.fileName)) d.library.unshift({ id: crypto.randomBytes(6).toString("hex"), fileName: d.source.fileName, mime: d.source.mime, size: d.source.size || 0, label: d.source.label || "Uploaded audio", uploadedAt: d.source.uploadedAt || new Date(this.now()).toISOString(), setBy: d.source.setBy || "" });
       d.source = { kind: "library" };
       this.docs.write(NAME, d);
     }
@@ -156,7 +156,7 @@ class Temple {
     if (!ITEM_RE.test(String(id || ""))) return null;
     const item = this._load().library.find((/** @type {ReadLibraryRow} */ x) => x.id === id);
     const file = this._path(item);
-    return file ? { file, mime: SERVE[item.mime] || item.mime } : null;
+    return file ? { file, mime: SERVE[/** @type {keyof typeof SERVE} */ (item.mime)] || item.mime } : null;
   }
 
   /** Volume, start-by-itself, Auto, a link source, back to the library, or back to the default. */
@@ -284,7 +284,7 @@ class Temple {
     const itemId = crypto.randomBytes(6).toString("hex");
     const fileName = `temple-${itemId}${EXT[mime]}`;
     fs.renameSync(tmp, path.join(this.dir, fileName));
-    const item = { id: itemId, fileName, mime, size, label: cleanLabel(name, /^video\//.test(mime) ? "Uploaded video" : "Uploaded audio"), uploadedAt: new Date(this.now()).toISOString(), setBy: by };
+    const item = { id: itemId, fileName, mime, size, label: cleanLabel(/** @type {string} */ (name), /^video\//.test(mime) ? "Uploaded video" : "Uploaded audio"), uploadedAt: new Date(this.now()).toISOString(), setBy: by };
     d.library.push(item);
     if (!d.source || d.source.kind !== "library") d.source = { kind: "library", setAt: item.uploadedAt, setBy: by };
     this.docs.write(NAME, d);
@@ -305,10 +305,10 @@ class Temple {
   }
 }
 
-const num = (/** @type {number} */ x, /** @type {number} */ d) => (Number.isFinite(Number(x)) && x !== null && x !== "" ? Number(x) : d);
+const num = (/** @type {unknown} */ x, /** @type {number} */ d) => (Number.isFinite(Number(x)) && x !== null && x !== "" ? Number(x) : d);
 
 function mountTemple(/** @type {Application} */ app, /** @type {{ temple: Temple, requireAdmin: Guard, requireSuper: Guard, limiter: Limiter }} */ { temple, requireAdmin, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+  const wrap = (/** @type {(req: Req) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -325,14 +325,14 @@ function mountTemple(/** @type {Application} */ app, /** @type {{ temple: Temple
     requireSuper,
     limiter(600, 15 * 60 * 1000), // a 200 MB video is a hundred parts
     express.raw({ type: () => true, limit: "3mb" }),
-    wrap(async (/** @type {Req} */ req) => temple.part({ id: req.query.id, part: req.query.part, of: req.query.of, name: req.query.name, type: req.query.type, buf: req.body }, by(req)))
+    wrap(async (/** @type {Req} */ req) => temple.part(/** @type {Parameters<Temple["part"]>[0]} */ (/** @type {unknown} */ ({ id: req.query.id, part: req.query.part, of: req.query.of, name: req.query.name, type: req.query.type, buf: req.body })), by(req)))
   );
   app.put("/api/admin/temple/library/order", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => temple.order(req.body?.ids)));
   app.put("/api/admin/temple/library/:id", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => temple.rename(String(req.params.id), req.body?.label)));
   app.delete("/api/admin/temple/library/:id", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => temple.remove(String(req.params.id))));
   // a file itself: signed-in people only; its address never changes, so the browser keeps it a year.
   // Express sends byte ranges, so a long file or a video starts at once and can be skipped through.
-  const send = (/** @type {number} */ a, /** @type {Response2} */ res) => {
+  const send = (/** @type {ReturnType<Temple["mediaPath"]>} */ a, /** @type {Response2} */ res) => {
     if (!a || !a.file) return res.status(404).json({ error: "not_found", message: "That file is not uploaded." });
     res.set("Cache-Control", "private, max-age=31536000, immutable");
     res.type(a.mime || "audio/mpeg");
@@ -347,7 +347,6 @@ module.exports = { Temple, mountTemple, youtubeId, sniff, DEFAULT_VIDEO, MAX_FIL
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./types/records").Stored} ReadLibraryRow */
 /** @typedef {import("./types/http").Guard} Guard */
-/** @typedef {import("./types/http").Handler} Handler */
 /** @typedef {import("./types/http").Limiter} Limiter */
 /** @typedef {import("./types/http").Req} Req */
 /** @typedef {import("express").Application} Application */

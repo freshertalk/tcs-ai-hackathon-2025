@@ -74,6 +74,7 @@ const DATES = {
 const EMI_DAY = /(?:emi(?: due)? (?:date|day)|due date of (?:the )?emi)[^\d]{0,30}?(\d{1,2})(?:st|nd|rd|th)?\s*(?:day )?(?:of )?(?:every|each|the) month/i;
 const ACCOUNT = /(?:loan (?:account|a\/c|agreement|application)\s*(?:no\.?|number|#)?|\blan\b|loan no\.?)\s*[:\-–#|]?\s*([A-Z]{0,8}[\-\/]?\d[A-Z0-9\-\/]{4,24})/i;
 
+/** @type {[string, RegExp][]} */
 const TERMS = [
   ["Foreclosure / pre-payment", /fore[\s-]?clos|pre[\s-]?closure|pre[\s-]?payment|part[\s-]?payment/i],
   ["Penal charges", /penal|default interest|late (?:payment )?(?:fee|charges?)|overdue (?:interest|charges?)/i],
@@ -84,6 +85,7 @@ const TERMS = [
   ["Other charges", /processing fee|conversion fee|switch(?:ing)? fee|documentation charge|stamp duty|statement charge/i],
 ];
 
+/** @type {[string, string, RegExp][]} */
 const DOC_TYPES = [
   ["schedule", "Repayment schedule", /repayment schedule|amorti[sz]ation|instal?l?ment schedule|emi schedule|repayment chart/i],
   ["certificate", "Interest certificate", /interest certificate|certificate of interest|provisional certificate/i],
@@ -95,6 +97,7 @@ const DOC_TYPES = [
   ["noc", "No-dues letter", /no[\s-]?dues|no objection certificate|loan closure letter/i],
   ["insurance", "Insurance document", /insurance policy|certificate of insurance/i],
 ];
+/** @type {[string, RegExp][]} */
 const KINDS = [
   ["home", /home loan|housing loan|loan against property|mortgage/i],
   ["car", /car loan|auto loan|vehicle loan|two[\s-]?wheeler/i],
@@ -234,6 +237,7 @@ function receiptsOf(/** @type {string} */ text) {
 }
 
 /* ---------------------------------------------------------------- blanking who it is about */
+/** @type {[string, RegExp, string][]} */
 const BLANKS = [
   ["email", /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]"],
   ["pan", /\b[A-Z]{5}\d{4}[A-Z]\b/g, "[PAN]"],

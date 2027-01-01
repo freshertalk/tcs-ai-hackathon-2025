@@ -125,6 +125,21 @@ test("only the owner's number is answered, and each message only once", async ()
   assert.match(s.sent[0].auth, /^Bearer EAAG/);
 });
 
+test("1 Jan 2027: a price or a P&L that cannot be read now is said so, never ₹0", async () => {
+  const s = boot();
+  const row = { exchange: "NSE", product: "MIS", average: 800 };
+  s.wa.trading.positions = async () => ({ net: [{ ...row, symbol: "SBIN", quantity: 40, last: 806, pnl: 240 }, { ...row, symbol: "INFY", quantity: 10, last: null, pnl: null }] });
+  s.wa.trading.trades = async () => [];
+  const pos = await say(s, "POS");
+  assert.match(pos, /P&L \+₹240 \(1 of 2 not readable now\)/);
+  assert.match(pos, /INFY\* long 10 @ ₹800 → — \(—\) MIS/);
+  assert.match(await say(s, "status"), /Today's P&L: \+₹240 \(1 of 2 not readable now\)/);
+  const day = await say(s, "PNL");
+  assert.match(day, /\+₹240 \(1 of 2 not readable now\)[\s\S]*INFY \(open 10\): —/);
+  assert.ok(!/Net/.test(day), "no net figure from a total with a hole in it");
+  assert.ok(!/₹0/.test(pos + day));
+});
+
 test("ask commands: status, positions, quote, call, alerts", async () => {
   const s = boot();
   assert.match(await say(s, "status"), /Trading: OFF · risk guard on[\s\S]*Today's P&L: \+₹240 · open positions: 1/);

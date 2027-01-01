@@ -85,6 +85,9 @@ test("daily statistics, readings, a scored side with reasons, a plan and the lev
   assert.ok(plan.stop < plan.entry && plan.target > plan.entry && plan.target2 > plan.target);
   assert.ok(plan.ok && plan.entry - plan.stop >= 0.34 * (st.atrPct / 100) * plan.entry, "30 Dec 2026: the stop is outside the day's noise");
   assert.ok((plan.target - plan.entry) / (plan.entry - plan.stop) > 1.1, "and the target pays for the risk");
+  // 1 Jan 2027: a stock whose bars all closed at one price has no usual move: a plan with the smallest stop, never a crash
+  const still = D.planFor({ ...r, atr: 0, stats: { ...st, atr: 0 }, swingLow: null, swingHigh: null }, 1, { above: [], below: [] });
+  assert.ok(still.stop < still.entry && still.target > still.entry);
   assert.equal(D.vector(r, best.side).length, D.FEATURES.length);
   // a quiet stock is left out, with why
   assert.match(D.eligible({ ...r, stats: { ...st, atrPct: 0.5 } }).why, /quiet/);

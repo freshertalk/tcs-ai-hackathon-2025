@@ -132,7 +132,7 @@ class Decision {
     const job = (async () => {
       // the measured odds are an extra: without them the decision is made as before
       const odds = typeof this.ai.market.edge === "function" ? this.ai.market.edge(symbol).catch(() => null) : null;
-      const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
+      const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), /** @type {Promise<Shape | null> | null} */ (odds)]);
       const askedAt = this.ai.now();
       const user = `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
       /** @type {Partial<NonNullable<typeof verdict.day>>} */ const day = verdict.day || {};
@@ -238,9 +238,9 @@ module.exports = { Decision, DECISION_SYSTEM, slimProfile, slimEdge };
 /** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
 /** @typedef {{ horizon: string, action: string, entry_type: string, entry: number | null, stop: number | null, targets: number[], rationale: string, invalidation: string }} Raw */
 /** @typedef {{ last: number, atr: number, circuit?: Circuit | null, session: any }} Ctx */
-/** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
+/** @typedef {{ upper: number | null, lower: number | null, toUpperPct?: number | null, toLowerPct?: number | null, positionPct?: number }} Circuit */
 /** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
-/** @typedef {{ plan: { side: string, entry: number | null, stop: number | null, targets: number[] }, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: any[] }} CheckPlan */
+/** @typedef {import("./service").Checked} CheckPlan */
 /** @typedef {{ horizon: string, heading: string, confidence: string, thesis: string, live_evidence: string[], habit_evidence: string[], conflicts: unknown[], level_notes: string, invalidation: string, watch: string[], decision: string, entry: number, stop: number, targets: number[], odds_evidence?: string[] }} Shape2 */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof slimProfile>>["recentNotableDays"]>[number]["events"]>} SlimProfileRecentNotableDayEvents */
 /** @typedef {{ available: boolean, asOf?: string, days?: number, price?: ProfilePrice, trend?: Trend, structure?: ProfileStructure, volatility?: ProfileVolatility, gaps?: ProfileGaps, returns?: ProfileReturns, breakouts?: ProfileBreakouts, breakdowns?: ProfileBreakdowns, ema50Tests?: ProfileEma50Tests, levels?: ProfileLevels, weekday?: ProfileWeekdayRow[], volume?: ProfileVolume, drawdown?: ProfileDrawdown, habits?: string[], recentNotableDays?: RecentNotableDay[], snapshots?: unknown[], reason?: string }} SlimProfileResult */

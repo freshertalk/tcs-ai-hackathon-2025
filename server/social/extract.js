@@ -62,7 +62,7 @@ const has = (/** @type {string} */ t, /** @type {string} */ w) => (w.endsWith(" 
  * The look-up from the NSE instrument list: symbols, and company names (without "Limited"/"Ltd").
  * @param instruments - [{ symbol|s, name|n }]
  */
-function buildIndex(/** @type {{ s?: string, n?: string, k?: string, symbol?: string, name?: string }[]} */ instruments = []) {
+function buildIndex(/** @type {{ s?: string, n?: string, k?: string | number, symbol?: string, name?: string }[]} */ instruments = []) {
   /** @type {Set<string>} */ const symbols = new Set();
   /** @type {Map<string, string>} */ const names = new Map(); // "tata motors" → TATAMOTORS
   for (const it of instruments) {

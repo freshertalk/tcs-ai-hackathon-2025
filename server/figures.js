@@ -27,5 +27,13 @@ const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {num
 const pct = /** @type {{ (a: number, b: number): number, (a: unknown, b: unknown): number | null }} */ ((/** @type {unknown} */ a, /** @type {unknown} */ b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null));
 /** The date in India at this time, "YYYY-MM-DD". */
 const istDate = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
+// Money as it is written in India ("1,23,456.5"). The formatter is made once: toLocaleString with options makes a new one for every figure,
+// 27 µs instead of half of one, and the scanner alone writes some two thousand every two seconds.
+const two = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const twoAlways = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** With two decimals at the most: "1,23,456.5"; "—" when there is no number. */
+const upTo2 = (/** @type {number | null | undefined} */ x) => (num(x) ? two.format(x) : "—");
+/** With two decimals always: "1,23,456.50". */
+const with2 = (/** @type {number | null | undefined} */ x) => (num(x) ? twoAlways.format(x) : "—");
 
-module.exports = { num, r1, r2, r3, r4, z1, z2, z3, z4, round1, round2, round3, round4, clamp, pct, istDate };
+module.exports = { upTo2, with2, num, r1, r2, r3, r4, z1, z2, z3, z4, round1, round2, round3, round4, clamp, pct, istDate };

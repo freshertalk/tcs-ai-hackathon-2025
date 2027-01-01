@@ -87,8 +87,15 @@ class DayAnalysis {
     this.now = now;
     this.log = log;
     this.isHoliday = isHoliday;
-    this.timer = null;
-    /** @type {Map<string, unknown>} */ this._busy = new Map();
+    /** @type {ReturnType<typeof setInterval> | null} */ this.timer = null;
+    /** @type {Map<string, Promise<any>>} */ this._busy = new Map();
+    this._ticking = false;
+    this._sweptAt = 0;
+    /** @type {((out: any) => unknown) | undefined} */ this.onReport = undefined;
+    /** @type {RetroDesk | undefined} */ this._retroAi = undefined;
+    /** @type {Set<string> | undefined} */ this._retroBusy = undefined;
+    /** @type {Job | undefined} */ this._replay = undefined;
+    /** @type {number | undefined} */ this.replayPauseMs = undefined;
   }
 
   /* --------------------------------------------------------------------- storage */
@@ -121,8 +128,13 @@ class DayAnalysis {
     return date;
   }
 
+  /** The newest day that is saved ("2026-12-31"), or "" when none is. */
+  lastDay() {
+    return Object.keys(this._doc().days).sort().pop() || "";
+  }
+
   /** The stored reports, newest first, light enough for a table. */
-  list(/** @type {{ from?: string | null, to?: null }} */ { from = null, to = null } = {}) {
+  list(/** @type {{ from?: string | null, to?: string | null }} */ { from = null, to = null } = {}) {
     const days = Object.values(this._doc().days).filter((d) => (!from || d.date >= from) && (!to || d.date <= to));
     return days
       .sort((a, b) => (a.date < b.date ? 1 : -1))
@@ -135,7 +147,7 @@ class DayAnalysis {
     return d;
   }
 
-  analytics(/** @type {{ from?: string | null, to?: null }} */ { from = null, to = null } = {}) {
+  analytics(/** @type {{ from?: string | null, to?: string | null }} */ { from = null, to = null } = {}) {
     const doc = this._doc();
     return { ...analytics(Object.values(doc.days), { from, to }), count: Object.keys(doc.days).length, first: Object.keys(doc.days).sort()[0] || null };
   }
@@ -147,7 +159,7 @@ class DayAnalysis {
    * same day are kept. Reads only.
    * @param opts - { by: "auto" | "manual", withAi: bool (write the AI analysis now) }
    */
-  capture(/** @type {string} */ date, /** @type {{ by: string }} */ opts = {}) {
+  capture(/** @type {string} */ date, /** @type {{ by?: string, withAi?: boolean }} */ opts = {}) {
     this._check(date);
     if (this._busy.has(date)) return this._busy.get(date);
     const p = this._capture(date, opts).finally(() => this._busy.delete(date));
@@ -155,7 +167,8 @@ class DayAnalysis {
     return p;
   }
 
-  async _read(/** @type {() => Promise<unknown>} */ fn, /** @type {string} */ what, /** @type {string[]} */ notes) {
+  /** @template T @returns {Promise<Awaited<T> | null>} */
+  async _read(/** @type {() => T} */ fn, /** @type {string} */ what, /** @type {string[]} */ notes) {
     try {
       return await fn();
     } catch (err) {
@@ -166,7 +179,7 @@ class DayAnalysis {
 
   /** @returns {Promise<Rec>} */
   async _capture(/** @type {string} */ date, /** @type {{ by?: string, withAi?: boolean }} */ { by = "manual", withAi = false } = {}) {
-    const notes = [];
+    /** @type {string[]} */ const notes = [];
     const doc0 = this._doc();
     const old = doc0.days[date] || null;
     const isToday = date === istParts(this.now()).date;
@@ -192,7 +205,7 @@ class DayAnalysis {
       ai: old ? old.ai || null : null,
       readNotes: notes,
     };
-    if (!trips.length && !old && by === "auto") return { skipped: "no trades", date, notes };
+    if (!trips.length && !old && by === "auto") return /** @type {Rec} */ (/** @type {unknown} */ ({ skipped: "no trades", date, notes }));
     if (withAi) await this._writeAi(rec);
     else if (by === "auto" && this.settings().withAi) await wantAi(this.ai, { key: "analysis-ai", feature: `Trade Analysis — the AI's write-up of ${date}`, why: "The day was saved after the close; the AI would write its review of the trades.", page: "analysis" }, () => this._writeAi(rec), () => this.writeAi(date));
     const doc = this._doc();
@@ -222,7 +235,7 @@ class DayAnalysis {
       return;
     }
     try {
-      rec.ai = await this.ai.dayReview.write(rec);
+      rec.ai = await this.ai.dayReview.write(/** @type {Parameters<AiService["dayReview"]["write"]>[0]} */ (/** @type {unknown} */ (rec)));
       rec.aiError = "";
     } catch (err) {
       rec.aiError = err && err.message ? err.message : "The AI analysis failed.";
@@ -401,11 +414,11 @@ class DayAnalysis {
     this._check(date);
     const trips = (await this.source.closedTrips(date, { stored })) || [];
     if (!trips.length) return { available: false, date, reason: "No closed trades in the journal for that day." };
-    const sig = trips.map((/** @type {Trade} */ t) => `${t.key || t.symbol}:${t.exitAt}:${t.net}`).sort().join("|");
+    const sig = trips.map((/** @type {Trip} */ t) => `${t.key || t.symbol}:${t.exitAt}:${t.net}`).sort().join("|");
     const have = this._labDoc().days[date];
-    if (!refresh && have && have.sig === sig && have.ver === LAB_VER && !(have.lab.notes || []).some((n) => /could not be read/.test(n))) return { available: true, ...have.lab, cachedAt: have.at };
+    if (!refresh && have && have.sig === sig && have.ver === LAB_VER && !(have.lab.notes || []).some((/** @type {string} */ n) => /could not be read/.test(n))) return { available: true, ...have.lab, cachedAt: have.at };
     const bars = await this._bars(date, trips);
-    const net = trips.reduce((/** @type {number} */ a, /** @type {Trade} */ t) => a + (num(t.net) ? t.net : 0), 0);
+    const net = trips.reduce((/** @type {number} */ a, /** @type {Trip} */ t) => a + (num(t.net) ? t.net : 0), 0);
     const lab = labDay({ date, trips, bars, limits: this._limits(date, net) });
     const doc = this._labDoc();
     doc.days[date] = { ver: LAB_VER, sig, at: new Date(this.now()).toISOString(), lab };
@@ -419,7 +432,7 @@ class DayAnalysis {
   }
 
   /** That day's 1-minute bars of every stock traded ({ SYMBOL: [bars] }); a stock whose bars cannot be read is left out. */
-  async _bars(/** @type {string} */ date, /** @type {Trade[]} */ trips) {
+  async _bars(/** @type {string} */ date, /** @type {Trip[]} */ trips) {
     /** @type {Record<string, Bar[]>} */ const bars = {};
     const open = Date.parse(`${date}T03:45:00Z`);
     const close = Date.parse(`${date}T10:00:00Z`);
@@ -441,7 +454,7 @@ class DayAnalysis {
     return typeof this.docs.items === "function" ? this.docs.items(name) : [];
   }
 
-  _put(/** @type {string} */ name, /** @type {ListRow[]} */ list) {
+  _put(/** @type {string} */ name, /** @type {Stored[]} */ list) {
     if (list.length && typeof this.docs.putItems === "function") this.docs.putItems(name, list);
   }
 
@@ -463,7 +476,7 @@ class DayAnalysis {
   /** Build the day's snapshot and keep it, with one outcome row per trade (the day's old rows are replaced). A failure never breaks the lab. */
   async _storeSnapshot(/** @type {string} */ date, /** @type {Lab} */ lab, /** @type {BarsOut} */ bars, /** @type {string} */ sig) {
     try {
-      const snap = SNAP.buildSnapshot({ date, lab, bars, flights: await this._flights(date) });
+      const snap = SNAP.buildSnapshot({ date, lab: /** @type {LabDay} */ (lab), bars, flights: await this._flights(date) });
       this._put(SNAPS, [{ id: date, ver: SNAP.VER, sig, at: new Date(this.now()).toISOString(), snap }]);
       const rows = SNAP.outcomeRows(snap);
       const fresh = new Set(rows.map((/** @type {OutcomeRow} */ r) => r.id));
@@ -499,7 +512,7 @@ class DayAnalysis {
   }
 
   /** The recorded days, newest first, light enough for a list. */
-  snapshots(/** @type {{ from?: string | null, to?: null }} */ { from = null, to = null } = {}) {
+  snapshots(/** @type {{ from?: string | null, to?: string | null }} */ { from = null, to = null } = {}) {
     return this._tbl(SNAPS)
       .filter((x) => (!from || x.id >= from) && (!to || x.id <= to))
       .sort((a, b) => (a.id < b.id ? 1 : -1))
@@ -507,7 +520,7 @@ class DayAnalysis {
   }
 
   /** The outcomes table: one row per trade, newest first, with what the outcomes add up to. */
-  outcomes(/** @type {{ from?: string | null, to?: null, outcome?: string | null, symbol?: string | null, limit?: number }} */ { from = null, to = null, outcome = null, symbol = null, limit = 1500 } = {}) {
+  outcomes(/** @type {{ from?: string | null, to?: string | null, outcome?: string | null, symbol?: string | null, limit?: number }} */ { from = null, to = null, outcome = null, symbol = null, limit = 1500 } = {}) {
     const all = this._tbl(OUTS)
       .filter((r) => (!from || r.date >= from) && (!to || r.date <= to) && (!symbol || r.symbol === symbol))
       .sort((a, b) => (a.date === b.date ? b.entryAt - a.entryAt : a.date < b.date ? 1 : -1));
@@ -524,18 +537,18 @@ class DayAnalysis {
   }
 
   /** The trader's own lesson, written in words ("I will not …"). */
-  addLearning(/** @type {{ text: string, rule?: string, title?: string }} */ { text, rule = "", title = "" } = {}) {
+  addLearning(/** @type {{ text?: string, rule?: string, title?: string }} */ { text, rule = "", title = "" } = {}) {
     const t = str(text, 600);
     if (t.length < 4) throw new AnalysisError("Write the lesson in a few words (at least four characters).");
     if (this._tbl(LEARN).filter((m) => m.kind === "own").length >= 100) throw new AnalysisError("You have 100 lessons of your own already: remove one before adding another.", "too_many", 400);
     const id = `own:${this.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    /** @type {ListRow} */ const rec = { id, kind: "own", title: str(title, 120) || str(t, 80), text: t, rule: str(rule, 600), status: "open", note: "", masteredAt: null, createdAt: new Date(this.now()).toISOString() };
+    /** @type {Stored} */ const rec = { id, kind: "own", title: str(title, 120) || str(t, 80), text: t, rule: str(rule, 600), status: "open", note: "", masteredAt: null, createdAt: new Date(this.now()).toISOString() };
     this._put(LEARN, [rec]);
     return this.learnings();
   }
 
   /** Your status and note on a learning (measured or your own); marking one "mastered" dates it, so a later repeat is flagged. */
-  setLearning(/** @type {string} */ id, /** @type {{ status: string, note: string }} */ patch = {}) {
+  setLearning(/** @type {string} */ id, /** @type {{ status?: string, note?: string, text?: string, title?: string, rule?: string }} */ patch = {}) {
     const key = String(id || "");
     const pattern = SNAP.PATTERNS.find((p) => p.id === key);
     const own = this._tbl(LEARN).find((m) => m.id === key);
@@ -606,7 +619,7 @@ class DayAnalysis {
       .filter((x) => x.ver === LAB_VER)
       .map((x) => x.lab)
       .filter((l) => l && l.date < date && l.date >= from);
-    return { available: true, ...compareDay(today, history) };
+    return { available: true, ...compareDay(/** @type {LabDay} */ (today), /** @type {LabDay[]} */ (history)) };
   }
 
   /** The lab added up over the days already worked out between `from` and `to`. */
@@ -683,13 +696,13 @@ class DayAnalysis {
     // done for the day when a report was saved, or when there simply were no trades to report
     const after = this._doc();
     const noTrades = out && out.skipped === "no trades";
-    const notRead = noTrades && (out.notes || []).some((/** @type {string} */ n) => /trades could not be read/i.test(n));
+    const notRead = noTrades && (/** @type {any} */ (out).notes || []).some((/** @type {string} */ n) => /trades could not be read/i.test(n));
     if (!notRead) {
       after.auto = { ...after.auto, done: t.date };
       this._save(after);
     }
     // the saved report, to the owner's phone when notifications are set up (server/notify.js)
-    if (out && out.summary && typeof this.onReport === "function") Promise.resolve().then(() => this.onReport(out)).catch(() => {});
+    if (out && out.summary && typeof this.onReport === "function") Promise.resolve().then(() => /** @type {NonNullable<typeof this.onReport>} */ (this.onReport)(out)).catch(() => {});
     return out;
   }
 
@@ -702,7 +715,7 @@ class DayAnalysis {
   }
 
   stop() {
-    clearInterval(this.timer);
+    clearInterval(/** @type {NonNullable<typeof this.timer>} */ (this.timer));
     this.timer = null;
   }
 }
@@ -710,7 +723,8 @@ class DayAnalysis {
 /* ---------------------------------------------------------------- the Journal's Retrospective (28 Nov 2026) */
 
 // the page's own filters on the days of a range
-const ONLY = { red: (/** @type {string} */ d) => (d.booked || 0) < 0, leaky: (/** @type {string} */ d) => typeof d.capture === "number" && d.capture < 40, events: (/** @type {string} */ d) => d.events.length > 0 };
+/** @type {Record<string, ((d: RetroDaysDay) => boolean) | undefined>} */
+const ONLY = { red: (d) => (d.booked || 0) < 0, leaky: (d) => typeof d.capture === "number" && d.capture < 40, events: (d) => d.events.length > 0 };
 /** @type {Record<string, string>} */ const ONLY_WORDS = { red: "only the red days", leaky: "only the days that kept under 40% of what was on offer", events: "only the event days" };
 
 /** The range's figures for the AI: compact, the desk's own numbers only (no trades' prices, no account figures). */
@@ -743,7 +757,7 @@ function retroFigures(/** @type {Shape3} */ r) {
   };
 }
 
-Object.assign(DayAnalysis.prototype, {
+const RETRO_METHODS = /** @satisfies {ThisType<DayAnalysis & RetroCalls>} */ ({
   _retroDesk() {
     if (!this._retroAi) this._retroAi = new RetroDesk({ ai: this.ai });
     return this._retroAi;
@@ -765,11 +779,11 @@ Object.assign(DayAnalysis.prototype, {
   /** The Retrospective's figures for a range (default: everything on record). Reads only. */
   async retroRange(/** @type {{ from?: string | null, to?: string | null, only?: null }} */ { from = null, to = null, only = null } = {}) {
     const today = istParts(this.now()).date;
-    const ok = (/** @type {string} */ x) => (x && DATE_RE.test(x) ? x : null);
+    const ok = (/** @type {string | null | undefined} */ x) => (x && DATE_RE.test(x) ? x : null);
     const f = ok(from);
-    const t = ok(to) && ok(to) < today ? ok(to) : today;
+    const t = ok(to) && /** @type {string} */ (ok(to)) < today ? /** @type {string} */ (ok(to)) : today;
     const rows = this._tbl(OUTS);
-    let days = [];
+    /** @type {Shape2[]} */ let days = [];
     if (this.source && typeof this.source.journalDays === "function") {
       try {
         days = (await this.source.journalDays(f || "2014-01-01", t)) || [];
@@ -787,7 +801,7 @@ Object.assign(DayAnalysis.prototype, {
     }
     const input = { rows, days, events: eventsByDate({ ...ev, from: f, to: t }), from: f, to: t };
     let r = retroDays(input);
-    const test = ONLY[only];
+    const test = ONLY[/** @type {string} */ (/** @type {unknown} */ (only))];
     if (test) r = retroDays({ ...input, dates: new Set(r.days.filter(test).map((d) => d.date)) });
     return { ...r, only: test ? only : null, insights: insights(r.days) };
   },
@@ -796,7 +810,7 @@ Object.assign(DayAnalysis.prototype, {
    * The Retrospective with the AI's review. When no review was written on these very figures and NVIDIA's free AI is ready, a
    * free review is started by itself (never a paid one); the page reads it when it is done.
    */
-  async retro(/** @type {{ from: string, to: string }} */ range = {}) {
+  async retro(/** @type {Range} */ range = {}) {
     const r = await this.retroRange(range);
     const figures = retroFigures(r);
     const sig = crypto.createHash("sha1").update(JSON.stringify(figures)).digest("hex").slice(0, 16);
@@ -813,8 +827,8 @@ Object.assign(DayAnalysis.prototype, {
       desk
         .review(figures)
         .then((/** @type {ReviewOut} */ x) => this._retroPut(key, { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
-        .catch((err) => this._retroPut(key, { ...(have || {}), sig: have && have.review ? have.sig : sig, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
-        .finally(() => this._retroBusy.delete(key));
+        .catch((/** @type {Error | undefined} */ err) => this._retroPut(key, { ...(have || {}), sig: have && have.review ? have.sig : sig, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .finally(() => /** @type {Set<string>} */ (this._retroBusy).delete(key));
     }
     return {
       ...r,
@@ -832,7 +846,7 @@ Object.assign(DayAnalysis.prototype, {
   },
 
   /** A review on request (a press on the page): NVIDIA's free models by default, or the company and model chosen. */
-  async retroAi(/** @type {{ from: string, to: string }} */ range = {}, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
+  async retroAi(/** @type {Range} */ range = {}, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const r = await this.retroRange(range);
     if (!r.totals.trades) throw new AnalysisError("There are no trades in this range to review.", "empty", 400);
     const figures = retroFigures(r);
@@ -853,7 +867,7 @@ Object.assign(DayAnalysis.prototype, {
 
   /** Did any trade of the day get its best moment measured? */
   _measured(/** @type {string} */ date) {
-    return this._tbl(OUTS).filter((/** @type {ListRow} */ r) => r.date === date && typeof r.peakPnl === "number" && r.outcome !== "unmeasured").length;
+    return this._tbl(OUTS).filter((/** @type {Stored} */ r) => r.date === date && typeof r.peakPnl === "number" && r.outcome !== "unmeasured").length;
   },
 
   /**
@@ -951,7 +965,7 @@ Object.assign(DayAnalysis.prototype, {
           job.error = `Zerodha gave no 1-minute prices for ${REPLAY_EMPTY_STOP} days in a row, so the replay stopped. Check the Zerodha login (and that the account has Kite Connect's historical data), then press Replay again.`;
           break;
         }
-        if (pause > 0) await new Promise((res) => setTimeout(res, pause));
+        if (Number(pause) > 0) await new Promise((res) => setTimeout(res, pause));
       }
     } finally {
       job.running = false;
@@ -960,75 +974,42 @@ Object.assign(DayAnalysis.prototype, {
     }
   },
 });
+Object.assign(DayAnalysis.prototype, RETRO_METHODS);
 
-module.exports = { DayAnalysis, AnalysisError, NAME, retroFigures };
+module.exports = { DayAnalysis: /** @type {new (args: ConstructorArgs) => Full} */ (/** @type {unknown} */ (DayAnalysis)), AnalysisError, NAME, retroFigures };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** What the methods below call on each other. @typedef {{ _retroDesk: () => RetroDesk, _retroDoc: () => { items: Record<string, Value> }, _retroPut: (key: string, value: Value) => void, retroRange: (range?: Range) => Promise<Shape3>, replayInfo: (r: Shape3) => object, _replayDoc: () => { tried: Record<string, any> }, _measured: (date: string) => number, replayStatus: () => { job: object | null }, _runReplay: (job: Job, todo: string[]) => Promise<void> }} RetroCalls */
+/** @typedef {{ from?: string | null, to?: string | null, only?: string | null }} Range */
+/** @typedef {InstanceType<typeof import("../ai/retrodesk").RetroDesk>} RetroDesk */
+/** The class with the Retrospective's methods put on it. @typedef {DayAnalysis & typeof RETRO_METHODS} Full */
 /** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
-/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {import("../ai/retrodesk").ReviewOut} ReviewOut */
-/** @typedef {import("../market/indices").SeasonalPathCurrentPathRow} SeasonalPathCurrentPathRow */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {import("./insights").InsightsOut} InsightsOut */
-/** @typedef {import("./retro-days").RetroDaysDay} RetroDaysDay */
-/** @typedef {import("./retro-days").RetroDaysEventKind} RetroDaysEventKind */
-/** @typedef {import("./retro-days").RetroDaysHabit} RetroDaysHabit */
-/** @typedef {import("./retro-days").RetroDaysHour} RetroDaysHour */
-/** @typedef {import("./retro-days").RetroDaysOutcome} RetroDaysOutcome */
-/** @typedef {import("./retro-days").RetroDaysTotals} RetroDaysTotals */
-/** @typedef {import("./retro-days").RetroDaysWeekday} RetroDaysWeekday */
 /** @typedef {import("./snapshot").OutcomeRow} OutcomeRow */
-/** @typedef {NonNullable<ReturnType<typeof retroFigures>>} RetroFiguresOut */
+/** @typedef {import("./lab").Lab} LabDay */
+/** @typedef {import("./day").DayOut} Rec */
+/** @typedef {import("./day").ARow & import("./lab").Trade} Trip */
+/** A day's snapshot as kept, or why there is none. @typedef {Partial<import("./snapshot").Snap> & { available?: boolean, reason?: string, cachedAt?: string, date: string }} Snap */
+/** A replayed day as kept, or why there is none. @typedef {Partial<LabDay> & { available?: boolean, reason?: string, cachedAt?: string, date: string }} Lab */
+/** @typedef {ReturnType<typeof retroFigures>} RetroFiguresOut */
 /** @typedef {NonNullable<Awaited<ReturnType<DayAnalysis["_read"]>>>} ReadOut */
 /** @typedef {NonNullable<ReturnType<typeof fundsOf>>} FundsOfOut */
 /** @typedef {NonNullable<Awaited<ReturnType<DayAnalysis["_bars"]>>>} BarsOut */
-/** @typedef {{ available: number, opening: number, used: number, net: number, source: string }} Shape */
-/** @typedef {{ date: string, net: number, gross: number, charges: number, trades: number }} Shape2 */
-/** @typedef {{ closedTrips: Function, minuteBars: (symbol: string, fromMs: number, toMs: unknown) => unknown, connected: () => unknown, flightDay: (date: string) => unknown, journalDays: Function, events: Function, discipline: () => unknown, daysWithTrips: Function, funds: Function, positions: Function, market: Function }} Source */
-/** @typedef {{ docs: FileDocs, source: Source, ai?: AiService | null, now?: () => number, log?: Log, isHoliday?: () => boolean }} ConstructorArgs */
+/** A day's margin as kept. @typedef {NonNullable<Rec["margin"]>} Shape */
+/** A day of the journal. @typedef {{ date: string, net: number, gross: number, charges: number, trades: number }} Shape2 */
+/** What the desk gives to read from. Each may reject. @typedef {{ closedTrips: (date: string, opts?: { stored?: boolean }) => Trip[] | Promise<Trip[]>, minuteBars?: (symbol: string, fromMs: number, toMs: number) => Bar[] | Promise<Bar[]>, connected?: () => unknown, flightDay?: (date: string) => any, journalDays?: (from: string, to: string) => Shape2[] | Promise<Shape2[]>, events?: () => any, discipline?: () => { stopPct?: number, targetPct?: number } | null, daysWithTrips?: (from: string, to: string) => string[] | Promise<string[]>, funds: () => any, positions: () => any, market: () => any }} Source */
+/** @typedef {{ docs: FileDocs, source: Source, ai?: AiService | null, now?: () => number, log?: Log, isHoliday?: (date: string) => boolean }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<DayAnalysis["_doc"]>>} DocOut */
-/** @typedef {{ date: string, weekday?: string, summary?: Summary, margin?: Shape | null, market?: MarketService | null, trades?: Trade[], hours?: Hour[], symbols?: SymbolT[], practices?: { good: { id: string, title: string, detail: string }[], bad: BadRow[] }, score?: number | null, why?: string[], advice?: string[], edited?: boolean, source?: string, capturedAt?: string, editedAt?: string | null, overrides?: { grossProfit: number, grossLoss?: number } | null, formerOverrides?: null, notes: string[] | Notes, ai?: Ai | null, readNotes?: unknown[], aiError?: string, skipped?: string }} Rec */
-/** @typedef {{ trades: number, wins: number, losses: number, flat: number, winRatePct: number, grossProfit: number, grossLoss: number, gross: number, charges: Charges, other: number, net: number, netPctOfMargin: number | null, chargesPctOfGross: number, chargesPctOfProfit: number, avgWin: number, avgLoss: number, payoff: number | null, profitFactor: number | null, bestTrade: number, worstTrade: number, avgHoldMin: number, turnover: number, long: number, short: number, intraday: number, openPositions: number | null }} Summary */
-/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number, other?: number, total?: number, statutory?: number, brokerAndOther?: number }} Charges */
-/** @typedef {{ key: string, symbol: string, side: string, qty: number, entryAt: string | number, exitAt: string | number, entryAvg: number, exitAvg: number, pnl: number, charges: number, net: number, holdMin: number, product: string, exchange?: string, intraday?: boolean, maxQty?: number, parts?: Charges }} Trade */
-/** @typedef {{ hour: string, trades: number, wins: number, net: number }} Hour */
-/** @typedef {{ symbol: string, trades: number, wins: number, net: number }} SymbolT */
-/** @typedef {{ id: string, title: string, detail: string, advice: string, impact: number | null }} BadRow */
 /** @typedef {{ text: string, rating?: number | null, lessons?: string[], mood?: string }} Notes */
-/** @typedef {{ at: string, model: string, headline: string, why: string, worked: string[], hurt: unknown[], advice: string[], tomorrow: string[], caveat: string }} Ai */
-/** @typedef {{ id: string, ver?: number, sig?: string, at?: string, snap?: Snap, date?: string, key?: string, symbol?: string, side?: string, qty?: number, entryAt?: number, exitAt?: number, entryClock?: string, exitClock?: string, entryAvg?: number, exitAvg?: number, holdMin?: number, net?: number, pnl?: number, peakClock?: string | null, peakPnl?: number | null, peakPct?: number | null, leftOnTable?: number | null, gapMin?: number | null, efficiency?: number | null, ranOn?: number | null, missed?: number, avoided?: number | null, outcome?: string, tone?: string, text?: string, flags?: string[], vsVwapPct?: number | null, opening?: string | null, minutesIn?: number | null, kind?: string, title?: string, rule?: string, status?: string, note?: string, masteredAt?: string | null, createdAt?: string, updatedAt?: string }} ListRow */
-/** @typedef {{ ver?: number, date: string, summary?: Summary2, headline?: string[], day?: Day, trades?: Trade2[], moments?: Moment[], notes?: string[], available?: boolean, reason?: string, cachedAt?: string }} Snap */
-/** @typedef {{ trades: number, net: number, leftOnTable: number, booked: number, gaveBack: number, leftEarly: number, neverPaid: number, cutInTime: number, score: number, peak: Peak | null, trough: Peak | null, givenBack: number | null }} Summary2 */
-/** @typedef {{ at: number, clock: string, pnl: number, holding: string[] }} Peak */
-/** @typedef {{ measured: boolean, peak: Peak, trough: Peak, close: number, givenBack: number, stopAt: number | null, targetAt: number | null, curve: number[][] }} Day */
-/** @typedef {{ key: string, n: number, symbol: string, side: string, qty: number, entryAt: number, exitAt: number, entryClock: string, exitClock: string, entryAvg: number, exitAvg: number, holdMin: number, pnl: number, charges: number, net: number, peak?: Peak2 | null, worst?: Peak2 | null, booked?: number, leftOnTable?: number | null, gapMin?: number | null, efficiency?: number | null, ranOn?: number | null, avoided?: number | null, missed?: number, afterPeak?: Peak2 | null, coach?: Coach | null, context?: Context | null, flags: string[], outcome?: Outcome, intraday?: boolean, read?: Read | null, whatIf?: WhatIf }} Trade2 */
-/** @typedef {{ at: number, clock: string, price: number, pnl: number, pct?: number, kind?: string }} Peak2 */
-/** @typedef {{ at: number, clock: string, price: number, pnl: number, said: boolean, vsYours: number }} Coach */
-/** @typedef {{ vsVwapPct: number, opening: string, rangePos: number, minutesIn: number }} Context */
-/** @typedef {{ id: string, name: string, tone: string, text: string }} Outcome */
-/** @typedef {{ bars: number, mfe: number, mae: number, mfePct: number, maePct: number, capture: number, ranOn: number, avoided: number, vwap: number, vsVwapPct: number, rangePos: number, opening: string, orBreak: boolean, minutesIn: number, bestExit: Peak2, bestExitDay: Peak2, worst: Peak2, timing: { gapMin: number, leftOnTable: number, efficiency: number }, path: number[][], coach: { exit: Peak2, changes: object[], gapMin: number, vsYours: number } }} Read */
-/** @typedef {{ fixed?: Fixed, trail?: Fixed, breakeven?: Fixed, close?: Fixed, coach?: Fixed }} WhatIf */
-/** @typedef {{ exit: number, how: string, at: number, pnl: number, net: number }} Fixed */
-/** @typedef {{ at: number, clock: string, kind: string, key?: string, symbol?: string, side?: string, text: string, price?: number | null, flags?: string[], pnl?: number, outcome?: string, state?: string | null }} Moment */
-/** @typedef {{ date: string, trades?: Trade2[], summary?: Summary3, rules?: Rule[], best?: Rule | null, flags?: Flag[], limits?: Limits | null, notes?: string[], available?: boolean, cachedAt?: string, reason?: string }} Lab */
-/** @typedef {{ trades: number, replayed: number, gross: number, charges: number, net: number, capture: number | null, ranOn: number, avoided: number, score: number, label: string, bestPossible: number | null, efficiency: number | null, leftOnTable: number | null, early: number, late: number, onTime: number, avgGapMin: number | null, coachNet: number | null, coachVsYours: number | null }} Summary3 */
-/** @typedef {{ id: string, name: string, net: number, trades: number, vsActual: number }} Rule */
-/** @typedef {{ id: string, name: string, major: boolean, text: string, count: number, net: number }} Flag */
-/** @typedef {{ maxQty?: number, maxValue?: number, riskPerTradePct?: number, dailyLossPct?: number, lockActivatePct?: number, lockKeepPct?: number, lockStepPct?: number, lockKeepStepPct?: number, maxOpen?: number, weeklyLossPct?: number, monthlyLossPct?: number, capitalSource?: string, capitalFixed?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots?: number, checkMargin?: boolean, targetPct?: number, targetAction?: string, targetTighten?: number, capitalFloor?: number }} Limits */
-/** @typedef {{ from: string, to: string, days: RetroDaysDay[], totals: RetroDaysTotals, outcomes: RetroDaysOutcome[], habits: RetroDaysHabit[], weekdays: RetroDaysWeekday[], eventKinds: RetroDaysEventKind[], hours: RetroDaysHour[], only: null, insights: InsightsOut }} Shape3 */
-/** @typedef {{ sig: string, at: string, review: Review, by: By }} Value */
-/** @typedef {{ summary: string, repeating: unknown[], keep: unknown[], rules: unknown[], events: string, timing: string, next: unknown[] }} Review */
-/** @typedef {{ company: string, model: string, free: boolean, auto: boolean }} By */
-/** @typedef {{ running: boolean, from: string, to: string, total: number, done: number, measured: number, noPrices: number, failed: number, current: Current | null, startedAt: string, finishedAt: string | null, error: string, stopAsked: boolean }} Job */
-/** @typedef {{ id?: string, label?: string, model?: string, company?: string, free?: boolean, attempt?: number, at?: string, provider?: string, by?: string, data?: Data, note?: string, verified?: { by: string, disputed: number }, y?: number, path?: SeasonalPathCurrentPathRow[] }} Current */
-/** @typedef {{ introduction?: string, basics?: string[], sections?: Section[], examples?: { title: string, story: string, takeaway: string }[], summary: string[], terms?: Term[], tables?: { title: string, columns: string[], rows: unknown[][] }[], bullish?: string[], bearish?: string[], limitations?: string[], facts?: string[], interpretations?: string[], assumptions?: string[], applications?: string[], misconceptions?: { myth: string, truth: string }[], questions?: Question[], scenarios?: Scenario[], remember?: { term: string, why: string }[] }} Data */
-/** @typedef {{ number: string, title: string, explanation: string, comparison: string, why: string, example: string }} Section */
-/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */
-/** @typedef {{ question: string, answer: string | number, options?: string[], explanation?: string, chapter?: string }} Question */
-/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Scenario */
 /** @typedef {NonNullable<Awaited<ReturnType<DayAnalysis["_flights"]>>>[number]} Flight */
 /** @typedef {NonNullable<Awaited<ReturnType<DayAnalysis["_capture"]>>>} CaptureOut */
+/** @typedef {import("./retro-days").RetroDaysDay} RetroDaysDay */
+/** @typedef {import("../types/records").Stored} Stored */
 /** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
 /** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** A range of the Retrospective, as retroRange gives it. @typedef {ReturnType<typeof retroDays> & { only: string | null, insights: ReturnType<typeof insights> | null }} Shape3 */
+/** @typedef {{ sig: string, at: string, review?: any, by?: { company: string, model: string, free: boolean, auto: boolean }, error?: string }} Value */
+/** @typedef {{ running: boolean, from: string | null, to: string | null, total: number, done: number, measured: number, noPrices: number, failed: number, current: string | null, startedAt: string, finishedAt: string | null, error: string, stopAsked: boolean }} Job */

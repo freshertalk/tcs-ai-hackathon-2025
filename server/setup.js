@@ -60,15 +60,15 @@ class TradeSetup {
     this.surveillance = surveillance;
     this.docs = docs;
     this.playbook = playbook;
-    this.fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
+    this.fetch = fetchImpl || ((...a) => globalThis.fetch(.../** @type {Parameters<typeof globalThis.fetch>} */ (a)));
     this.now = now;
     this.log = log;
     this.isTradingDay = isTradingDay;
     this.state = (docs && docs.read(DOC, null)) || {};
-    this.due = {};
+    /** @type {Record<string, number>} */ this.due = {};
     this._busy = null;
     this.timer = null;
-    this.errors = {};
+    /** @type {Record<string, string>} */ this.errors = {};
   }
 
   _connected() {
@@ -78,7 +78,7 @@ class TradeSetup {
     this.state.at = iso(this.now());
     if (this.docs) this.docs.write(DOC, this.state);
   }
-  _ok(/** @type {string} */ part, /** @type {Value | null} */ value) {
+  _ok(/** @type {string} */ part, /** @type {unknown} */ value) {
     this.state[part] = value;
     this.state.times = { ...(this.state.times || {}), [part]: iso(this.now()) };
     delete this.errors[part];
@@ -129,7 +129,7 @@ class TradeSetup {
   async _board() {
     const b = await this.market.futuresBoard();
     if (!b || !b.available) throw new Error((b && b.reason) || "No futures board.");
-    this._ok("board", { at: b.at, expiry: b.expiry, rows: b.rows.map((/** @type {Row3} */ r) => ({ symbol: r.symbol, future: r.future, token: r.token, last: r.last, prevClose: r.prevClose, oi: r.oi })) });
+    this._ok("board", { at: b.at, expiry: b.expiry, rows: b.rows.map((r) => ({ symbol: r.symbol, future: r.future, token: r.token, last: r.last, prevClose: r.prevClose, oi: r.oi })) });
   }
 
   /** Once a day: every future's daily open interest (Kite history), for "against the last session" and the last session's own build-ups. */
@@ -216,7 +216,7 @@ class TradeSetup {
         const p = fp.rows[r.symbol];
         return p && p.future === r.future ? { symbol: r.symbol, last: r.last, prevClose: num(r.prevClose) ? r.prevClose : p.close, oi: r.oi, prevOi: p.oi } : null;
       }).filter(Boolean);
-      live = S.buildups(rows);
+      live = S.buildups(/** @type {Parameters<typeof S.buildups>[0]} */ (rows));
     }
     if (fp && fp.rows) prev = S.buildups(Object.entries(fp.rows).map(([symbol, p]) => ({ symbol, last: p.close, prevClose: p.prevClose, oi: p.oi, prevOi: p.prevOi })));
     return { live: live && live.known ? live : null, prev: prev && prev.known ? prev : null };
@@ -303,7 +303,7 @@ class TradeSetup {
   forStock(/** @type {string} */ symbol) {
     const { live, prev } = this._builds();
     const tags = S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
-    return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null, barred: typeof this.barOf === "function" ? this.barOf(symbol) : null };
+    return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null, barred: typeof /** @type {Added} */ (/** @type {unknown} */ (this)).barOf === "function" ? /** @type {{ barOf: (symbol: string) => unknown }} */ (/** @type {unknown} */ (this)).barOf(symbol) : null };
   }
 
   /** The market's lean now, −1…+1 (the refiner's input). */
@@ -375,8 +375,8 @@ class TradeSetup {
     const got = days.map((/** @type {ReadDay} */ d) => Math.sign(d.score) * d.fromOpenPct);
     const n = got.length;
     const mean = n ? got.reduce((/** @type {number} */ a, /** @type {number} */ x) => a + x, 0) / n : null;
-    const sd = n > 1 ? Math.sqrt(got.reduce((/** @type {number} */ a, /** @type {number} */ x) => a + (x - mean) ** 2, 0) / (n - 1)) : null;
-    const t = sd ? r2(mean / (sd / Math.sqrt(n))) : null;
+    const sd = n > 1 ? Math.sqrt(got.reduce((/** @type {number} */ a, /** @type {number} */ x) => a + (x - Number(mean)) ** 2, 0) / (n - 1)) : null;
+    const t = sd ? r2(Number(mean) / (sd / Math.sqrt(n))) : null;
     return {
       called: n,
       right,
@@ -418,9 +418,9 @@ class TradeSetup {
       if (kite && this._isDue("chains", on ? 2 * MIN : 60 * MIN)) tasks.push(run("chains", () => this._chains()));
       if (kite && this._isDue("board", on ? 2 * MIN : 60 * MIN)) tasks.push(run("board", () => this._board()));
       if (min >= 8 * 60 && this._isDue("ban", (this.state.ban && this.state.ban.date === istDate(now)) ? 120 * MIN : 15 * MIN)) tasks.push(run("ban", () => this._ban()));
-      if (this.surveillance && this.surveillance.due(now) && this._isDue("surveillance", 15 * MIN)) tasks.push(run("surveillance", () => this.surveillance.refresh().then(() => delete this.errors.surveillance)));
+      if (this.surveillance && this.surveillance.due(now) && this._isDue("surveillance", 15 * MIN)) tasks.push(run("surveillance", () => /** @type {Surveillance} */ (this.surveillance).refresh().then(() => delete this.errors.surveillance)));
       // Zerodha's own list of the stocks it takes intraday orders for: out by 8:30 AM, kept for the day once read (chattrade/master.js)
-      if (typeof this.intraday === "function" && min >= 8 * 60 + 30 && this._isDue("intraday", 15 * MIN)) tasks.push(run("intraday", () => this.intraday()));
+      if (typeof /** @type {Added} */ (/** @type {unknown} */ (this)).intraday === "function" && min >= 8 * 60 + 30 && this._isDue("intraday", 15 * MIN)) tasks.push(run("intraday", () => /** @type {{ intraday: () => Promise<unknown> }} */ (/** @type {unknown} */ (this)).intraday()));
       if (this._isDue("flows", on ? 120 * MIN : 30 * MIN)) tasks.push(run("flows", () => this._flows()));
       await Promise.all(tasks);
       // the futures' daily OI needs the board first (once a day; it takes a minute or two at Kite's history pace)
@@ -445,7 +445,7 @@ class TradeSetup {
     if (!this.playbook || typeof this.playbook.setSection !== "function") return false;
     const lines = S.linesOf(this.view()).map((l) => `- ${l}`);
     const r = this.record();
-    lines.push(`- The setup lean's record: ${r.called ? `from the open, right on ${r.right} of ${r.called} called sessions (${Math.round(r.hitRate * 100)}%), average move ${r.avgPct >= 0 ? "+" : ""}${r.avgPct}%${r.proven ? "" : " — not proven, so no reason for a trade by itself"}` : "not scored yet"}. Weigh it as one input; a stock's own build-up (long build-up/short covering supportive, short build-up/long unwinding weak) matters more for that stock; never trade a stock in the F&O ban in derivatives.`);
+    lines.push(`- The setup lean's record: ${r.called ? `from the open, right on ${r.right} of ${r.called} called sessions (${Math.round(Number(r.hitRate) * 100)}%), average move ${Number(r.avgPct) >= 0 ? "+" : ""}${r.avgPct}%${r.proven ? "" : " — not proven, so no reason for a trade by itself"}` : "not scored yet"}. Weigh it as one input; a stock's own build-up (long build-up/short covering supportive, short build-up/long unwinding weak) matters more for that stock; never trade a stock in the F&O ban in derivatives.`);
     try {
       this.playbook.setSection(SECTION, lines.join("\n"));
       return true;
@@ -490,7 +490,7 @@ module.exports = { TradeSetup, DOC, LEDGER, SECTION, BAN_URL, FLOW_URL };
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["view"]>>["maxPain"]>} ViewMaxPain */
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["record"]>>["fromClose"]>} RecordFromClose */
 /** @typedef {NonNullable<ReturnType<TradeSetup["view"]>>} ViewOut */
-/** @typedef {{ market: MarketService, delivery?: DeliveryStore | null, surveillance?: Surveillance | null, docs: FileDocs, playbook?: Playbook | null, fetchImpl?: (() => Promise<{ ok: boolean, status: number }>) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ market: MarketService, delivery?: DeliveryStore | null, surveillance?: Surveillance | null, docs: FileDocs, playbook?: Playbook | null, fetchImpl?: ((url: string, init?: RequestInit) => Promise<Answer>) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
 /** @typedef {{ nifty?: number | Nifty | null, bank?: number | Nifty | null, at?: string, expiry?: string, rows?: Row3[] | Record<string, Row4>, forNext?: boolean, date?: string, missing?: number, last?: number, changePct?: number, symbols?: string[], fii?: FlowsOfFii, dii?: FlowsOfDii, asOf?: string, list?: ListRow[] }} Value */
 /** @typedef {{ available?: boolean, reason?: string, name?: string, basedOn?: string, prev?: { h: number, l: number, c: number }, expiry?: string, daysToExpiry?: number, spot?: number, lot?: number, pcr?: number, pcrVol?: number, maxPain?: number, support?: { strike: number }, resistance?: { strike: number }, callWalls?: undefined, putWalls?: undefined, freshWriting?: undefined, future?: undefined, bias?: { score: number, label: string, votes: unknown[] }, oiChangeSince?: undefined, rows?: Row2[], symbol?: string }} Nifty */
 /** @typedef {{ strike: number, ce: { oi: number, oiChange: number, last: number }, pe: { oi: number, oiChange: number, last: number } }} Row2 */
@@ -503,3 +503,5 @@ module.exports = { TradeSetup, DOC, LEDGER, SECTION, BAN_URL, FLOW_URL };
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape3 */
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["view"]>>["delivery"]>[number]} ViewDeliveryRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["_ledger"]>>["days"]>[number]} LedgerDay */
+/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json: () => Promise<any> }} Answer what is read of a fetched page */
+/** @typedef {{ barOf?: (symbol: string) => unknown, intraday?: () => Promise<unknown> }} Added what app.js adds */

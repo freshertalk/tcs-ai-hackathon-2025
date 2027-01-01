@@ -65,7 +65,7 @@ function bookStats(/** @type {Tick} */ tick) {
     const q = bids[0][1] + asks[0][1];
     if (q > 0) {
       micro = (bid * asks[0][1] + ask * bids[0][1]) / q;
-      microEdge = spread > 0 ? clamp((micro - mid) / (spread / 2), -1, 1) : 0;
+      microEdge = Number(spread) > 0 ? clamp((micro - Number(mid)) / (Number(spread) / 2), -1, 1) : 0;
     }
   } else microEdge = num(bid) ? 1 : -1; // one side is empty: nothing stands in the way on that side
 
@@ -79,7 +79,7 @@ function bookStats(/** @type {Tick} */ tick) {
 
   // one level far bigger than the others on its side
   let wall = null;
-  for (const [side, rows] of [["bid", bids], ["ask", asks]]) {
+  for (const [side, rows] of /** @type {[string, number[][]][]} */ ([["bid", bids], ["ask", asks]])) {
     if (rows.length < 3) continue;
     const big = rows.reduce((/** @type {number[]} */ m, /** @type {number[]} */ l) => (l[1] > m[1] ? l : m), rows[0]);
     const rest = (sum(rows, 1) - big[1]) / (rows.length - 1);
@@ -91,8 +91,8 @@ function bookStats(/** @type {Tick} */ tick) {
     ask,
     spread,
     // a spread that exists is at least one step (the exchange sets a stock's step monthly, so the band by today's price can be one off)
-    spreadTicks: both ? (spread > 1e-9 ? Math.max(1, Math.round(spread / bandTick(bid) - 1e-6)) : 0) : null,
-    spreadPct: both && mid > 0 ? (spread / mid) * 100 : null,
+    spreadTicks: both ? (Number(spread) > 1e-9 ? Math.max(1, Math.round(Number(spread) / bandTick(bid) - 1e-6)) : 0) : null,
+    spreadPct: both && Number(mid) > 0 ? (Number(spread) / Number(mid)) * 100 : null,
     mid,
     micro,
     microEdge,
@@ -136,7 +136,7 @@ class FlowEngine {
   /** The reading only while it is one of this minute; an older book is no reading of the present. */
   fresh(/** @type {number} */ token, /** @type {number} */ now) {
     const snap = this.snapshot(token);
-    return snap && snap.available && !(now - snap.at > FRESH_MS) ? snap : null;
+    return snap && snap.available && !(now - Number(snap.at) > FRESH_MS) ? snap : null;
   }
 
   _state(/** @type {number} */ token, /** @type {number} */ now) {
@@ -170,7 +170,7 @@ class FlowEngine {
       st.sign = sign;
       st.trades.push([now, sign * dv, dv]);
     }
-    st.prev = { last: tick.last, volume: tick.volume, bid: tick.bid, ask: tick.ask };
+    st.prev = { last: /** @type {number} */ (tick.last), volume: /** @type {number} */ (tick.volume), bid: tick.bid, ask: tick.ask };
     while (st.trades.length && now - st.trades[0][0] > 300000) st.trades.shift();
     const windowOf = (/** @type {number} */ ms) => {
       let delta = 0;
@@ -239,7 +239,7 @@ class FlowEngine {
     /* ---- the lean */
     // examples whose thirty seconds are up: score each one first, then learn from it
     while (st.pending.length && now - st.pending[0].t >= this.horizonMs) {
-      const s = st.pending.shift();
+      const s = /** @type {PendingRow} */ (st.pending.shift());
       const move = book.mid - s.mid;
       const need = Math.max(bandTick(s.mid), (s.spread || 0) * 0.5); // a move smaller than this is noise
       const y = move >= need ? 1 : move <= -need ? 0 : null;
@@ -270,7 +270,7 @@ class FlowEngine {
     const x = [1, book.imbalance, book.microEdge, f30.ratio, f60.ratio, book.imbalanceTotal, momentum, book.sizeSkew];
     const p = sigmoid(dot(st.w, x));
     if (now - st.lastSampleAt >= this.sampleMs) {
-      st.pending.push({ t: now, mid: book.mid, spread: book.spread, x, p, trained: st.samples >= this.minTrain });
+      st.pending.push({ t: now, mid: /** @type {number} */ (book.mid), spread: /** @type {number} */ (book.spread), x, p, trained: st.samples >= this.minTrain });
       st.lastSampleAt = now;
       if (st.pending.length > 240) st.pending.shift();
     }
@@ -344,9 +344,10 @@ module.exports = { FlowEngine, bookStats, bookNow };
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof bookNow>>["lean"]>} BookNowLean */
 /** @typedef {NonNullable<ReturnType<typeof bookStats>>} BookStatsOut */
 /** @typedef {{ last?: number, volume?: number, bid?: number, ask?: number, buyQty?: number, sellQty?: number, depth?: { b: number[][], a: number[][] }, token?: number, lastQty?: number, avgPrice?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bidQty?: number, askQty?: number, at?: number, polled?: boolean }} Tick */
-/** @typedef {{ day: string, prev: Prev, sign: number, book: { b: number[][], a: number[][] }, ofi: number[][], trades: number[][], mids: number[][], pending: PendingRow[], w: number[], samples: number, flat: number, calls: number, hits: number, recent: number[], lastSampleAt: number, snap: Snap, prevAt: number }} State */
+/** @typedef {NonNullable<ReturnType<typeof bookNow>>} BookNowOut */
+/** @typedef {{ day: string, prev: Prev | null, sign: number, book: { b: number[][], a: number[][] } | null, ofi: number[][], trades: number[][], mids: number[][], pending: PendingRow[], w: number[], samples: number, flat: number, calls: number, hits: number, recent: number[], lastSampleAt: number, snap: Snap | null, prevAt?: number }} State */
 /** @typedef {{ last: number, volume: number, bid?: number, ask?: number }} Prev */
 /** @typedef {{ t: number, mid: number, spread: number, x: number[], p: number, trained: boolean }} PendingRow */
-/** @typedef {{ available: boolean, at?: number, bid?: number, ask?: number, spread?: number, spreadTicks?: number, spreadPct?: number, mid: number, micro?: number, bidQty?: number, askQty?: number, buyTotal?: number | null, sellTotal?: number | null, imbalancePct?: number, imbalanceTotalPct?: number, avgBid?: number, avgAsk?: number, wall?: Wall | null, oneSided?: null, pressure?: number, label?: string, delta30?: number, delta60?: number, delta300?: number, volume60?: number, deltaRatio60Pct?: number, ofi60?: number | null, ofi300?: number | null, lean?: Lean, reason?: string }} Snap */
-/** @typedef {{ side: string, price: number, qty: number, times: number }} Wall */
+/** @typedef {{ available: boolean, at?: number, bid?: number | null, ask?: number | null, spread?: number | null, spreadTicks?: number | null, spreadPct?: number | null, mid?: number | null, micro?: number | null, bidQty?: number, askQty?: number, buyTotal?: number | null, sellTotal?: number | null, imbalancePct?: number | null, imbalanceTotalPct?: number | null, avgBid?: number | null, avgAsk?: number | null, wall?: Wall | null, oneSided?: string | null, pressure?: number | null, label?: string, delta30?: number, delta60?: number, delta300?: number, volume60?: number, deltaRatio60Pct?: number | null, ofi60?: number | null, ofi300?: number | null, lean?: Lean, reason?: string }} Snap */
+/** @typedef {{ side: string, price: number | null, qty: number, times: number }} Wall */
 /** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: number | null, recentRatePct: number | null, reliable: boolean }} Lean */

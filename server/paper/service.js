@@ -92,7 +92,7 @@ function sizeDay(/** @type {Shape[]} */ rows, /** @type {StateSettings} */ setti
 function summarize(/** @type {Shape[]} */ trades) {
   const when = (/** @type {Shape} */ t) => `${t.date || ""} ${t.at || ""}`;
   const done = trades.filter((t) => t.why !== "open" && num(t.netR)).sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
-  const s = stats(done.map((t) => t.netR), done.map((t) => t.date || ""));
+  const s = stats(done.map((t) => /** @type {number} */ (t.netR)), done.map((t) => t.date || ""));
   let run = 0;
   let peak = 0;
   let dip = 0;
@@ -101,8 +101,8 @@ function summarize(/** @type {Shape[]} */ trades) {
     peak = Math.max(peak, run);
     dip = Math.min(dip, run - peak);
   }
-  const wins = done.filter((t) => t.netR > 0);
-  const losses = done.filter((t) => t.netR < 0);
+  const wins = done.filter((t) => Number(t.netR) > 0);
+  const losses = done.filter((t) => Number(t.netR) < 0);
   const gain = wins.reduce((a, t) => a + (t.pnl || 0), 0);
   const loss = -losses.reduce((a, t) => a + (t.pnl || 0), 0);
   return {
@@ -475,7 +475,7 @@ module.exports = { PaperService, PaperError, sizeTrade, sizeDay, summarize, setu
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {NonNullable<ReturnType<typeof sizeDay>>[number]} SizeDayRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["settings"]>} StateSettings */
-/** @typedef {{ side?: string, at: string, entry?: number, stop?: number, target?: number, riskPerShare?: number, exit?: number | null, exitAt?: string | null, why: string | null, r?: number, netR: number, withDaily?: boolean, date?: string, symbol?: string, setup?: string, source?: string, qty?: number, pnl?: number | null, riskPct?: number, score?: number, phase?: string, costR?: number }} Shape */
+/** @typedef {{ side?: string, at: string, entry?: number, stop?: number, target?: number | null, riskPerShare?: number, exit?: number | null, exitAt?: string | null, why: string | null, r?: number | null, netR: number | null, withDaily?: boolean | string, date?: string, symbol?: string, setup?: string, source?: string, qty?: number, pnl?: number | null, riskPct?: number, score?: number, phase?: string, costR?: number }} Shape */
 /** @typedef {{ market: MarketService, playbook?: Playbook | null, docs: FileDocs, now?: () => number, log?: Log, isHoliday?: (date?: string) => boolean }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<PaperService["_state"]>>} StateOut */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["day"]>["trades"]>[number]} StateDayTrade */

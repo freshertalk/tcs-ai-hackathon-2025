@@ -20,8 +20,8 @@ const GAP_MS = 20 * 60000;
 const MAX_A_DAY = 12;
 const NEAR_R = 0.25; // of the first risk: this close to the stop is told …
 const CLEAR_R = 0.5; // … and may be told again once the price has been this far away from it
-const { istDate, num } = require("./figures");
-const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const { istDate, num, upTo2 } = require("./figures");
+const rs = (/** @type {number} */ x) => `₹${upTo2(Number(x))}`;
 
 class CallWatch {
   /**

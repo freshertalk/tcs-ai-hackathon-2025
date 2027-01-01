@@ -8,8 +8,8 @@
 
 const I = require("./indicators");
 
-const { num, r2, r1, pct } = require("../figures");
-const fx = (/** @type {number} */ x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const { num, r2, r1, pct, with2 } = require("../figures");
+const fx = (/** @type {number} */ x) => (num(x) ? with2(x) : "—");
 
 // A date's week never changes, and the same few thousand dates are asked for on every
 // reading of every stock — so each one is worked out once and remembered.

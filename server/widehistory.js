@@ -62,7 +62,7 @@ class WideHistory {
     this.now = now;
     this.log = log;
     this.gapMs = gapMs;
-    this.job = null;
+    /** @type {Job | null} */ this.job = null;
     this.lastError = "";
     this.filledAt = null; // when the last run that saved something finished (ms)
     /** @type {Map<string, { n: number, at: number }>} */ this._tries = new Map(); // symbol → { n, at }
@@ -125,7 +125,7 @@ class WideHistory {
     }
     const e = this.entry(sym);
     if (!e) return [];
-    return (e.jumps || jumpsOf(await this.bars(sym))).map((/** @type {number} */ j) => ({ date: j.date, pct: j.pct }));
+    return (e.jumps || jumpsOf(await this.bars(sym))).map((/** @type {Jump} */ j) => ({ date: j.date, pct: j.pct }));
   }
 
   /** What the index says about one stock: { from, to, n, sessions, asOf } or null. */
@@ -224,8 +224,8 @@ class WideHistory {
     const todo = this.needs().slice(0, max);
     this.job = { trigger, total: todo.length, done: 0, current: "", error: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null, failed: 0 };
     return this._sync(todo).finally(() => {
-      this.job.finishedAt = new Date(this.now()).toISOString();
-      this.job.current = "";
+      /** @type {Job} */ (this.job).finishedAt = new Date(this.now()).toISOString();
+      /** @type {Job} */ (this.job).current = "";
     });
   }
 
@@ -239,7 +239,7 @@ class WideHistory {
     let saved = 0;
     let unsaved = 0;
     for (const x of todo) {
-      this.job.current = x.symbol;
+      /** @type {Job} */ (this.job).current = x.symbol;
       try {
         const id = idOf(x.symbol);
         const kept = await this.docs.coldGet(this.shelf, id);
@@ -259,7 +259,7 @@ class WideHistory {
         const sess = H.sessions(bars);
         const p = H.pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again
-        const shallow = Boolean((kept && kept.shallow) || (year && fresh.length > 0 && p.from > deepEdge));
+        const shallow = Boolean((kept && kept.shallow) || (year && fresh.length > 0 && /** @type {string} */ (p.from) > deepEdge));
         const at = new Date(now).toISOString();
         await this.docs.coldPut(this.shelf, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at, ...note });
         idx[x.symbol] = { from: p.from, to: p.to, n: p.n, sessions: sess.size, asOf: expected, shallow, kb: Math.round((p.z.length * 0.75) / 1024), at, ...note };
@@ -276,14 +276,14 @@ class WideHistory {
         if (err && err.code === "unknown_symbol") this._unknown.set(x.symbol, H.dateOf(this.now()));
         const msg = String(err && err.message ? err.message : err).slice(0, 80);
         failed.push({ symbol: x.symbol, error: msg });
-        this.job.failed += 1;
+        /** @type {Job} */ (this.job).failed += 1;
         this.lastError = `${x.symbol}: ${msg}`;
         if (err && err.code === "not_connected") {
-          this.job.error = "Zerodha is not connected.";
+          /** @type {Job} */ (this.job).error = "Zerodha is not connected.";
           break;
         }
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       if (this.gapMs) await sleep(this.gapMs);
     }
     if (unsaved) this._saveIndex();
@@ -292,7 +292,7 @@ class WideHistory {
       this.filledAt = this.now();
       this.log.log(`[${this.name}] ${saved} stock${saved === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}`);
     }
-    if (this.job.error || (todo.length && saved === 0)) throw new Error(this.job.error || "No stock's 5-minute history could be read from Zerodha.");
+    if (/** @type {Job} */ (this.job).error || (todo.length && saved === 0)) throw new Error(/** @type {Job} */ (this.job).error || "No stock's 5-minute history could be read from Zerodha.");
     return { stocks: saved, failed };
   }
 }
@@ -304,5 +304,8 @@ module.exports = { WideHistory, idOf, SHELF, INDEX, KEEP_DAYS };
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], base?: () => unknown, baseSymbols?: () => unknown[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: (date: string) => boolean | null, shelf?: string, index?: string, name?: string, splits?: boolean }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], base?: () => BaseStore | null, baseSymbols?: () => string[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: ((date: string) => boolean) | null, shelf?: string, index?: string, name?: string, splits?: boolean }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<WideHistory["needs"]>>[number]} Need */
+/** @typedef {{ bars?: (symbol: string) => Bar[] | Promise<Bar[]>, breaks?: (symbol: string) => Jump[] | Promise<Jump[]>, status?: () => { stocks?: number } }} BaseStore what is read of the NIFTY 100 store */
+/** @typedef {{ date: string, pct: number }} Jump */
+/** @typedef {{ trigger: string, total: number, done: number, current: string, error: string, startedAt: string, finishedAt: string | null, failed: number }} Job */

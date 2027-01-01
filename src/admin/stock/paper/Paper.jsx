@@ -237,7 +237,7 @@ export default function Paper() {
             {busy === "live" ? "Reading today…" : "Paper-trade today now"}
           </button>
           <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy) || running || !s.connected} onClick={() => act("hist", "/api/admin/paper/history", { method: "POST" }, "Testing the setup on history…")}>
-            {running ? `Testing ${s.job.symbol || ""} (${s.job.done}/${s.job.total})…` : `Test on the last ${s.settings.sessions} sessions`}
+            {running ? `Testing ${s.job.symbol || ""} (${s.job.done}/${s.job.total})…` : `Test last ${s.settings.sessions} sessions`}
           </button>
           <button
             type="button"
@@ -346,7 +346,7 @@ export default function Paper() {
             <p>
               {s.history
                 ? `Tested ${when(s.history.at)} on ${s.history.symbols.length} stocks × ${s.history.sessions} sessions${s.history.current ? "" : " — an older setup; run it again for the current one"}. Each session is judged only on what was known before it.`
-                : "Not run yet. Press “Test on the last sessions”, or switch auto mode on and it runs after every close."}
+                : "Not run yet. Press “Test last sessions”, or switch auto mode on and it runs after every close."}
             </p>
           </div>
         </header>

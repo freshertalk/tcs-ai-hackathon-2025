@@ -37,7 +37,7 @@ function sessionAtr(/** @type {Bar[]} */ bars, /** @type {number} */ n = 14) {
       a = acc / seen;
       if (seen === n) out[i] = a;
     } else {
-      a = (a * (n - 1) + tr) / n;
+      a = (Number(a) * (n - 1) + tr) / n;
       out[i] = a;
     }
   }
@@ -72,7 +72,7 @@ function pullbacks(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} */ a
           // the bar that makes the new extreme may have dipped first: count its far side into the pullback it ends
           worst = up ? Math.min(worst, b.l) : Math.max(worst, b.h);
           const unit = atr[extI] || atr[i];
-          const depth = unit > 0 ? Math.abs(ext - worst) / unit : null;
+          const depth = Number(unit) > 0 ? Math.abs(ext - worst) / Number(unit) : null;
           if (depth !== null && depth >= minDepth) (up ? out.up : out.down).push(depth);
           if (depth !== null && depth > deepest) deepest = depth;
         }
@@ -113,7 +113,7 @@ function sessionMoves(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} *
     }
     if (from < 0) return null;
     const size = atr[to] || atr[from];
-    if (!(size > 0) || best / size < minAtr) return null;
+    if (!(Number(size) > 0) || best / Number(size) < minAtr) return null;
     let ext = up ? bars[from].h : bars[from].l;
     let extI = from;
     let deep = 0;
@@ -121,7 +121,7 @@ function sessionMoves(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} *
       const b = bars[i];
       // a bar that makes the new extreme may have dipped first: its far side counts against the extreme before it
       const unit = atr[extI] || atr[i];
-      if (unit > 0) deep = Math.max(deep, (up ? ext - b.l : b.h - ext) / unit);
+      if (Number(unit) > 0) deep = Math.max(deep, (up ? ext - b.l : b.h - ext) / Number(unit));
       if (up ? b.h > ext : b.l < ext) {
         ext = up ? b.h : b.l;
         extI = i;
@@ -132,17 +132,17 @@ function sessionMoves(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} *
   return { up: one(true), down: one(false) };
 }
 
-const table = (/** @type {number[]} */ values) => ({ n: values.length, q: QS.map((p) => (values.length ? Math.round(M.quantile(values, p) * 1000) / 1000 : null)) });
+const table = (/** @type {number[]} */ values) => ({ n: values.length, q: QS.map((p) => (values.length ? Math.round(Number(M.quantile(values, p)) * 1000) / 1000 : null)) });
 
 /**
  * The profile of one stock on one timeframe.
  * @param bars     intraday bars (any whole-minute size that divides `minutes`), many sessions, oldest first; or daily bars with tf "day"
  * @param opts - { symbol, minutes = 5 | "day", legAtr, upTo (ms: use only bars before this moment — walk-forward) }
  */
-function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?: number, legAtr?: number, moveAtr?: number, upTo?: number | null, minSessions?: number, minPullbacks?: number }} */ { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo = null, minSessions = 20, minPullbacks = 30 } = {}) {
+function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?: number | string, legAtr?: number, moveAtr?: number, upTo?: number | null, minSessions?: number, minPullbacks?: number }} */ { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo = null, minSessions = 20, minPullbacks = 30 } = {}) {
   const src = (bars || []).filter((b) => b && M.num(b.h) && M.num(b.l) && M.num(b.c) && b.h >= b.l && b.l > 0 && (upTo === null || b.t < upTo));
   const daily = minutes === "day";
-  const tf = daily ? src : M.aggregate(src, minutes).filter((b) => M.istMinute(b.t) >= M.OPEN_MIN);
+  const tf = daily ? src : M.aggregate(src, /** @type {number} */ (minutes)).filter((b) => M.istMinute(b.t) >= M.OPEN_MIN);
   /** @type {Profile} */ const out = { v: VERSION, symbol, tf: daily ? "day" : minutes, asOf: tf.length ? tf[tf.length - 1].t : null, bars: tf.length, sessions: 0, noise: { up: table([]), down: table([]), all: table([]) }, ripple: table([]), tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "none" };
   if (tf.length < 30) return out;
 
@@ -160,8 +160,8 @@ function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?
     out.legs = p.legs;
     out.sessions = tf.length;
     const trp = tf.map((b, i) => (a[i] && b.c > 0 ? (a[i] / b.c) * 100 : null)).filter(M.num);
-    out.trPct = trp.length ? Math.round(M.quantile(trp, 0.5) * 10000) / 10000 : null;
-    out.trPct20 = trp.length ? Math.round(M.quantile(trp.slice(-20), 0.5) * 10000) / 10000 : null;
+    out.trPct = trp.length ? Math.round(Number(M.quantile(trp, 0.5)) * 10000) / 10000 : null;
+    out.trPct20 = trp.length ? Math.round(Number(M.quantile(trp.slice(-20), 0.5)) * 10000) / 10000 : null;
   } else {
     const a = sessionAtr(tf, 14);
     /** @type {number[][]} */ const days = [];
@@ -172,10 +172,10 @@ function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?
         start = i;
       }
     }
-    const byBucket = Array.from({ length: BUCKETS }, () => []);
+    const byBucket = Array.from({ length: BUCKETS }, () => /** @type {number[]} */ ([]));
     /** @type {number[]} */ const dayRanges = [];
     /** @type {number[]} */ const dayTr = []; // per session: the median true range of a bar, as % of price
-    const wd = [[], [], [], [], []];
+    /** @type {number[][]} */ const wd = [[], [], [], [], []];
     for (const [lo, hi] of days) {
       if (hi - lo < 12) continue; // a broken or half-recorded session teaches nothing
       out.sessions += 1;
@@ -195,7 +195,7 @@ function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?
         const bkt = Math.floor((M.istMinute(seg[i].t) - M.OPEN_MIN) / BUCKET_MIN);
         if (bkt >= 0 && bkt < BUCKETS) byBucket[bkt].push(pct);
       }
-      dayTr.push(M.quantile(trs, 0.5));
+      dayTr.push(/** @type {number} */ (M.quantile(trs, 0.5)));
       const hiP = Math.max(...seg.map((b) => b.h));
       const loP = Math.min(...seg.map((b) => b.l));
       const rng = ((hiP - loP) / seg[0].o) * 100;
@@ -203,13 +203,13 @@ function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?
       const dow = new Date(seg[0].t + M.IST_MS).getUTCDay(); // 1 = Monday
       if (dow >= 1 && dow <= 5) wd[dow - 1].push(rng);
     }
-    out.tod = byBucket.map((v, b) => ({ b, n: v.length, tr50: v.length ? Math.round(M.quantile(v, 0.5) * 10000) / 10000 : null, tr80: v.length ? Math.round(M.quantile(v, 0.8) * 10000) / 10000 : null }));
-    out.trPct = dayTr.length ? Math.round(M.quantile(dayTr, 0.5) * 10000) / 10000 : null;
-    out.trPct20 = dayTr.length ? Math.round(M.quantile(dayTr.slice(-20), 0.5) * 10000) / 10000 : null;
+    out.tod = byBucket.map((v, b) => ({ b, n: v.length, tr50: v.length ? Math.round(Number(M.quantile(v, 0.5)) * 10000) / 10000 : null, tr80: v.length ? Math.round(Number(M.quantile(v, 0.8)) * 10000) / 10000 : null }));
+    out.trPct = dayTr.length ? Math.round(Number(M.quantile(dayTr, 0.5)) * 10000) / 10000 : null;
+    out.trPct20 = dayTr.length ? Math.round(Number(M.quantile(dayTr.slice(-20), 0.5)) * 10000) / 10000 : null;
     const mid = M.quantile(dayRanges, 0.5);
-    out.dayRange = { p50: mid === null ? null : Math.round(mid * 1000) / 1000, p80: dayRanges.length ? Math.round(M.quantile(dayRanges, 0.8) * 1000) / 1000 : null };
+    out.dayRange = { p50: mid === null ? null : Math.round(mid * 1000) / 1000, p80: dayRanges.length ? Math.round(Number(M.quantile(dayRanges, 0.8)) * 1000) / 1000 : null };
     // a weekday's own factor only when it has been seen often enough; never more than a quarter either way
-    out.weekday = wd.map((v) => (v.length >= 8 && mid > 0 ? Math.round(M.clamp(M.quantile(v, 0.5) / mid, 0.8, 1.25) * 1000) / 1000 : 1));
+    out.weekday = wd.map((v) => (v.length >= 8 && Number(mid) > 0 ? Math.round(M.clamp(Number(M.quantile(v, 0.5)) / Number(mid), 0.8, 1.25) * 1000) / 1000 : 1));
   }
   out.noise = { up: table(up), down: table(down), all: table([...up, ...down]) };
   out.ripple = table(ripple);
@@ -225,12 +225,12 @@ function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?
  */
 function noiseAt(/** @type {Profile | null} */ profile, /** @type {string} */ side, /** @type {number} */ pct = 0.8) {
   const p = M.clamp(pct, QS[0], QS[QS.length - 1]);
-  const pick = (/** @type {{ n: number, q: number[] }} */ t) => {
+  const pick = (/** @type {TableOut} */ t) => {
     if (!t || !t.n || !t.q || t.q.some((x) => !M.num(x))) return null;
     let k = 0;
     while (k < QS.length - 2 && QS[k + 1] < p) k++;
     const f = (p - QS[k]) / (QS[k + 1] - QS[k]);
-    return t.q[k] + (t.q[k + 1] - t.q[k]) * M.clamp(f, 0, 1);
+    return Number(t.q[k]) + (Number(t.q[k + 1]) - Number(t.q[k])) * M.clamp(f, 0, 1);
   };
   const noise = profile && profile.noise;
   const own = noise && (side === "short" ? noise.down : noise.up);
@@ -252,11 +252,14 @@ function usualMovePct(/** @type {Profile | null} */ profile, /** @type {number} 
   return base * f;
 }
 
-/** A market-wide stand-in from many stocks' profiles (the median of each percentile): what a stock with no history borrows. */
-function blend(/** @type {{ noise: Noise }[]} */ profiles) {
+/**
+ * A market-wide stand-in from many stocks' profiles (the median of each percentile): what a stock with no history borrows.
+ * @returns {Profile | null}
+ */
+function blend(/** @type {Profile[]} */ profiles) {
   const good = (profiles || []).filter((p) => p && p.quality === "calibrated");
   if (good.length < 5) return null;
-  const side = (/** @type {unknown} */ k) => ({ n: good.reduce((a, p) => a + p.noise[k].n, 0), q: QS.map((_, i) => Math.round(M.quantile(good.map((p) => p.noise[k].q[i]), 0.5) * 1000) / 1000) });
+  const side = (/** @type {"up" | "down" | "all"} */ k) => ({ n: good.reduce((a, p) => a + p.noise[k].n, 0), q: QS.map((_, i) => Math.round(Number(M.quantile(/** @type {number[]} */ (good.map((p) => p.noise[k].q[i])), 0.5)) * 1000) / 1000) });
   return { v: VERSION, symbol: "*", tf: good[0].tf, asOf: Math.max(...good.map((p) => p.asOf || 0)), bars: 0, sessions: 0, noise: { up: side("up"), down: side("down"), all: side("all") }, tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "borrowed", from: good.length };
 }
 
@@ -264,9 +267,9 @@ module.exports = { VERSION, QS, DEFAULT_NOISE, BUCKETS, sessionAtr, pullbacks, s
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof noiseAt>>} NoiseAtOut */
-/** @typedef {NonNullable<ReturnType<typeof table>>} TableOut */
-/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n?: number }} Bar */
-/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: { up: TableOut, down: TableOut, all: TableOut }, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number | null, trPct20: number | null, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
-/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
-/** @typedef {{ up: { n: number, q: number[] }, down: { n: number, q: number[] }, all: { n: number, q: number[] } }} Noise */
+/** @typedef {{ n: number, q: (number | null)[] }} TableOut */
+/** @typedef {import("./math").Bar} Bar */
+/** @typedef {{ v: string, symbol: string, tf: number | string, asOf: number | null, bars: number, sessions: number, noise: { up: TableOut, down: TableOut, all: TableOut }, ripple?: TableOut, tod: TodRow[], weekday: number[], trPct: number | null, trPct20: number | null, dayRange: { p50: number | null, p80: number | null }, legs: number, from?: number, quality: string }} Profile */
+/** @typedef {{ b: number, n: number, tr50: number | null, tr80: number | null }} TodRow */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
 /** @typedef {{ up: number[], down: number[], deepUp: number[], deepDown: number[], legs: number }} Out */

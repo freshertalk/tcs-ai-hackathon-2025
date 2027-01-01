@@ -16,10 +16,10 @@
 
 const path = require("path");
 
-async function main(/** @type {unknown} */ argv) {
-  const args = argv.filter((/** @type {number} */ a) => !a.startsWith("--"));
+async function main(/** @type {string[]} */ argv) {
+  const args = argv.filter((/** @type {string} */ a) => !a.startsWith("--"));
   const flag = (/** @type {string} */ name) => argv.includes(`--${name}`);
-  const onlyArg = argv.find((/** @type {number} */ a) => a.startsWith("--only="));
+  const onlyArg = argv.find((/** @type {string} */ a) => a.startsWith("--only="));
   const only = onlyArg
     ? onlyArg
         .slice(7)

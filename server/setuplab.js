@@ -78,9 +78,9 @@ class SetupLab {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this.fixedUniverse = universe;
+    /** @type {(() => string[]) | null} */ this.fixedUniverse = universe;
     this.gapMs = gapMs;
-    this.job = null; // { at, trigger, done, total, current, error }
+    /** @type {Job | null} */ this.job = null; // { at, trigger, done, total, current, error }
     /** @type {NodeJS.Timeout[]} */ this.timers = [];
     this._edges = null;
   }
@@ -193,10 +193,11 @@ class SetupLab {
     const uni = this.universe();
     this.job = { at: new Date(this.now()).toISOString(), trigger, total: uni.length, done: 0, current: "", error: "", finishedAt: null };
     const p = this._run(uni).catch((err) => {
-      this.job.error = err && err.message ? err.message : String(err);
-      this.log.error(`[setuplab] ${this.job.error}`);
+      const job = /** @type {Job} */ (this.job);
+      job.error = err && err.message ? err.message : String(err);
+      this.log.error(`[setuplab] ${job.error}`);
     }).finally(() => {
-      this.job.finishedAt = new Date(this.now()).toISOString();
+      /** @type {Job} */ (this.job).finishedAt = new Date(this.now()).toISOString();
     });
     return p;
   }
@@ -211,19 +212,19 @@ class SetupLab {
     if (who) uni = [...new Set([...uni, ...who.since(istDate(from.getTime()))])];
     const member = (/** @type {string} */ symbol, /** @type {string} */ date) => !who || who.member(symbol, date);
     const proof = await this._year(who);
-    this.job.total = uni.length;
-    this.job.done = 0;
+    /** @type {Job} */ (this.job).total = uni.length;
+    /** @type {Job} */ (this.job).done = 0;
     /** @type {Map<string, number>} */ const read = new Map(); // session → the stocks read for it, past their warm-up
     /** @type {Trade[]} */ const trades = [];
     /** @type {Set<string>} */ const days = new Set();
     let stocks = 0;
     /** @type {{ symbol: string, error: string }[]} */ const failed = [];
     for (const symbol of uni) {
-      this.job.current = symbol;
+      /** @type {Job} */ (this.job).current = symbol;
       try {
         const it = await this.market._instrument(symbol);
-        const raw = await this.market._call((/** @type {{ historical: (tok: string) => Promise<DayBar[]> }} */ k) => k.historical(it.t, "5minute", from, to));
-        const bars = (raw || []).map((/** @type {Shape} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => num(b.t));
+        const raw = await this.market._call((k) => k.historical(it.t, "5minute", from, to));
+        const bars = (/** @type {Shape[]} */ (/** @type {unknown} */ (raw)) || []).map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => num(b.t));
         // today's unfinished session is left out: only whole sessions are measured
         const today = istDate(this.now());
         const whole = istMin(this.now()) < 930 ? bars.filter((b) => istDate(b.t) !== today) : bars;
@@ -232,27 +233,27 @@ class SetupLab {
           const own = [...new Set(whole.map((/** @type {Bar} */ b) => istDate(b.t)))];
           for (const d of own) days.add(d);
           for (const d of own.slice(WARM)) if (member(symbol, d)) read.set(d, (read.get(d) || 0) + 1);
-          for (const t of SU.backtest(whole, { symbol, cost: costOf })) if (member(symbol, t.date)) trades.push(t);
+          for (const t of SU.backtest(whole, { symbol, cost: costOf })) if (member(symbol, /** @type {string} */ (t.date))) trades.push(t);
         }
       } catch (err) {
         failed.push({ symbol, error: String(err && err.message ? err.message : err).slice(0, 80) });
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       if (this.gapMs) await sleep(this.gapMs);
     }
     // 1 Jan 2027: an evening when Zerodha does not answer is no measurement. It was written as the day's record all the same: the table
     // stood empty until the next evening, and nothing tried again. The last good record stays, and it is tried again (tick)
     if (stocks < uni.length / 2) throw new Error(`only ${stocks} of ${uni.length} stocks could be read${failed.length ? ` (${failed[0].error})` : ""}: the last record stays`);
     // the sessions the record does not have yet, or had for fewer stocks (Zerodha did not answer for some that evening)
-    const sums = LP.addTrades({}, trades);
+    const sums = LP.addTrades({}, /** @type {Parameters<typeof LP.addTrades>[1]} */ (trades));
     for (const [d, s] of read) if (!proof.days[d] || proof.days[d].s < s) proof.days[d] = { s, k: sums[d] || {} };
     this._settle(proof, who);
     const summary = SU.summarize(trades);
     const sorted = [...days].sort();
-    const rec = {
+    const rec = /** @type {Rec} */ (/** @type {unknown} */ ({
       rule: RULE,
       at: new Date(this.now()).toISOString(),
-      trigger: this.job.trigger,
+      trigger: /** @type {Job} */ (this.job).trigger,
       sessions: sorted.length,
       from: sorted[0] || null,
       to: sorted[sorted.length - 1] || null,
@@ -264,10 +265,10 @@ class SetupLab {
       basis: "NIFTY 100, 5-minute bars, the signal at a bar's close, entry at the next bar's open, out at the stop (first when both fall in one bar), the target or the last bar before the broker's square-off (3:15 PM until July 2026, 3:10 PM since), one trade per set-up, side and stock a day, Zerodha-style intraday charges on ₹1 lakh and 0.02% slippage on each market order taken off",
       summary,
       // the best and worst stocks for each set-up are not kept: thirty sessions per stock are too few to rank stocks
-    };
+    }));
     this.docs.write(LAB, rec);
     this._edges = null;
-    this._lessons(rec);
+    this._lessons(/** @type {Rec} */ (/** @type {unknown} */ (rec)));
     this.log.log(`[setuplab] ${trades.length} trades over ${sorted.length} sessions of ${stocks} stocks`);
     return rec;
   }
@@ -276,7 +277,7 @@ class SetupLab {
   async _who() {
     if (this.fixedUniverse) return null;
     if (this.members) {
-      await this.members.refresh().catch((err) => this.log.error(`[setuplab] the stocks of past months: ${err.message}`));
+      await this.members.refresh().catch((/** @type {Error} */ err) => this.log.error(`[setuplab] the stocks of past months: ${err.message}`));
       return this.members.view();
     }
     const l = this.market.indexList;
@@ -290,30 +291,30 @@ class SetupLab {
     const today = istDate(this.now());
     const from = istDate(this.now() - YEAR * 86400000);
     const uni = [...new Set([...this.universe(), ...who.since(from)])];
-    this.job.total = uni.length;
+    /** @type {Job} */ (this.job).total = uni.length;
     /** @type {Map<string, number>} */ const read = new Map();
     /** @type {Record<string, Record<string, number[]>>} */ const sums = {};
     for (const symbol of uni) {
-      this.job.current = `${symbol}, a year`;
+      /** @type {Job} */ (this.job).current = `${symbol}, a year`;
       try {
         /** @type {Map<string, Bar[]>} */ const by = new Map(); // session → its bars; today's may not be whole
         for (const b of (await this.stored(symbol)) || []) {
           const d = istDate(b.t);
-          if (d >= from && d < today) (by.get(d) || by.set(d, []).get(d)).push(b);
+          if (d >= from && d < today) /** @type {Bar[]} */ (by.get(d) || by.set(d, []).get(d)).push(b);
         }
         const dates = [...by.keys()].sort();
         for (let i = WARM; i < dates.length; i += SLICE) {
           const mine = new Set(dates.slice(i, i + SLICE).filter((d) => who.member(symbol, d)));
           if (!mine.size) continue;
           for (const d of mine) read.set(d, (read.get(d) || 0) + 1);
-          const bars = dates.slice(Math.max(0, i - 21), i + SLICE).flatMap((d) => by.get(d));
-          LP.addTrades(sums, SU.backtest(bars, { symbol, cost: costOf }).filter((t) => mine.has(t.date)));
+          const bars = dates.slice(Math.max(0, i - 21), i + SLICE).flatMap((d) => /** @type {Bar[]} */ (by.get(d)));
+          LP.addTrades(sums, /** @type {Parameters<typeof LP.addTrades>[1]} */ (SU.backtest(bars, { symbol, cost: costOf }).filter((t) => mine.has(/** @type {string} */ (t.date)))));
           await sleep(this.gapMs ? 5 : 0);
         }
       } catch (err) {
         this.log.error(`[setuplab] ${symbol}'s stored year: ${err && err.message ? err.message : err}`);
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
     }
     // a session few stocks are stored for says little about a hundred: left out
     const most = Math.max(0, ...read.values());
@@ -336,11 +337,11 @@ class SetupLab {
     if (!this.ai || !this.ai.playbook || !rec.summary) return;
     if (!rec.summary.rows.some((r) => r.n >= MIN_TRADES)) return;
     const p = this._proof();
-    const of = (/** @type {string} */ proof) => rec.summary.rows.filter((r) => this._standing(p, r.key) === proof).map((r) => `- ${r.name}, ${r.side}: ${LP.words(p.answer && p.answer.rows[r.key])}.`);
+    const of = (/** @type {string} */ proof) => /** @type {NonNullable<typeof rec.summary>} */ (rec.summary).rows.filter((r) => this._standing(p, r.key) === proof).map((r) => `- ${r.name}, ${r.side}: ${LP.words(p.answer && p.answer.rows[r.key])}.`);
     const pays = of("proven");
     const loses = of("losing");
     const body = [
-      `Checked ${istDate(Date.parse(rec.at))}: entry at the next 5-minute bar's open, out at the stop, the target or the last bar before the broker's square-off, after charges and slippage on ₹1 lakh. ${this._told(p).text}`,
+      `Checked ${istDate(Date.parse(/** @type {string} */ (rec.at)))}: entry at the next 5-minute bar's open, out at the stop, the target or the last bar before the broker's square-off, after charges and slippage on ₹1 lakh. ${this._told(p).text}`,
       pays.length ? "Proven to pay here so far:" : "No set-up is proven to pay after costs. Do not call one an edge.",
       ...pays,
       ...(loses.length ? ["Proven to lose money here: leave these alone.", ...loses] : []),
@@ -358,7 +359,7 @@ class SetupLab {
     if (!this._live()) return;
     const now = this.now();
     // 8 Dec 2026: the owner's hours (set by the app): no download-and-backtest in market hours, not even the first one
-    if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
+    if (typeof /** @type {Held} */ (/** @type {unknown} */ (this)).downloadHold === "function" && /** @type {{ downloadHold: (now: number) => boolean }} */ (/** @type {unknown} */ (this)).downloadHold(now)) return;
     const m = istMin(now);
     const last = this.docs.read(LAB, null);
     const ranToday = last && istDate(Date.parse(last.at)) === istDate(now);
@@ -405,13 +406,16 @@ module.exports = { SetupLab, SetupLabError, SECTION, LAB, PROOF, costOf };
 /** @typedef {import("./types/market").DayBar} DayBar */
 /** @typedef {NonNullable<ReturnType<SetupLab["_proof"]>>} ProofOut */
 /** @typedef {{ t: string | number, o: number, h: number, l: number, c: number, v: number }} Shape */
-/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: null, gapMs?: number, members?: number | null, stored?: boolean | null }} ConstructorArgs */
-/** @typedef {{ key: string, id?: string, name?: string, side?: string, n: number, winPct?: number, avgR?: number, avgGrossR?: number, avgCostR?: number, totalR?: number, targets?: number, stops?: number, timed?: number, hours?: Shape2[], label?: string, earlier?: Earlier | null, later?: (ms?: number) => void | null, proof: string, words?: string }} Shape2 */
+/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: (() => string[]) | null, gapMs?: number, members?: Members | null, stored?: Stored | null }} ConstructorArgs */
+/** @typedef {{ key: string, id?: string, name?: string, side?: string, n: number, winPct?: number, avgR?: number, avgGrossR?: number, avgCostR?: number, totalR?: number, targets?: number, stops?: number, timed?: number, hours?: Shape2[], label?: string, earlier?: Earlier | null, later?: { avgR?: number } | null, proof: string, words?: string }} Shape2 */
 /** @typedef {{ n?: number, sessions?: number, hitPct?: number, hitRange?: number[], avgR?: number, totalR?: number, profitFactor?: number | null, maxDrawdownR?: number, falsePct?: number, stopPct?: number, targetPct?: number, timePct?: number, t?: number | null, monthsUpPct?: number, tests?: number, levelTests?: number, mirrorTests?: number, holdPct?: number, mirrorPct?: number, edgePct?: number, undecidedPct?: number }} Earlier */
-/** @typedef {{ rule?: string, at: string, trigger?: string, sessions?: number, from?: string, to?: string, stocks?: number, trades?: number, failed?: unknown[], membership?: string, caution?: string, basis?: string, summary?: { all: Shape2, rows: Shape2[] }, available?: boolean, running?: boolean, job?: Job | null, reason?: string, proof: ToldOut }} Rec */
-/** @typedef {{ at: string, trigger: string, total: number, done: number, current: string, error: string, finishedAt: string }} Job */
+/** @typedef {{ rule?: string, at?: string, trigger?: string, sessions?: number, from?: string | null, to?: string | null, stocks?: number, trades?: number, failed?: unknown[], membership?: string, caution?: string, basis?: string, summary?: { all: Omit<Shape2, "key" | "proof">, rows: Shape2[] }, available?: boolean, running?: boolean, job?: Job | null, reason?: string, proof?: ToldOut }} Rec */
+/** @typedef {{ at: string, trigger: string, total: number, done: number, current: string, error: string, finishedAt: string | null }} Job */
 /** @typedef {NonNullable<ReturnType<SetupLab["_told"]>>} ToldOut */
-/** @typedef {{ symbol: string, id: string, side: string, date: string, min: number, how: string, rr: number, R: number, grossR: number, costR: number, hold?: number }} Trade */
+/** @typedef {import("./market/setups").Trade} Trade */
 /** @typedef {{ sessions: number, cut: string | null, earlier: number, later: number, look: number, tries: number, pays: number, loses: number, membership: string | null, text: string }} ToldResult */
-/** @typedef {{ available: boolean, at: string, basis: string, proof: string, setups: Setup[] }} BriefResult */
+/** @typedef {{ available: boolean, at?: string, basis?: string, proof?: string, setups?: Setup[] }} BriefResult */
 /** @typedef {{ setup: string, side: string, standing: string, record: string }} Setup */
+/** @typedef {InstanceType<typeof import("./members").Members>} Members */
+/** @typedef {(symbol: string) => Bar[] | null | Promise<Bar[] | null>} Stored a stock's stored year of 5-minute bars */
+/** @typedef {{ downloadHold?: (now: number) => boolean }} Held what app.js adds: true while nothing may be downloaded */

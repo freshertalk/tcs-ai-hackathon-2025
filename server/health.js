@@ -394,10 +394,11 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     return { status: "ok", detail: `Trading ${st.enabled ? "ON" : "OFF"} · risk guard ${st.risk && st.risk.enabled ? "on" : "off"}.` };
   });
   await check("analysis", "Trading", "Trade Analysis (3:45 PM)", () => {
-    // settings() has had no `auto` and no `lastAuto` since 3 Dec 2026, so this check always answers "off"
-    const s = /** @type {{ withAi: boolean, auto?: boolean, lastAuto?: string }} */ (ctx.analysis.settings());
-    if (!s.auto) return { status: "off", detail: "Auto-save is switched off." };
-    return { status: "ok", detail: `Auto-save on${s.withAi ? ", with the AI write-up" : ""}${s.lastAuto ? ` · last ${s.lastAuto}` : ""}.` };
+    // 1 Jan 2027: every day is saved by itself and there is no switch (3 Dec 2026); the check still asked for the old one, and
+    // said "switched off" while every day was being saved
+    const s = ctx.analysis.settings();
+    const last = ctx.analysis.lastDay();
+    return { status: "ok", detail: `Every trading day is saved by itself at 3:45 PM${s.withAi ? ", with the AI write-up" : ""} · ${last ? `last saved: ${last}` : "no day saved yet"}.` };
   });
   await check("paper", "Trading", "Paper trading", () => {
     const s = ctx.paper.status();

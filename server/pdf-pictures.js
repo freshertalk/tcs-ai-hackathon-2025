@@ -29,7 +29,7 @@ function chunk(/** @type {string} */ type, /** @type {Buffer} */ data) {
   return Buffer.concat([head, body, tail]);
 }
 /** @param lines the picture's rows, each led by its PNG filter byte */
-function png(/** @type {{ width: number, height: number, depth: number, colorType: number, palette: null, lines: Buffer }} */ { width, height, depth, colorType, palette, lines }) {
+function png(/** @type {{ width: number, height: number, depth: number, colorType: number, palette: Buffer | null, lines: Buffer }} */ { width, height, depth, colorType, palette, lines }) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -38,7 +38,7 @@ function png(/** @type {{ width: number, height: number, depth: number, colorTyp
 }
 
 /* ------------------------------------------------------------------------------------------------ one picture */
-const filtersOf = (/** @type {string} */ v) => String(v || "").match(/\/[A-Za-z0-9]+/g) || [];
+const filtersOf = (/** @type {string | null} */ v) => String(v || "").match(/\/[A-Za-z0-9]+/g) || [];
 
 function inflate(/** @type {Buffer} */ buf) {
   try {
@@ -49,16 +49,16 @@ function inflate(/** @type {Buffer} */ buf) {
 }
 
 /** The colours of a picture: { channels, palette } or null for a kind that is not drawn here. */
-function colours(/** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {string} */ value, /** @type {Tools} */ tools, /** @type {number} */ depth = 0) {
+function colours(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {string | null} */ value, /** @type {Tools} */ tools, /** @type {number} */ depth = 0) {
   const { entry, refOf, decoded } = tools;
   let v = String(value || "").trim();
   const ref = refOf(v);
-  if (ref !== null && objs.get(ref)) v = objs.get(ref).dict.trim();
+  if (ref !== null && objs.get(ref)) v = /** @type {{ dict: string }} */ (objs.get(ref)).dict.trim();
   if (/^\/(DeviceGray|CalGray|G)\b/.test(v) || /^\[\s*\/CalGray/.test(v)) return { channels: 1, palette: null };
   if (/^\/(DeviceRGB|CalRGB|RGB)\b/.test(v) || /^\[\s*\/CalRGB/.test(v)) return { channels: 3, palette: null };
   const icc = /^\[\s*\/ICCBased\s+(\d+)\s+\d+\s+R/.exec(v);
   if (icc && objs.get(Number(icc[1]))) {
-    const n = Number(entry(objs.get(Number(icc[1])).dict, "N"));
+    const n = Number(entry(/** @type {{ dict: string }} */ (objs.get(Number(icc[1]))).dict, "N"));
     return n === 1 || n === 3 ? { channels: n, palette: null } : null;
   }
   const idx = /^\[\s*\/Indexed\s+(\/[A-Za-z]+|\d+\s+\d+\s+R|\[[^\]]*\])\s+(\d+)\s+([\s\S]+?)\s*\]$/.exec(v);
@@ -69,7 +69,7 @@ function colours(/** @type {Map<number, { dict: string, stream: Buffer | null, g
     const table = idx[3].trim();
     let bytes = null;
     const at = refOf(table);
-    if (at !== null && objs.get(at)) bytes = decoded(objs.get(at));
+    if (at !== null && objs.get(at)) bytes = decoded(/** @type {Parameters<Tools["decoded"]>[0]} */ (objs.get(at)));
     else if (/^<[0-9A-Fa-f\s]*>$/.test(table)) bytes = Buffer.from(table.slice(1, -1).replace(/\s+/g, ""), "hex");
     if (!bytes || size > 256 || bytes.length < size * base.channels) return null;
     const palette = Buffer.alloc(size * 3);
@@ -84,12 +84,12 @@ function colours(/** @type {Map<number, { dict: string, stream: Buffer | null, g
  * Returns { ok: true, kind: "jpeg" | "raw", … } or { ok: false, why }
  * @returns {DescribeResult}
  */
-function describe(/** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {{ dict: string, stream: Buffer, gen: number }} */ o, /** @type {Tools} */ tools) {
+function describe(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {{ dict: string, stream: Buffer | null, gen?: number }} */ o, /** @type {Tools} */ tools) {
   const { entry, refOf } = tools;
   const num = (/** @type {string} */ key) => {
     const v = entry(o.dict, key);
     const ref = refOf(v);
-    return Number(ref !== null && objs.get(ref) ? objs.get(ref).dict : v);
+    return Number(ref !== null && objs.get(ref) ? /** @type {{ dict: string }} */ (objs.get(ref)).dict : v);
   };
   const width = num("Width");
   const height = num("Height");
@@ -97,7 +97,7 @@ function describe(/** @type {Map<number, { dict: string, stream: Buffer | null, 
   const filters = filtersOf(entry(o.dict, "Filter"));
   const last = filters[filters.length - 1] || "";
   if (last === "/DCTDecode" || last === "/DCT") {
-    let data = o.stream;
+    /** @type {Buffer | null} */ let data = o.stream;
     if (filters.length === 2 && /^\/(FlateDecode|Fl)$/.test(filters[0])) data = inflate(data);
     else if (filters.length !== 1) data = null;
     if (!data || data[0] !== 0xff || data[1] !== 0xd8) return { ok: false, why: "the page’s picture could not be unpacked" };
@@ -148,5 +148,9 @@ module.exports = { describe, pictureOf, crc32 };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof describe>>} DescribeOut */
-/** @typedef {{ entry: (dict: string, key: string) => string | null, refOf: (v: string | null) => number | null, decoded: (o: { dict: string, stream: Buffer, gen: number }) => Buffer }} Tools */
-/** @typedef {{ ok: boolean, kind: string, width: number, height: number, bpc: number, channels: number, palette: null, filtered: boolean, invert: boolean, data: Buffer, why?: undefined }} DescribeResult */
+/** @typedef {{ entry: (dict: string, key: string) => string | null, refOf: (v: string | null) => number | null, decoded: (o: { dict: string, stream: Buffer | null, gen?: number }) => Buffer | null }} Tools */
+/**
+ * @typedef {{ ok: false, why: string, kind?: undefined }
+ *   | { ok: true, kind: "jpeg", width: number, height: number, data: Buffer, why?: undefined }
+ *   | { ok: true, kind: "raw", width: number, height: number, bpc: number, channels: number, palette: Buffer | null, filtered: boolean, invert: boolean, data: Buffer, why?: undefined }} DescribeResult
+ */

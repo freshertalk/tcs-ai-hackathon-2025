@@ -27,7 +27,7 @@ function istParts(/** @type {number} */ ms) {
 function dueRun(/** @type {number} */ ms, /** @type {ReadLastRuns | StateLastRuns} */ lastRuns = {}) {
   const t = istParts(ms);
   if (t.dow === 0 || t.dow === 6) return null;
-  for (const phase of ["pre", "post"]) {
+  for (const phase of /** @type {("pre" | "post")[]} */ (["pre", "post"])) {
     const w = WINDOWS[phase];
     if (t.mins >= w.from && t.mins <= w.to && lastRuns[phase] !== t.date) return { phase, date: t.date };
   }
@@ -123,7 +123,7 @@ class ResearchAuto {
   }
 
   stop() {
-    clearInterval(this.timer);
+    clearInterval(this.timer || undefined);
     this.timer = null;
   }
 }

@@ -98,19 +98,19 @@ class Recorder {
     this.isTradingDay = isTradingDay;
     this.now = now;
     this.log = log;
-    this.apart = null; // server/learn-job.js flow(): the evening's learning in a process of its own (30 Dec 2026); null = here
+    /** @type {((self: Recorder, dates: string[]) => Promise<Replayed | null>) | null} */ this.apart = null; // server/learn-job.js flow(): the evening's learning in a process of its own (30 Dec 2026); null = here
     this.timer = null;
-    this.day = null; // today's readings, in memory while the session runs
-    this._mkt = null; // { slot, v }: the market's own imbalance, worked out once a minute
+    /** @type {Day | null} */ this.day = null; // today's readings, in memory while the session runs
+    /** @type {{ date: string, v: ReturnType<typeof T.marketImb> } | null} */ this._mkt = null; // { slot, v }: the market's own imbalance, worked out once a minute
     this._slot = -1;
     this._dirty = false;
     this._savedAt = 0;
     this._busy = false;
-    this._job = null;
+    /** @type {Job | null} */ this._job = null;
     this._idx = null;
     this._model = null;
     this._rev = 0;
-    this._futFor = null; // { date, map }
+    /** @type {{ date: string, map: Record<string, string>, n: number } | null} */ this._futFor = null; // { date, map }
     this.lastError = "";
     /** @type {StatsState} */ this.stats = {
       snapshots: 0,
@@ -160,7 +160,7 @@ class Recorder {
     return this._model;
   }
 
-  _saveModel(/** @type {WorkM | RunBesideM} */ m) {
+  _saveModel(/** @type {WorkM} */ m) {
     this._rev += 1;
     this._model = m;
     this.docs.write(MODEL, m);
@@ -286,9 +286,9 @@ class Recorder {
   async auction() {
     const day = this.day;
     try {
-      const raw = await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(day.symbols.map((/** @type {string} */ s) => `NSE:${s}`)));
+      const raw = await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(/** @type {Day} */ (day).symbols.map((/** @type {string} */ s) => `NSE:${s}`)));
       const min = minuteOfDay(this.now());
-      const n = T.putAuction(day, min, Object.fromEntries(day.symbols.map((/** @type {string} */ s) => [s, (raw || {})[`NSE:${s}`]])));
+      const n = T.putAuction(/** @type {Day} */ (day), min, Object.fromEntries(/** @type {Day} */ (day).symbols.map((/** @type {string} */ s) => [s, /** @type {Record<string, Parameters<typeof T.putAuction>[2][string]>} */ (raw || {})[`NSE:${s}`]])));
       if (n) {
         this._auction = min;
         this._dirty = true;
@@ -324,8 +324,8 @@ class Recorder {
       for (let i = 0; i < keys.length; i += CHUNK) {
         const raw = await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(keys.slice(i, i + CHUNK)));
         for (const [key, q] of Object.entries(raw || {})) {
-          if (eqKey.has(key)) eq[eqKey.get(key)] = q;
-          else if (fuKey.has(key)) fu[fuKey.get(key)] = q;
+          if (eqKey.has(key)) eq[/** @type {string} */ (eqKey.get(key))] = /** @type {Eq} */ (q);
+          else if (fuKey.has(key)) fu[/** @type {string} */ (fuKey.get(key))] = /** @type {{ last: number, volume: number, oi: number }} */ (q);
         }
       }
     } catch (err) {
@@ -361,7 +361,7 @@ class Recorder {
     const slot = istDate(this.now()) === day.date ? T.slotOf(this.now()) : -1;
     const rec = T.packDay(day, { upTo: slot >= 0 ? slot : day.taken ? T.SLOTS - 1 : -1 });
     // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
-    await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
+    await /** @type {InstanceType<typeof import("./docs").MongoDocs>} */ (/** @type {unknown} */ (this.docs)).coldPut(COLD, day.date, rec, { most: 1 });
     this._index().days[day.date] = {
       date: day.date,
       symbols: day.symbols.length,
@@ -509,7 +509,8 @@ class Recorder {
 
   _ready() {
     try {
-      return typeof this.horizon.ready !== "function" || Boolean(this.horizon.ready());
+      const horizon = /** @type {Horizon2} */ (this.horizon);
+      return typeof horizon.ready !== "function" || Boolean(horizon.ready());
     } catch (_) {
       return false;
     }
@@ -563,20 +564,21 @@ class Recorder {
     this._rev += 1;
     return this._learn(dates)
       .catch((err) => {
-        this._job.error = err.message || String(err);
-        this.lastError = this._job.error;
-        this.log.error(`[recorder] learning failed: ${this._job.error}`);
+        const failed = /** @type {Job} */ (this._job);
+        failed.error = err.message || String(err);
+        this.lastError = failed.error;
+        this.log.error(`[recorder] learning failed: ${failed.error}`);
         throw err;
       })
       .finally(() => {
-        this._job.finishedAt = iso(this.now());
+        /** @type {Job} */ (this._job).finishedAt = iso(this.now());
         this._rev += 1;
       });
   }
 
   /** @returns {Promise<LearnResult>} */
   async _learn(/** @type {string[]} */ dates) {
-    const job = this._job;
+    const job = /** @type {Job} */ (this._job);
     const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
     if (!r) {
       job.phase = "put off: the forecaster was trained again meanwhile";
@@ -594,9 +596,12 @@ class Recorder {
     return { days: learned, to: m.lastDate, on: m.on };
   }
 
-  /** The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions } */
+  /**
+   * The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions }
+   * @returns {Promise<Replayed>}
+   */
   async _work(/** @type {string[]} */ dates) {
-    const job = this._job;
+    const job = /** @type {Job} */ (this._job);
     const m = JSON.parse(JSON.stringify(this.model()));
     const K = HORIZONS.length;
     const sums = T.Sums.from(m.sums, K);
@@ -615,8 +620,8 @@ class Recorder {
       /** @type {Float64Array[][]} */ const fresh = [];
       if (day) {
         const mkt = T.marketImb(day);
-        await this.horizon.replay([date], (sym, d, rows) => {
-          for (const row of rows) {
+        await /** @type {Horizon2} */ (this.horizon).replay([date], (sym, d, rows) => {
+          for (const row of /** @type {BarRow[]} */ (rows)) {
             if (!row.p || !row.y) continue;
             const z = T.featuresAt(day, sym, T.readBefore(day, row.t + 5 * 60000), mkt);
             if (!z) continue;
@@ -632,7 +637,7 @@ class Recorder {
               const t = T.tiltsOf(W, z);
               for (let k = 0; k < K; k += 1) {
                 se0[k] += res[k] * res[k];
-                se1[k] += (res[k] - t[k]) ** 2;
+                se1[k] += (res[k] - /** @type {number[]} */ (t)[k]) ** 2;
               }
               scored += 1;
             }
@@ -699,7 +704,7 @@ class Recorder {
     else if (m.evidence.n < MIN_EVIDENCE)
       out.push(`Weights are fitted but not proven: ${m.evidence.n.toLocaleString("en-IN")} forecasts have been scored out of sample and ${MIN_EVIDENCE.toLocaleString("en-IN")} are needed before they may be used.`);
     else if (m.on)
-      out.push(`IN USE: on sessions the weights had not seen, adding the order book and open interest cut the forecaster's squared miss at 15 minutes by ${(g * 100).toFixed(2)}%. The live forecast now carries that correction.`);
+      out.push(`IN USE: on sessions the weights had not seen, adding the order book and open interest cut the forecaster's squared miss at 15 minutes by ${(Number(g) * 100).toFixed(2)}%. The live forecast now carries that correction.`);
     else
       out.push(
         `NOT IN USE: on sessions the weights had not seen, adding the order book and open interest changed the forecaster's squared miss at 15 minutes by ${g === null ? "nothing measurable" : `${(g * 100).toFixed(2)}%`} — under the ${(MIN_GAIN * 100).toFixed(1)}% needed, so the live forecast leaves them out.`,
@@ -710,7 +715,7 @@ class Recorder {
     return out;
   }
 
-  _teach(/** @type {WorkM | RunBesideM} */ m, /** @type {string[]} */ dates) {
+  _teach(/** @type {WorkM} */ m, /** @type {string[]} */ dates) {
     const lessons = this._lessons(m);
     try {
       this.docs.putItems(LEARNING, [
@@ -782,7 +787,7 @@ class Recorder {
             expected: slot >= 0 ? slot + 1 : min < T.OPEN_MIN ? 0 : T.SLOTS,
             missed: T.gapsOf(d, slot >= 0 ? slot - 1 : min < T.OPEN_MIN ? -1 : T.SLOTS - 1).spans, // this minute may still come
             failed: d.failed,
-            auctions: d.extra ? d.extra.at.map((/** @type {number} */ x) => T.clockOf(x - T.OPEN_MIN)) : [],
+            auctions: d.extra ? /** @type {{ at: number[] }} */ (d.extra).at.map((/** @type {number} */ x) => T.clockOf(x - T.OPEN_MIN)) : [],
             stocks: d.symbols.length - INDEXES.length,
             futures: Object.keys(d.fut).length,
             first: d.first,
@@ -854,17 +859,20 @@ module.exports = {
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
-/** @typedef {import("./apart").RunBesideM} RunBesideM */
 /** @typedef {import("./market/tapestudy").SpreadBookOut} SpreadBookOut */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Recorder["_work"]>>>["m"]>["history"]>[number] & { short?: number, long?: number, at?: string, phase?: string, withAi?: boolean }} WorkMHistoryRow */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ VALUE: number, SLIP_PCT: number, chargesRs: (buy: number, sell: number) => number, roundTripPct: (o?: Shape) => number, perShare: (price: number, opts?: { value: number, symbol?: string | null, min?: number }) => number, useSlip: (pct: number | null, text?: string) => number, slipPct: () => number, slipSource: () => { pct: number, measured: boolean, text: string }, useSpreads: (book: SpreadBookOut) => number, spreadBook: () => Record<string, never>, partOf: (min: number) => number, spreadPct: (symbol: string | null, min?: number | null) => number | null, slipFor: (symbol: string | null, min?: number | null) => number }} Costs */
 /** @typedef {{ value: number, slip: number | null, symbol: string | null, min: number | null }} Shape */
-/** @typedef {{ market: MarketService, docs: FileDocs, universe: () => unknown, horizon?: Horizon2 | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, costs?: Costs | null }} ConstructorArgs */
+/** @typedef {{ market: MarketService, docs: FileDocs, universe: () => string[] | null, horizon?: Horizon2 | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, costs?: Costs | null }} ConstructorArgs */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Recorder["_work"]>>>["m"]>} WorkM */
 /** @typedef {NonNullable<ReturnType<Recorder["model"]>>} ModelOut */
 /** @typedef {{ snapshots: number, failed: number, lastAt: string | null, lastStocks: number, lastMs: number }} StatsState */
 /** @typedef {{ s: string, n: string, e: string, y: string }} Best */
 /** @typedef {{ last: number, volume: number, avgPrice: number, buyQty: number, sellQty: number }} Eq */
-/** @typedef {{ days: number, to: string, on: boolean, reason?: undefined }} LearnResult */
+/** @typedef {{ days: number, to?: string, on?: boolean, reason?: string }} LearnResult */
+/** @typedef {import("./market/tapeflow").Day} Day */
+/** @typedef {{ trigger: string, phase: string, total: number, done: number, rows: number, startedAt: string, finishedAt: string | null, error: string }} Job */
+/** @typedef {{ m: any, learned: number, done?: number, rows?: number }} Replayed what a run gives back */
+/** @typedef {{ p: number[] | null, y: number[] | null, t: number }} BarRow one finished bar as horizon.replay gives it */

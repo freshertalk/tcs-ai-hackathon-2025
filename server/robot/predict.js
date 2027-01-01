@@ -273,7 +273,7 @@ function skill(/** @type {Sery[]} */ series, /** @type {number} */ sessions) {
 const phrase = (/** @type {string} */ feat, /** @type {string} */ b) => (feat === "dow" ? `it is a ${DOW[Number(b)]}` : (/** @type {Record<string, Record<string, string>>} */ (/** @type {unknown} */ (TEXT))[feat] || {})[b] || `${feat} is ${b}`);
 
 /** The ranked stocks for the next session. @param latest from buildSamples @param opts - { top, limit } */
-function rank(/** @type {NewCountsOut} */ counts, /** @type {Record<string, { f: Shape2, avgRange: number, last: Row }>} */ latest, /** @type {{ limit?: number }} */ { limit = 20 } = {}) {
+function rank(/** @type {NewCountsOut} */ counts, /** @type {Record<string, { f: Shape2, avgRange: number, last: LastDay }>} */ latest, /** @type {{ limit?: number }} */ { limit = 20 } = {}) {
   /** @type {Row2[]} */ const rows = [];
   for (const [symbol, x] of Object.entries(latest)) {
     const pr = predict(counts, x.f, symbol);

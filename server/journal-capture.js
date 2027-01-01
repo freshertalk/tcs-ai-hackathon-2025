@@ -32,7 +32,7 @@ class JournalCapture {
     this.timer = null;
     this.busy = false;
     /** @type {LastState} */ this.last = { at: null, day: null, trades: 0, added: 0, error: "" };
-    this.after = null; // () => void, after each read (30 Dec 2026: realfeedback.js measures the new fills)
+    /** @type {(() => void) | null} */ this.after = null; // () => void, after each read (30 Dec 2026: realfeedback.js measures the new fills)
   }
 
   start() {
@@ -100,4 +100,4 @@ module.exports = { JournalCapture, captureWindow };
 /** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ trading: TradingService, market: MarketService, now?: () => number, log?: Log, every?: number }} ConstructorArgs */
-/** @typedef {{ at: null, day: null, trades: number, added: number, error: string }} LastState */
+/** @typedef {{ at: string | null, day: string | null, trades: number, added: number, error: string, snapshot?: unknown }} LastState */

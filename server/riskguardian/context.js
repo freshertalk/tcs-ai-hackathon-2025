@@ -36,12 +36,12 @@ function build(/** @type {AggregateRow[]} */ bars, /** @type {{ minutes?: number
   let start = 0;
   for (let i = 1; i <= n; i++) {
     if (i === n || (daily ? false : M.istDay(bars[i].t) !== M.istDay(bars[start].t))) {
-      f.days.push({ lo: start, hi: i, day: M.istDay(bars[start].t) });
+      f.days.push(/** @type {Day} */ ({ lo: start, hi: i, day: M.istDay(bars[start].t) }));
       start = i;
     }
   }
-  if (daily) f.days = [{ lo: 0, hi: n, day: M.istDay(bars[0].t) }];
-  f.days.forEach((/** @type {{ lo: number, hi: number, day: string }} */ d, /** @type {number} */ k) => {
+  if (daily) f.days = [/** @type {Day} */ ({ lo: 0, hi: n, day: M.istDay(bars[0].t) })];
+  f.days.forEach((/** @type {Day} */ d, /** @type {number} */ k) => {
     let pv = 0;
     let v = 0;
     let hi = -Infinity;
@@ -102,7 +102,7 @@ function build(/** @type {AggregateRow[]} */ bars, /** @type {{ minutes?: number
 /** Signs that the move is tiring, for the side of the trade. Two signs, or a reversal bar at a key level, switch it on. */
 function fading(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {string} */ side) {
   const key = `${i}:${side}`;
-  if (f._fade.has(key)) return f._fade.get(key);
+  if (f._fade.has(key)) return /** @type {{ on: boolean, why: string[] }} */ (f._fade.get(key));
   const long = side !== "short";
   const b = f.bars;
   /** @type {string[]} */ const why = [];
@@ -110,13 +110,13 @@ function fading(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {str
   const d = f.days[f.day[i]];
   const unit = f.atr[i] || 0;
   // 1. trend strength falling
-  if (i >= 3 && M.num(f.adx[i]) && M.num(f.adx[i - 3]) && f.adx[i] <= f.adx[i - 3] - 2 && f.adx[i] < f.adx[i - 1]) why.push("ADX falling");
+  if (i >= 3 && M.num(f.adx[i]) && M.num(f.adx[i - 3]) && Number(f.adx[i]) <= Number(f.adx[i - 3]) - 2 && Number(f.adx[i]) < Number(f.adx[i - 1])) why.push("ADX falling");
   // 2. volume drying up (three bars against the ten before them, inside this session)
   if (i - d.lo >= 13) {
     const v = (/** @type {number} */ a, /** @type {number} */ z) => M.mean(b.slice(a, z).map((/** @type {Bar} */ x) => (M.num(x.v) ? x.v : 0)));
     const recent = v(i - 2, i + 1);
     const base = v(i - 12, i - 2);
-    if (base > 0 && recent < 0.6 * base) why.push("volume shrinking");
+    if (Number(base) > 0 && Number(recent) < 0.6 * Number(base)) why.push("volume shrinking");
   }
   // 3. the last swing extreme was made on weaker momentum than the one before (RSI or MACD divergence)
   const mine = d.swings.filter((/** @type {Shape} */ p) => p.seen <= i && p.kind === (long ? "high" : "low"));
@@ -124,7 +124,7 @@ function fading(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {str
     const a = mine[mine.length - 2];
     const z = mine[mine.length - 1];
     const further = long ? z.price > a.price : z.price < a.price;
-    if (further && M.num(f.rsi[a.i]) && M.num(f.rsi[z.i]) && (long ? f.rsi[z.i] < f.rsi[a.i] - 3 : f.rsi[z.i] > f.rsi[a.i] + 3)) why.push("RSI divergence");
+    if (further && M.num(f.rsi[a.i]) && M.num(f.rsi[z.i]) && (long ? Number(f.rsi[z.i]) < Number(f.rsi[a.i]) - 3 : Number(f.rsi[z.i]) > Number(f.rsi[a.i]) + 3)) why.push("RSI divergence");
     else if (further && M.num(f.hist[a.i]) && M.num(f.hist[z.i]) && (long ? f.hist[z.i] < f.hist[a.i] && f.hist[a.i] > 0 : f.hist[z.i] > f.hist[a.i] && f.hist[a.i] < 0)) why.push("MACD divergence");
   }
   // 4. price pressing on a major level that stands in its way
@@ -156,12 +156,12 @@ function fading(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {str
 function levels(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {string} */ side) {
   const long = side !== "short";
   const memo = `${i}:${long ? "l" : "s"}`;
-  if (f._lev.has(memo)) return f._lev.get(memo);
+  if (f._lev.has(memo)) return /** @type {{ price: number, name: string, major: boolean }[]} */ (f._lev.get(memo));
   const b = f.bars;
   const d = f.days[f.day[i]];
   const last = b[i].c;
   /** @type {{ price: number, name: string, major: boolean }[]} */ const out = [];
-  const add = (/** @type {number} */ price, /** @type {string} */ name, /** @type {boolean} */ major = false) => {
+  const add = (/** @type {number | null} */ price, /** @type {string} */ name, /** @type {boolean} */ major = false) => {
     if (!M.num(price) || price <= 0) return;
     if (long ? price < last : price > last) out.push({ price, name, major });
   };
@@ -224,12 +224,10 @@ module.exports = { build, at, levels, fading };
 /** @typedef {import("../types/market").Bar} Bar2 */
 /** @typedef {import("./math").AggregateRow} AggregateRow */
 /** @typedef {import("./profile").TableOut} TableOut */
-/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: TodRow[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
-/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {import("./profile").Profile} Profile */
 /** @typedef {{ i: number, t?: number, price: number, kind: string, seen: number, open?: boolean }} Shape */
-/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Shape2 */
-/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n?: number }} Bar */
-/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Shape[] }} Day */
-/** @typedef {{ last?: number, high?: number, low?: number, tick: number, bid: number, ask: number, upperCircuit?: number, lowerCircuit?: number, implied?: null, minutesLeft: number | null, profile?: Profile | null, costPerShare: number, fallbackPct?: number, tightenAll?: number | null }} Extra */
+/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: (number | null)[], vwap: (number | null)[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Shape2 */
+/** @typedef {import("./math").Bar} Bar */
+/** @typedef {{ lo: number, hi: number, day: string, orHi: number | null, orLo: number | null, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Shape[] }} Day */
+/** @typedef {{ last?: number, high?: number, low?: number, tick?: number, bid?: number, ask?: number, upperCircuit?: number, lowerCircuit?: number, implied?: null, minutesLeft?: number | null, profile?: Profile | null, costPerShare?: number, fallbackPct?: number, tightenAll?: number | null }} Extra */
 /** @typedef {NonNullable<ReturnType<typeof at>>} AtOut */

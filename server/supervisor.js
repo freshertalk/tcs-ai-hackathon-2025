@@ -52,7 +52,7 @@ class Supervisor {
     this.quietFrom = quietFrom;
     this.quietTo = quietTo;
     this.graceMs = graceMs; // nothing runs in the first minutes after the server starts (0: no wait)
-    this.startedAt = Number.isFinite(startedAt) ? startedAt : now();
+    /** @type {number} */ this.startedAt = typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : now();
     this.docs = docs;
     this.duties = duties;
     this.isTradingDay = isTradingDay;
@@ -96,7 +96,7 @@ class Supervisor {
     for (const [id, rec] of Object.entries(s.duties)) {
       if (!rec || !rec.inFlight) continue;
       found = true;
-      const d = this.duties.find((x) => x.id === id) || { id, name: id };
+      /** @type {{ id: string, name: string, every?: number }} */ const d = this.duties.find((x) => x.id === id) || { id, name: id };
       // 30 Dec 2026: a deploy or a restart by hand is no fault of the duty: it runs again at once, and nothing is held against it.
       // (Every one was put down to memory, with a pause that doubled.) At most twice in a row, so this can never become a loop.
       let plain = false;
@@ -310,6 +310,6 @@ module.exports = { Supervisor, NAME };
 /** @typedef {NonNullable<NonNullable<ReturnType<Supervisor["status"]>>["duties"]>[number]} StatusDuty */
 /** @typedef {NonNullable<ReturnType<Supervisor["status"]>>} StatusOut */
 /** @typedef {{ id: string, name: string, what: string, quietOnly?: boolean, due: () => string, run: () => Promise<unknown>, every?: number, maxMs?: number, light?: boolean, blocked?: () => string, waitFor?: () => string, hoursHeld?: boolean, patched?: boolean, guarded?: string }} Duty */
-/** @typedef {{ docs?: FileDocs | null, duties?: Duty[], isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, graceMs?: number, startedAt?: null, quietFrom?: number, quietTo?: number, stoppedPlainly?: ((since: unknown) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ docs?: FileDocs | null, duties?: Duty[], isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, graceMs?: number, startedAt?: number | null, quietFrom?: number, quietTo?: number, stoppedPlainly?: ((since: unknown) => unknown) | null }} ConstructorArgs */
 /** @typedef {{ id: string, name: string, kind: string, reason: string, error?: string, ms?: number, at?: string }} Shape */
-/** @typedef {{ runs: number, ok: number, failed: number, gap: number, lastRunAt?: string, lastReason?: string, inFlight?: number | null, lastOkAt?: string, lastError?: string, lastMs?: number, died?: number, cut?: number }} Rec */
+/** @typedef {{ runs: number, ok: number, failed: number, gap: number, lastRunAt?: string | null, lastReason?: string, inFlight?: string | null, lastOkAt?: string, lastError?: string, lastMs?: number, died?: number, cut?: number }} Rec */

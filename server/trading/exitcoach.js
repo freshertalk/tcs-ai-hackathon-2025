@@ -32,8 +32,8 @@ const { breakEvenPct } = require("./exitguard-rules");
 
 const IST = 5.5 * 3600 * 1000;
 const { stepOf, onStep } = require("../market/ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
-const { num, clamp, r2, r1 } = require("../figures");
-const rs = (/** @type {number} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const { num, clamp, r2, r1, with2 } = require("../figures");
+const rs = (/** @type {number} */ x) => (num(x) ? `₹${with2(Number(x))}` : "—");
 const pc = (/** @type {number | null} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 // When the broker squares off intraday positions on that day (market/session.js): 3:12 PM in a stock with a closing auction
@@ -277,7 +277,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   const goal = opts.goal && opts.goal.state;
   if (goal === "stop" || goal === "stop-hit") add("goal", 12, "The day's stop is reached: close and stop for the day.");
   else if (goal && /target|protect|giveback|near-target/.test(goal) && gainPct > 0) add("goal", 6, "The day's target is in hand: protect it.");
-  if (opts.liveCall && opts.liveCall.active && ((s > 0 && opts.liveCall.side === "short") || (s < 0 && opts.liveCall.side === "long"))) add("liveCall", 10, `The desk's live call is now ${opts.liveCall.side.toUpperCase()} — the other way.`);
+  if (opts.liveCall && opts.liveCall.active && ((s > 0 && opts.liveCall.side === "short") || (s < 0 && opts.liveCall.side === "long"))) add("liveCall", 10, `The desk's live call is now ${/** @type {string} */ (opts.liveCall.side).toUpperCase()} — the other way.`);
 
   /* ---- the word */
   const pressure = hard ? 100 : clamp(Math.round(parts.reduce((a, p) => a + p.pts, 0)), 0, 99);
@@ -426,7 +426,7 @@ function replay(/** @type {Trade} */ trade, /** @type {Bar[]} */ bars, /** @type
 module.exports = { coach, replay, newMemory, rsi, squareOffOf, RANK, WORD };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../ai/tradeai").SnapshotLiveCall} SnapshotLiveCall */
+/** The desk's live call on the stock, as the flight deck hands it over. @typedef {{ side?: string | null, active?: boolean, headline?: string, score?: number }} SnapshotLiveCall */
 /** @typedef {import("../types/market").Bar} Bar */
 /** @typedef {{ symbol?: string, side: string, qty: number, avg: number, entryAt: number, product?: string, exchange?: string, index?: boolean, overnight?: number, entryBrokerage?: number }} Pos */
 /** @typedef {{ last?: number | null, bid?: number | null, ask?: number | null, vwap?: number | null, volume?: number | null }} Tick */

@@ -86,10 +86,10 @@ function partsOf(/** @type {string} */ text, /** @type {number} */ size = AI_PAR
 }
 
 /** The model's answer as the desk's own fields: only what is in the shape each field asks for. */
-function aiFields(/** @type {Shape} */ d) {
+function aiFields(/** @type {Partial<Shape>} */ d) {
   /** @type {Record<string, string | number>} */ const values = {};
   for (const [from, to] of Object.entries(AI_KEYS)) {
-    const text = String(d[from] === undefined || d[from] === null ? "" : d[from]).trim();
+    const text = String(/** @type {Record<string, unknown>} */ (d)[from] === undefined || /** @type {Record<string, unknown>} */ (d)[from] === null ? "" : /** @type {Record<string, unknown>} */ (d)[from]).trim();
     if (!text || values[to] !== undefined) continue;
     const def = BY_KEY.get(to);
     if (to === "openingDate" || to === "firstEmiDate" || (def && def.type === "date")) {
@@ -126,13 +126,13 @@ class LoanIntake {
     this.now = now;
     this.log = log;
     /** @type {Map<string, Shape2>} */ this.pending = new Map(); // token → what was read, waiting for the owner's Save
-    if (loans) loans.aiStatus = () => (desk ? desk.status() : { ready: false, model: "", setup: "" });
+    if (loans) /** @type {{ aiStatus?: () => object }} */ (loans).aiStatus = () => (desk ? desk.status() : { ready: false, model: "", setup: "" });
   }
 
   _sweep() {
     for (const [k, p] of this.pending) if (this.now() - p.at > TTL) this.pending.delete(k);
     const held = () => [...this.pending.values()].reduce((a, p) => a + p.buf.length, 0);
-    while (this.pending.size > MAX_PENDING || (this.pending.size > 1 && held() > MAX_PENDING_BYTES)) this.pending.delete(this.pending.keys().next().value);
+    while (this.pending.size > MAX_PENDING || (this.pending.size > 1 && held() > MAX_PENDING_BYTES)) this.pending.delete(/** @type {string} */ (this.pending.keys().next().value));
   }
 
   _get(/** @type {string} */ token, /** @type {string} */ owner) {
@@ -148,7 +148,8 @@ class LoanIntake {
     if (loan && loan.type === "cash") throw new LoanError("A cash loan from a person has no documents to read: enter its repayments by hand.");
     const file = readOrKeep(name, buf, { password, keep });
     const scans = file.kind === "image" ? [{ page: 1, picture: { ok: true } }] : file.scans || [];
-    /** @type {Shape2} */ const p = { owner, at: this.now(), loanId: loan ? loan.id : "", file, buf, ai: { done: false, model: "", error: "" }, hint: {}, crossHint: {}, aiValues: {}, aiTerms: [], aiSummary: "", aiWatch: [], forced: null, pictureRows: null, pictureText: "", textAi: null, scans, pageReads: new Map(), receipts: [] };
+    // found, schedule and docType are filled in by _parse, straight after
+    const p = /** @type {Shape2} */ (/** @type {unknown} */ ({ owner, at: this.now(), loanId: loan ? loan.id : "", file, buf, ai: { done: false, model: "", error: "" }, hint: {}, crossHint: {}, aiValues: {}, aiTerms: [], aiSummary: "", aiWatch: [], forced: null, pictureRows: null, pictureText: "", textAi: null, scans, pageReads: new Map(), receipts: [] }));
     this._parse(p);
     const token = crypto.randomBytes(12).toString("hex");
     this.pending.set(token, p);
@@ -163,23 +164,23 @@ class LoanIntake {
     p.found = fieldsOf(text);
     const f = p.found.fields;
     // what the schedule is told: your own figures first, then this paper's, then the papers uploaded with it, then the book's
-    const first = (/** @type {number[]} */ ...all) => all.find((v) => v !== undefined && v !== null);
+    const first = (/** @type {(string | number | null | undefined)[]} */ ...all) => all.find((v) => v !== undefined && v !== null);
     const hint = {
-      amount: first(p.hint.amount, f.loanAmount && f.loanAmount.value, p.crossHint.amount, loan ? loan.totalAmount : undefined),
-      rate: first(p.hint.rate, f.rate && f.rate.value, p.crossHint.rate, loan ? loan.rate : undefined),
+      amount: /** @type {number | undefined} */ (first(p.hint.amount, f.loanAmount && f.loanAmount.value, p.crossHint.amount, loan ? loan.totalAmount : undefined)),
+      rate: /** @type {number | undefined} */ (first(p.hint.rate, f.rate && f.rate.value, p.crossHint.rate, loan ? loan.rate : undefined)),
     };
     const rows = [...(p.file.kind === "image" ? [] : p.file.rows || []), ...(p.pictureRows || [])];
-    p.schedule = rows.length ? parseSchedule(rows, { hint }) : { found: false, reason: "No table was read." };
+    p.schedule = /** @type {Schedule} */ (rows.length ? parseSchedule(rows, { hint }) : { found: false, reason: "No table was read." });
     if (p.forced) {
-      const again = parseSchedule(rows, { hint, roles: p.forced });
+      const again = /** @type {Schedule} */ (parseSchedule(rows, { hint, roles: p.forced }));
       const good = again.found && again.checks.split > 0 && again.checks.addUp >= again.checks.split * 0.9 && again.checks.carry >= again.checks.carryOf * 0.9;
       if (good) p.schedule = { ...again, how: "ai-columns", warnings: ["The free AI said which column is which; the sums then checked out.", ...again.warnings] };
     }
     p.docType = docTypeOf(text, p.schedule.found && p.schedule.checks.lines >= 6);
     // a document that is not a schedule may still hold a few dated amounts (a statement): not offered as one
-    if (p.schedule.found && ["sanction", "certificate", "noc", "insurance", "kfs"].includes(p.docType.id) && p.schedule.checks.lines < 6) p.schedule = { found: false, reason: "A few dated amounts, not a repayment schedule." };
+    if (p.schedule.found && ["sanction", "certificate", "noc", "insurance", "kfs"].includes(p.docType.id) && p.schedule.checks.lines < 6) p.schedule = /** @type {Schedule} */ ({ found: false, reason: "A few dated amounts, not a repayment schedule." });
     // a statement lists what has happened: its lines are not the months to come, so they must not replace them
-    if (p.schedule.found && p.docType.id === "statement" && (p.schedule.how === "computed" || p.schedule.rows[p.schedule.rows.length - 1].date <= new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10))) p.schedule = { found: false, reason: "The payments a statement lists, not a repayment schedule." };
+    if (p.schedule.found && p.docType.id === "statement" && (p.schedule.how === "computed" || p.schedule.rows[p.schedule.rows.length - 1].date <= new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10))) p.schedule = /** @type {Schedule} */ ({ found: false, reason: "The payments a statement lists, not a repayment schedule." });
     p.receipts = p.docType.id === "statement" ? receiptsOf(text) : [];
   }
 
@@ -187,17 +188,17 @@ class LoanIntake {
   _values(/** @type {Shape2} */ p) {
     const s = p.schedule.found ? p.schedule : null;
     /** @type {Record<string, Out>} */ const out = {};
-    const put = (/** @type {string} */ k, /** @type {string | number | null} */ value, /** @type {string} */ from, /** @type {{ line?: string, checked?: boolean }} */ extra = {}) => {
+    const put = (/** @type {string} */ k, /** @type {string | number | null} */ value, /** @type {string} */ from, /** @type {{ line?: string, checked?: boolean | null }} */ extra = {}) => {
       if (value === null || value === undefined || value === "") return;
-      if (!out[k]) out[k] = { label: LABELS[k], value, from, ...extra };
+      if (!out[k]) out[k] = { label: /** @type {Record<string, string>} */ (LABELS)[k], value, from, ...extra };
     };
-    const f = p.found.fields;
+    const f = /** @type {Record<string, { value: string | number, line: string } | undefined>} */ (p.found.fields);
     const own = p.file.kind === "image" ? "" : p.file.text; // the file's own words (a scan has none)
     // words read off a scanned page by the free AI are not the file's own: they are said to be from the scan
     const doc = (/** @type {string} */ k, /** @type {string} */ as = k) => {
       if (!f[k]) return;
-      const scanned = Boolean(p.pictureText) && !(own && inText(as, f[k].value, own));
-      put(as, f[k].value, scanned ? "scan" : "document", { line: f[k].line });
+      const scanned = Boolean(p.pictureText) && !(own && inText(as, /** @type {{ value: string | number }} */ (f[k]).value, own));
+      put(as, /** @type {{ value: string | number }} */ (f[k]).value, scanned ? "scan" : "document", { line: /** @type {{ line: string }} */ (f[k]).line });
     };
     // the document's words first, then the schedule's arithmetic, then the AI
     for (const [k, as] of [["lender"], ["kind"], ["openingDate"], ["loanAmount", "totalAmount"], ["rate"]]) doc(k, as || k);
@@ -205,7 +206,7 @@ class LoanIntake {
       const how = p.pictureRows ? " (read from a scan; the sums are checked)" : "";
       put("emiAmount", usualEmi(s.rows), "schedule", { line: `The instalment that repeats in the schedule${how}` });
       put("firstEmiDate", s.rows[0].date, "schedule", { line: `The schedule’s first instalment${how}` });
-      put("totalAmount", s.amount, "schedule", { line: `What was owed before the schedule’s first instalment${how}` });
+      put("totalAmount", /** @type {number | null} */ (s.amount), "schedule", { line: `What was owed before the schedule’s first instalment${how}` });
       put("rate", s.rate, "schedule", { line: `From the schedule’s interest and balance${how}` });
       put("tenureMonths", s.rows.length, "schedule", { line: `Instalments in the schedule${how}` });
     }
@@ -217,9 +218,9 @@ class LoanIntake {
       const found = own ? inText(k, v, own) : false;
       const checked = found ? true : p.pictureText ? null : false;
       if (!out[k]) put(k, v, "ai", { checked });
-      else if (String(out[k].value).toLowerCase() !== String(v).toLowerCase() && k !== "lender" && k !== "kind" && !(BY_KEY.get(k) && BY_KEY.get(k).type === "text")) out[k] = { ...out[k], aiSays: { value: v, checked } };
+      else if (String(out[k].value).toLowerCase() !== String(v).toLowerCase() && k !== "lender" && k !== "kind" && !(BY_KEY.get(k) && /** @type {{ type: string }} */ (BY_KEY.get(k)).type === "text")) out[k] = { ...out[k], aiSays: { value: v, checked } };
     }
-    put("name", this._name(out.lender && out.lender.value, out.kind && out.kind.value, p.found.accountLast4, p.file.name), "suggested");
+    put("name", this._name(/** @type {string | undefined} */ (out.lender && out.lender.value), /** @type {string | undefined} */ (out.kind && out.kind.value), p.found.accountLast4, p.file.name), "suggested");
     return out;
   }
 
@@ -241,12 +242,12 @@ class LoanIntake {
     const last4 = p.found.accountLast4;
     const all = this.loans.view().loans.filter((l) => l.type !== "cash");
     if (last4) {
-      const byNumber = all.find((l) => l.accountLast4 === last4 || (l.documents || []).some((/** @type {AllRowDocument} */ d) => d.accountLast4 === last4) || l.name.includes(`··${last4}`));
+      const byNumber = all.find((l) => /** @type {{ accountLast4?: string }} */ (l).accountLast4 === last4 || (l.documents || []).some((/** @type {AllRowDocument} */ d) => d.accountLast4 === last4) || l.name.includes(`··${last4}`));
       if (byNumber) return byNumber.id;
     }
     const total = values.totalAmount ? values.totalAmount.value : null;
     const word = values.lender ? String(values.lender.value).split(" ")[0].toLowerCase() : "";
-    const same = all.filter((l) => total && Math.abs(l.totalAmount - total) < 1 && (!word || l.name.toLowerCase().includes(word)));
+    const same = all.filter((l) => total && Math.abs(/** @type {number} */ (l.totalAmount) - /** @type {number} */ (total)) < 1 && (!word || l.name.toLowerCase().includes(word)));
     return same.length === 1 ? same[0].id : "";
   }
 
@@ -285,7 +286,7 @@ class LoanIntake {
       summary: p.aiSummary,
       watch: p.aiWatch,
       // nothing to give the AI from a file that could not be opened (a picture or a scanned page it can still look at)
-      ai: { ...p.ai, ready: Boolean(status.ready) && (!p.file.unread || Boolean(p.file.image) || p.scans.some((x) => x.picture.ok)), name: status.model || "", picture: p.file.kind === "image", blanked: p.file.kind === "image" ? 0 : redact(text).count },
+      ai: { ...p.ai, ready: Boolean(status.ready) && (!p.file.unread || Boolean(p.file.image) || p.scans.some((x) => x.picture.ok)), name: /** @type {{ model?: string }} */ (status).model || "", picture: p.file.kind === "image", blanked: p.file.kind === "image" ? 0 : redact(text).count },
       // the pages that are pictures: which can be read, which have been
       scan: { pages: p.scans.map((x) => ({ page: x.page, ok: Boolean(x.picture.ok), why: x.picture.why || "" })), read: [...p.pageReads.keys()].sort((a, b) => a - b) },
       words: p.file.kind === "image" ? false : Boolean(p.file.text),
@@ -293,10 +294,10 @@ class LoanIntake {
   }
 
   /** The owner gives the loan amount or the rate a bare schedule needs: it is worked out again. */
-  hint(/** @type {string} */ owner, /** @type {unknown} */ token, /** @type {unknown} */ input) {
-    const p = this._get(token, owner);
-    const amount = num(input?.amount);
-    const rate = num(input?.rate);
+  hint(/** @type {string} */ owner, /** @type {unknown} */ token, /** @type {{ amount?: unknown, rate?: unknown } | undefined} */ input) {
+    const p = this._get(/** @type {string} */ (token), owner);
+    const amount = num(/** @type {string} */ (input?.amount));
+    const rate = num(/** @type {string} */ (input?.rate));
     if (amount !== null && !(amount > 0)) throw new LoanError("Enter the loan amount, above zero.");
     if (rate !== null && (rate < 0 || rate > 100)) throw new LoanError("Enter the yearly rate, from 0 to 100.");
     if (amount !== null) p.hint.amount = amount;
@@ -312,9 +313,9 @@ class LoanIntake {
 
   /** What the AI has read of the words and of the pages, together: the first to state a figure keeps it. */
   _joinAi(/** @type {GetOut} */ p) {
-    const pages = [...p.pageReads.keys()].sort((a, b) => a - b).map((n) => p.pageReads.get(n));
+    const pages = [...p.pageReads.keys()].sort((a, b) => a - b).map((n) => /** @type {TextAi} */ (p.pageReads.get(n)));
     p.pictureText = pages.map((x) => x.text).filter(Boolean).join("\n");
-    const lines = pages.flatMap((x) => x.lines);
+    const lines = pages.flatMap((x) => /** @type {string[][]} */ (x.lines));
     p.pictureRows = lines.length >= 2 ? lines : null;
     const parts = [...(p.textAi ? [p.textAi] : []), ...pages];
     p.aiValues = {};
@@ -344,7 +345,7 @@ class LoanIntake {
     const picture = p.file.kind === "image";
     try {
       if (picture) {
-        await this._lookAt(p, 1, p.file.image);
+        await this._lookAt(p, 1, /** @type {{ mediaType: string, data: string }} */ (p.file.image));
       } else {
         if (!p.file.text) throw new LoanError(p.scans.some((x) => x.picture.ok) ? "This is a scan: its pages are read as pictures." : "There are no words in this file for the AI to read.");
         const parts = partsOf(redact(p.file.text).text);
@@ -369,16 +370,16 @@ class LoanIntake {
         }
         p.textAi = gather;
         this._joinAi(p);
-        p.ai = { done: true, model: read[0].model, error: failed ? `Only ${read.length} of ${parts.length} parts of this long document were read by the free AI; try again for the rest. The desk read all of it itself.` : "" };
+        p.ai = { done: true, model: /** @type {string} */ (read[0].model), error: failed ? `Only ${read.length} of ${parts.length} parts of this long document were read by the free AI; try again for the rest. The desk read all of it itself.` : "" };
       }
       this._parse(p);
       // the table could not be made out by its sums: ask which column is which, and check the sums again
       if (!picture && p.file.text && (!p.schedule.found || p.schedule.checks.split === 0) && !(p.schedule.needs || []).length && p.docType.id !== "statement") {
-        const loose = parseSchedule(p.file.rows, { roles: { emi: 0, principal: -1, interest: -1, balance: -1, balanceType: "none", how: "computed" } });
+        const loose = /** @type {Schedule} */ (parseSchedule(p.file.rows, { roles: { emi: 0, principal: -1, interest: -1, balance: -1, balanceType: "none", how: "computed" } }));
         if (loose.found && loose.sample && loose.sample[0].values.length > 1 && loose.checks.lines >= 6) {
           const headings = p.file.rows.filter((row) => row.some((c) => /princip|interest|balance|emi|instal/i.test(c))).slice(0, 6).map((row) => row.join(" | ")).join("\n");
           const c = (await this.desk.readColumns(redact(headings).text, loose.sample)).data || {};
-          const at = (/** @type {unknown} */ x) => (Number.isInteger(x) && x >= 0 && x < loose.sample[0].values.length ? x : -1);
+          const at = (/** @type {any} the AI's answer, not yet checked */ x) => (Number.isInteger(x) && x >= 0 && x < /** @type {ReadFamilySampleRow[]} */ (loose.sample)[0].values.length ? x : -1);
           p.forced = { emi: at(c.emi), principal: at(c.principal), interest: at(c.interest), balance: at(c.balance), balanceType: at(c.balance) >= 0 && c.balanceType !== "none" ? c.balanceType : "none", how: at(c.principal) >= 0 || at(c.interest) >= 0 ? "lender" : at(c.balance) >= 0 ? "balance" : "computed" };
           this._parse(p);
         }
@@ -408,7 +409,7 @@ class LoanIntake {
     const p = this._get(token, owner);
     const found = p.scans.find((x) => x.page === Number(page));
     if (p.file.kind === "image" && found) return { mime: p.file.mime, data: p.buf };
-    const picture = found && pictureOf(found.picture);
+    const picture = found && pictureOf(/** @type {DescribeOut} */ (found.picture));
     if (!picture) throw new LoanError((found && found.picture.why) || "That page has no picture to read.", "no_picture", 404);
     return picture;
   }
@@ -433,7 +434,7 @@ class LoanIntake {
   }
 
   discard(/** @type {string} */ owner, /** @type {unknown} */ token) {
-    this._get(token, owner);
+    this._get(/** @type {string} */ (token), owner);
     this.pending.delete(String(token));
   }
 
@@ -450,7 +451,7 @@ class LoanIntake {
    * Nothing is saved.
    */
   combine(/** @type {string} */ owner, /** @type {{ tokens: string[], loanId: string, scheduleToken?: string }} */ input) {
-    const b = input && typeof input === "object" ? input : {};
+    const b = /** @type {typeof input} */ (input && typeof input === "object" ? input : {});
     const batch = this._batch(owner, b.tokens);
     const loanId = String(b.loanId || "");
     const loan = loanId ? this.loans.get(loanId) : null;
@@ -464,8 +465,8 @@ class LoanIntake {
     // a bare schedule needs the amount or the rate: the other papers may well say them
     if (chosen) {
       const rest = combine(views.filter((v) => v.token !== chosen.token));
-      const target = batch.find((x) => x.token === chosen.token);
-      const cross = {};
+      const target = /** @type {(typeof batch)[number]} */ (batch.find((x) => x.token === chosen.token));
+      /** @type {{ amount?: string | number, rate?: string | number }} */ const cross = {};
       if (rest.values.totalAmount && !["ai", "scan"].includes(rest.values.totalAmount.from)) cross.amount = rest.values.totalAmount.value;
       if (rest.values.rate && !["ai", "scan"].includes(rest.values.rate.from)) cross.rate = rest.values.rate.value;
       if (JSON.stringify(cross) !== JSON.stringify(target.p.crossHint)) {
@@ -478,19 +479,19 @@ class LoanIntake {
     const merged = combine(views);
     const last4 = views.find((v) => v.accountLast4)?.accountLast4 || "";
     const matchId = loanId || views.find((v) => v.matchId)?.matchId || "";
-    const nameValue = this._name(merged.values.lender && merged.values.lender.value, merged.values.kind && merged.values.kind.value, last4, views[0].file.name);
-    merged.values.name = { label: LABELS.name, value: nameValue, from: "suggested", others: [] };
+    const nameValue = this._name(/** @type {string | undefined} */ (merged.values.lender && merged.values.lender.value), /** @type {string | undefined} */ (merged.values.kind && merged.values.kind.value), last4, views[0].file.name);
+    merged.values.name = /** @type {(typeof merged.values)[string]} */ (/** @type {unknown} */ ({ label: LABELS.name, value: nameValue, from: "suggested", others: [] }));
     // the months the statements show as paid, matched against the schedule in hand, else the loan's own months
     const book = matchId ? this.loans.view().loans.find((l) => l.id === matchId) : null;
-    const rows = chosen && !chosen.schedule.needs.length ? chosen.schedule.rows : book ? [...(book.rows || []), ...(book.upcoming || [])] : null;
+    const rows = chosen && !/** @type {string[]} */ (chosen.schedule.needs).length ? chosen.schedule.rows : book ? [...(book.rows || []), ...(book.upcoming || [])] : null;
     const today = this.loans.view().today;
     const emi = merged.values.emiAmount ? merged.values.emiAmount.value : book ? book.emiAmount : 0;
     const firstEmiDate = merged.values.firstEmiDate ? merged.values.firstEmiDate.value : book ? book.firstEmiDate : "";
     const count = merged.details.emisPaid;
     const paid = paidMonths({
       receipts: batch.flatMap(({ p }) => p.receipts.map((r) => ({ ...r, file: p.file.name }))),
-      count: count ? { value: count.value, file: count.file, asOn: merged.details.asOnDate ? merged.details.asOnDate.value : "" } : null,
-      instalments: instalmentsOf({ rows, emi, firstEmiDate, today }),
+      count: count ? { value: /** @type {number} */ (count.value), file: count.file, asOn: /** @type {string} */ (merged.details.asOnDate ? merged.details.asOnDate.value : "") } : null,
+      instalments: instalmentsOf({ rows: /** @type {import("./loan-merge").Row[] | null} */ (rows), emi: /** @type {number} */ (emi), firstEmiDate: /** @type {string} */ (firstEmiDate), today }),
       today,
     });
     return {
@@ -533,17 +534,17 @@ class LoanIntake {
 
   /**
    * What each reviewed detail is saved as: the value, and the paper it came from — or "typed", if it is the owner's.
-   * @param {Fields} merged
-   * @param {Fields | undefined} given
-   * @param {Fields} had
+   * @param {Record<string, Picked>} merged
+   * @param {Record<string, unknown> | undefined} given
+   * @param {Record<string, Entrie | null>} had
    * @param {Map<string, string>} tokenDocs
    */
   _reviewed(merged, given, had, tokenDocs) {
-    /** @type {Record<string, Entrie>} */ const entries = {};
-    const stamp = (/** @type {RateType} */ d, /** @type {RateType} */ hit) => ({ value: hit.value, from: hit.from, file: hit.file || d.file, docId: tokenDocs.get(hit.token) || "" });
+    /** @type {Record<string, Entrie | null>} */ const entries = {};
+    const stamp = (/** @type {Picked} */ d, /** @type {Picked | Picked["others"][number]} */ hit) => ({ value: hit.value, from: hit.from, file: hit.file || d.file, docId: tokenDocs.get(hit.token) || "" });
     if (!given || typeof given !== "object") {
       // nothing was reviewed field by field: what the papers say fills what the loan does not yet have
-      for (const [key, d] of Object.entries(merged)) if (!had[key] || BY_KEY.get(key).group === "latest") entries[key] = stamp(d, d);
+      for (const [key, d] of Object.entries(merged)) if (!had[key] || /** @type {{ group: string }} */ (BY_KEY.get(key)).group === "latest") entries[key] = stamp(d, d);
       return entries;
     }
     for (const [key, raw] of Object.entries(given)) {
@@ -553,11 +554,11 @@ class LoanIntake {
         if (had[key]) entries[key] = null;
         continue;
       }
-      const value = cleanValue(key, raw);
+      const value = cleanValue(key, /** @type {string | number} */ (raw));
       if (value === null) throw new LoanError(`Check “${def.label}”: ${def.type === "date" ? "choose a date" : def.type === "text" ? "type some words" : "type a number"}.`);
-      if (had[key] && had[key].value === value) continue;
+      if (had[key] && /** @type {Entrie} */ (had[key]).value === value) continue;
       const d = merged[key];
-      const hit = d && (d.value === value ? d : d.others.find((o) => o.value === value));
+      const hit = d && (d.value === value ? d : d.others.find((/** @type {Picked["others"][number]} */ o) => o.value === value));
       entries[key] = hit ? stamp(d, hit) : { value, from: "typed" };
     }
     return entries;
@@ -570,34 +571,34 @@ class LoanIntake {
    * Returns { id, docIds, dropped, marked, details }
    */
   async applyAll(/** @type {string} */ owner, /** @type {Input} */ input, /** @type {string} */ by = "") {
-    const b = input && typeof input === "object" ? input : {};
+    const b = /** @type {Input} */ (input && typeof input === "object" ? input : {});
     const batch = this._batch(owner, b.tokens);
     const loanId = String(b.loanId || "");
     const reviewed = this.combine(owner, { tokens: b.tokens, loanId, scheduleToken: b.scheduleToken });
-    const source = reviewed.schedule.found ? batch.find((x) => x.token === reviewed.schedule.token) : null;
-    const s = source ? source.p.schedule : null;
+    const source = reviewed.schedule.found ? batch.find((x) => x.token === /** @type {{ token?: string }} */ (reviewed.schedule).token) : null;
+    const s = /** @type {Schedule} */ (source ? source.p.schedule : null);
     const use = Boolean(b.useSchedule) && Boolean(s);
     if (use && s.rows.some((/** @type {ReadFamilyRow} */ x) => x.principal === null)) throw new LoanError("This schedule does not say the principal: give the loan amount or the rate first, so it can be worked out.");
-    const plan = use ? { rows: s.rows, how: s.how, amount: s.amount, rate: s.rate } : null;
+    const plan = /** @type {import("./loans").Input2 | null} */ (/** @type {unknown} */ (use ? { rows: s.rows, how: s.how, amount: s.amount, rate: s.rate } : null));
     const tokenDocs = new Map(batch.map((x) => [x.token, `d${crypto.randomBytes(8).toString("hex")}`]));
-    if (plan) plan.docId = tokenDocs.get(source.token);
+    if (plan) plan.docId = /** @type {string} */ (tokenDocs.get(/** @type {NonNullable<typeof source>} */ (source).token));
     // everything is checked before anything is written
     const before = loanId ? this.loans.get(loanId) : null;
     if (before) {
       if (before.type === "cash") throw new LoanError("A cash loan from a person takes no documents.");
       if ((before.documents || []).length + batch.length > MAX_DOCS) throw new LoanError(`A loan keeps at most ${MAX_DOCS} documents. Remove some first.`);
     }
-    const entries = this._reviewed(reviewed.details, b.details, (before && before.details) || {}, tokenDocs);
+    const entries = this._reviewed(reviewed.details, b.details, /** @type {Record<string, Entrie>} */ ((before && before.details) || {}), tokenDocs);
     let id = loanId;
-    let dropped = [];
+    /** @type {string[]} */ let dropped = [];
     if (loanId) {
       if (plan) ({ dropped } = this.loans.applyPlan(loanId, plan, by));
     } else {
-      const form = { ...(b.loan || {}) };
+      const form = /** @type {import("./loans").Input} */ ({ ...(b.loan || {}) });
       if (plan) {
         form.firstEmiDate = form.firstEmiDate || s.rows[0].date;
         form.emiAmount = form.emiAmount || usualEmi(s.rows);
-        form.totalAmount = form.totalAmount || s.amount;
+        form.totalAmount = form.totalAmount || /** @type {number} */ (s.amount);
         if (form.rate === "" || form.rate === undefined) form.rate = s.rate === null ? 0 : s.rate;
         form.startBalance = "";
       }
@@ -617,7 +618,7 @@ class LoanIntake {
         locked: p.file.locked,
         unread: p.file.unread || "",
         accountLast4: p.found.accountLast4,
-        usedSchedule: use && source.token === token,
+        usedSchedule: use && /** @type {NonNullable<typeof source>} */ (source).token === token,
         pagesRead: p.pageReads.size,
         pagesPictured: p.file.kind === "image" ? 0 : p.scans.length,
         values: Object.fromEntries(Object.entries(view.values).filter(([k]) => k !== "name").map(([k, v]) => [k, { label: v.label, value: v.value, from: v.from }])),
@@ -628,8 +629,8 @@ class LoanIntake {
         uploadedAt: new Date(this.now()).toISOString(),
         by,
       };
-      await this.docs.coldPut(STORE, docId, { loanId: id, name: p.file.name, mime: p.file.mime, data: p.buf.toString("base64"), text: redact(textOf(p)).text.slice(0, TEXT_KEPT) });
-      this.loans.attachDocument(id, meta, by);
+      await this.docs.coldPut(STORE, /** @type {string} */ (docId), { loanId: id, name: p.file.name, mime: p.file.mime, data: p.buf.toString("base64"), text: redact(textOf(p)).text.slice(0, TEXT_KEPT) });
+      this.loans.attachDocument(id, /** @type {Parameters<Loans["attachDocument"]>[1]} */ (/** @type {unknown} */ (meta)), by);
       this.pending.delete(token);
     }
     const saved = this.loans.setDetails(id, entries, by);
@@ -704,7 +705,7 @@ class LoanIntake {
         return { loan: `Cash from person ${person}`, type: "cash from a person", taken: l.openingDate, amount: l.totalAmount, paidBack: l.summary.paidAmount, owed: l.summary.outstanding };
       }
       const s = l.summary;
-      const base = { loan: redact(l.name).text, type: KIND_WORDS[l.kind] || "loan", opened: l.openingDate, amount: l.totalAmount, yearlyRatePct: l.rate, emi: l.emiAmount, split: l.method === "schedule" ? "lender's schedule" : l.method === "principal" ? "worked out from the rate" : "not split", principalOwed: s.outstanding, interestStillToPay: s.interestRemaining, totalStillToPay: s.totalToPay, principalPaid: s.paidPrincipal, interestPaid: s.paidInterest, emisPaid: s.paidCount, emisLeft: s.emisLeft, lastMonth: s.endMonth, overdueEmis: s.overdueCount, overdueAmount: s.overdueAmount, nextEmi: s.next ? { date: s.next.date, amount: s.next.amount, principal: s.next.principal, interest: s.next.interest } : null, closed: s.closed };
+      /** @type {OneResult} */ const base = { loan: redact(l.name).text, type: KIND_WORDS[l.kind] || "loan", opened: l.openingDate, amount: l.totalAmount, yearlyRatePct: l.rate, emi: l.emiAmount, split: l.method === "schedule" ? "lender's schedule" : l.method === "principal" ? "worked out from the rate" : "not split", principalOwed: s.outstanding, interestStillToPay: s.interestRemaining, totalStillToPay: s.totalToPay, principalPaid: s.paidPrincipal, interestPaid: s.paidInterest, emisPaid: s.paidCount, emisLeft: s.emisLeft, lastMonth: s.endMonth, overdueEmis: s.overdueCount, overdueAmount: s.overdueAmount, nextEmi: s.next ? { date: s.next.date, amount: s.next.amount, principal: s.next.principal, interest: s.next.interest } : null, closed: s.closed };
       if (!s.closed && l.rate > 0) {
         const plain = simulate(s.outstanding, l.rate, l.emiAmount);
         const lump = Math.min(100000, s.outstanding);
@@ -712,7 +713,7 @@ class LoanIntake {
         if (plain && with1) base.ifPrepaidNow = { amount: lump, interestSavedAbout: r2(plain.interest - with1.interest), monthsSooner: plain.months - with1.months, note: "estimate on a reducing balance, before any prepayment charge" };
       }
       if (loanId) {
-        base.details = Object.fromEntries(Object.entries(l.details || {}).filter(([k]) => BY_KEY.has(k)).map(([k, d]) => [BY_KEY.get(k).label, typeof d.value === "string" ? redact(d.value).text : d.value]));
+        base.details = Object.fromEntries(Object.entries(l.details || {}).filter(([k]) => BY_KEY.has(k)).map(([k, d]) => [/** @type {{ label: string }} */ (BY_KEY.get(k)).label, typeof d.value === "string" ? redact(d.value).text : d.value]));
         base.clauses = (l.documents || []).flatMap((/** @type {AllRowDocument} */ d) => (d.terms || []).map((/** @type {{ title: string, quote: string, from: string }} */ t) => t.quote)).slice(0, 14);
         base.nextMonths = [...l.rows.filter((/** @type {ViewOfRow} */ x) => !x.paid), ...l.upcoming].slice(0, 12).map((x) => ({ month: x.month, emi: x.emi, principal: x.principal, interest: x.interest }));
       }
@@ -791,7 +792,7 @@ function mountLoanIntake(/** @type {Application} */ app, /** @type {{ intake: Lo
   const writes = limiter(300, 15 * 60 * 1000);
   const uploads = limiter(150, 15 * 60 * 1000);
   const pages = limiter(400, 15 * 60 * 1000); // a long scan is read page by page
-  const after = (/** @type {unknown} */ result) => ({ ...loans.view(), ...result });
+  const after = (/** @type {object | null | undefined} */ result) => ({ ...loans.view(), ...result });
   const raw = express.raw({ type: () => true, limit: "8mb" });
   const smallRaw = express.raw({ type: () => true, limit: "300kb" });
 
@@ -808,7 +809,7 @@ function mountLoanIntake(/** @type {Application} */ app, /** @type {{ intake: Lo
   app.post("/api/admin/loans/documents/combine", requireSuper, writes, wrap(async (req) => intake.combine(by(req), req.body)));
   app.post("/api/admin/loans/documents/apply-all", requireSuper, writes, wrap(async (req) => after({ applied: await intake.applyAll(by(req), req.body, by(req)) }), 201));
   app.get("/api/admin/loans/documents/:token/page/:page", requireSuper, pages, wrap(async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
-    const picture = intake.pageImage(by(req), req.params.token, req.params.page);
+    const picture = intake.pageImage(by(req), req.params.token, /** @type {number} */ (/** @type {unknown} */ (req.params.page)));
     res.setHeader("Content-Type", picture.mime);
     res.setHeader("Content-Disposition", "attachment");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -816,7 +817,7 @@ function mountLoanIntake(/** @type {Application} */ app, /** @type {{ intake: Lo
     res.end(picture.data);
     return undefined;
   }));
-  app.post("/api/admin/loans/documents/:token/page/:page", requireSuper, pages, smallRaw, wrap(async (req) => intake.readPage(by(req), req.params.token, req.params.page, req.body)));
+  app.post("/api/admin/loans/documents/:token/page/:page", requireSuper, pages, smallRaw, wrap(async (req) => intake.readPage(by(req), req.params.token, /** @type {number} */ (/** @type {unknown} */ (req.params.page)), req.body)));
   app.post("/api/admin/loans/documents/:token/hint", requireSuper, writes, wrap(async (req) => intake.hint(by(req), req.params.token, req.body)));
   app.post("/api/admin/loans/documents/:token/ai", requireSuper, uploads, wrap(async (req) => intake.readWithAi(by(req), req.params.token)));
   app.post("/api/admin/loans/documents/:token/apply", requireSuper, writes, wrap(async (req) => after({ applied: await intake.apply(by(req), req.params.token, req.body, by(req)) }), 201));
@@ -860,6 +861,7 @@ module.exports = { LoanIntake, mountLoanIntake, inText, partsOf, STORE, MAX_BATC
 /** @typedef {import("./loan-fields").DocTypeOfOut} DocTypeOfOut */
 /** @typedef {import("./loan-files").ReadLoanFileOut} ReadLoanFileOut */
 /** @typedef {import("./loan-files").ReadOrKeepOut} ReadOrKeepOut */
+/** @typedef {import("./loan-merge").Picked} Picked */
 /** @typedef {import("./loan-schedule").ReadFamilyChecks} ReadFamilyChecks */
 /** @typedef {import("./loan-schedule").ReadFamilyColumns} ReadFamilyColumns */
 /** @typedef {import("./loan-schedule").ReadFamilyRow} ReadFamilyRow */
@@ -881,17 +883,17 @@ module.exports = { LoanIntake, mountLoanIntake, inText, partsOf, STORE, MAX_BATC
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {NonNullable<ReturnType<LoanIntake["figures"]>>} FiguresOut */
 /** @typedef {{ summary?: string, rateType?: string, security?: string, text?: string, lines?: unknown[], securityDeposit?: string, loanAmount?: string, terms: { title: string, detail: string, quote: string }[], docType: string, lender: string, loanType?: string, openingDate?: string, interestRate?: string, tenureMonths?: string, emiAmount?: string, firstEmiDate?: string, processingFee?: string, outstanding?: string, watch: string[] }} Shape */
-/** @typedef {{ owner: string, at: number, loanId: string, file: ReadLoanFileOut | ReadOrKeepOut, buf: Buffer, ai: { done: boolean, model: string, error: string }, hint: Record<string, never>, crossHint: { amount: number, rate: number }, aiValues: AiValues, aiTerms: AiTerm[], aiSummary: string, aiWatch: string[], forced: null, pictureRows: null, pictureText: string, textAi: TextAi | null, scans: { page: number, picture: DescribeOut }[], pageReads: Map<number, TextAi>, receipts: { date: string, amounts: number[], undone: boolean }[], found: { fields: Fields, terms: { title: string, quote: string }[], accountLast4: string }, schedule: Schedule, docType: DocTypeOfOut }} Shape2 */
-/** @typedef {{ security?: string, totalAmount?: number, lender?: string, kind?: string, openingDate?: string, rate: number }} AiValues */
+/** @typedef {{ owner: string, at: number, loanId: string, file: ReadLoanFileOut | ReadOrKeepOut, buf: Buffer, ai: { done: boolean, model: string, error: string }, hint: { amount?: number, rate?: number }, crossHint: { amount?: string | number, rate?: string | number }, aiValues: AiValues, aiTerms: AiTerm[], aiSummary: string, aiWatch: string[], forced: import("./loan-schedule").Roles | null, pictureRows: string[][] | null, pictureText: string, textAi: TextAi | null, scans: { page: number, picture: Partial<DescribeOut> & { ok: boolean, why?: string } }[], pageReads: Map<number, TextAi>, receipts: { date: string, amounts: number[], undone: boolean }[], found: ReturnType<typeof import("./loan-fields").fieldsOf>, schedule: Schedule, docType: DocTypeOfOut }} Shape2 */
+/** @typedef {Record<string, string | number>} AiValues */
 /** @typedef {{ title: string, detail: string, quote: string, from: string, checked: boolean }} AiTerm */
-/** @typedef {{ values: AiValues, terms: { title: string, detail: string, quote: string }[], summary: string, watch: string[], text?: string, lines?: unknown[], model?: string }} TextAi */
+/** @typedef {{ values: AiValues, terms: { title: string, detail: string, quote: string }[], summary: string, watch: string[], text?: string, lines?: string[][], model?: string }} TextAi */
 /** @typedef {{ lender?: { value: string, line: string }, foreclosureCharge?: string | RateType, bounceCharge?: string | RateType, loanAmount?: { value: number, line: string }, sanctionAmount?: string | RateType, rate: { value: number, line: string }, rateType?: string | RateType, tenureMonths?: string | RateType, sanctionDate?: string | RateType, openingDate?: { value: string, line: string }, processingFee?: string | RateType, kind?: { value: string, line: string }, asOnDate?: string | RateType, disbursementDate?: string | RateType, emisPaid?: string | RateType, outstanding?: string | RateType, overdueAmount?: string | RateType, security?: RateType, lockIn?: string | AllRowDetailsLockIn, moratorium?: AllRowDetailsMoratorium }} Fields */
 /** @typedef {{ label: string, group: string, type: string, value: string | number, from: string, line: string, checked?: null, token: string, docType: string, docLabel: string, file: string, asOn: string, agree: number, others: unknown[] }} RateType */
 /** @typedef {{ found: boolean, how?: string, needs?: string[], rows: ReadFamilyRow[], amount?: number | null, rate: number | null, totals: ReadFamilyTotals, checks: ReadFamilyChecks, warnings: unknown[], columns?: ReadFamilyColumns, sample?: ReadFamilySampleRow[], reason: string, candidates?: number }} Schedule */
 /** @typedef {{ loans: Loans, desk: LoanDesk, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<LoanIntake["_values"]>>} ValuesOut */
 /** @typedef {NonNullable<ReturnType<LoanIntake["_get"]>>} GetOut */
-/** @typedef {{ loan?: { name: string, kind: string, openingDate: string }, useSchedule?: boolean, paidUpTo?: string, loanId?: string, tokens: string[], scheduleToken?: string }} Input */
+/** @typedef {{ loan?: Partial<import("./loans").Input>, details?: Record<string, unknown>, paidMonths?: string[], useSchedule?: boolean, paidUpTo?: string, loanId?: string, tokens: string[], scheduleToken?: string }} Input */
 /** @typedef {NonNullable<ReturnType<LoanIntake["view"]>>} ViewOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<LoanIntake["view"]>>["schedule"]>} ViewSchedule */
 /** @typedef {NonNullable<NonNullable<ReturnType<LoanIntake["_values"]>>["emiAmount"]>} ValuesEmiAmount */
@@ -912,10 +914,10 @@ module.exports = { LoanIntake, mountLoanIntake, inText, partsOf, STORE, MAX_BATC
 /** @typedef {NonNullable<NonNullable<ReturnType<LoanIntake["view"]>>["ai"]>} ViewAi */
 /** @typedef {NonNullable<NonNullable<ReturnType<LoanIntake["view"]>>["scan"]>} ViewScan */
 /** @typedef {NonNullable<ReturnType<LoanIntake["_reviewed"]>> & { moratorium?: { value: string, from: string } }} ReviewedOut */
-/** @typedef {{ label: string, value: string | number, from: string, line?: string, checked?: boolean }} Out */
+/** @typedef {{ label: string, value: string | number, from: string, line?: string, checked?: boolean | null, aiSays?: { value: string | number, checked: boolean | null } }} Out */
 /** @typedef {{ value: string | number, from: string, file?: string, docId?: string }} Entrie */
-/** @typedef {{ name: string, kind: string, mime: string, locked: boolean, show: string, why?: string, rows: string[][], more?: number, text?: undefined }} PreviewResult */
-/** @typedef {{ loan: string, type: string, opened?: string, amount: number, yearlyRatePct?: number, emi?: number, split?: string, principalOwed?: number, interestStillToPay?: number, totalStillToPay?: number, principalPaid?: number, interestPaid?: number, emisPaid?: number, emisLeft?: number, lastMonth?: string, overdueEmis?: number, overdueAmount?: number, nextEmi?: NextEmi, closed?: boolean, ifPrepaidNow?: IfPrepaidNow, details?: Record<string, string | number>, clauses?: string[], nextMonths?: NextMonth[], taken?: string, paidBack?: number, owed?: number }} OneResult */
-/** @typedef {{ date: string, amount: number, principal: number, interest: number }} NextEmi */
+/** @typedef {{ name: string, kind: string, mime: string, locked: boolean, show: string, why?: string, rows?: string[][], more?: number, text?: string }} PreviewResult */
+/** @typedef {{ loan: string, type: string, opened?: string, amount: number, yearlyRatePct?: number, emi?: number, split?: string, principalOwed?: number, interestStillToPay?: number | null, totalStillToPay?: number | null, principalPaid?: number | null, interestPaid?: number | null, emisPaid?: number, emisLeft?: number, lastMonth?: string | null, overdueEmis?: number, overdueAmount?: number, nextEmi?: NextEmi | null, closed?: boolean, ifPrepaidNow?: IfPrepaidNow, details?: Record<string, string | number>, clauses?: string[], nextMonths?: NextMonth[], taken?: string, paidBack?: number, owed?: number }} OneResult */
+/** @typedef {{ date: string, amount: number, principal?: number | null, interest?: number | null }} NextEmi */
 /** @typedef {{ amount: number, interestSavedAbout: number, monthsSooner: number, note: string }} IfPrepaidNow */
-/** @typedef {{ month: string, emi: number, principal: number, interest: number }} NextMonth */
+/** @typedef {{ month: string, emi: number, principal?: number | null, interest?: number | null }} NextMonth */

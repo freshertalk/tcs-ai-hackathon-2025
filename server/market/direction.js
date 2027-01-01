@@ -27,7 +27,7 @@ const { num: isNum, r2, clamp } = require("../figures");
 const { onBand: onTick } = require("./ticks"); // the step of the stock's price band
 
 function lens(/** @type {string} */ id, /** @type {string} */ name, /** @type {number} */ weight) {
-  return { id, name, weight, score: 0, view: "neutral", evidence: [], available: true };
+  return { id, name, weight, score: 0, view: "neutral", evidence: /** @type {string[]} */ ([]), available: true };
 }
 function settle(/** @type {LensOut} */ l) {
   l.score = clamp(Math.round(l.score), -100, 100);
@@ -147,7 +147,7 @@ function buildDirection(/** @type {BuildDirectionArgs} */ { sheet, edge = null, 
       hb.score += !far ? 0 : bo.followThroughPct >= 60 ? 15 : bo.followThroughPct <= 40 ? -15 : 0;
       hb.evidence.push(`Its 20-day breakouts followed through ${bo.followThroughPct}% of the time (${bo.n} breakouts${far ? "" : ": too few to count"}).`);
     }
-    (profile.facts || []).slice(1, 3).forEach((f) => hb.evidence.push(f));
+    (profile.facts || []).slice(1, 3).forEach((/** @type {string} */ f) => hb.evidence.push(f));
   } else {
     hb.available = false;
     hb.evidence.push("No behaviour profile yet.");
@@ -173,14 +173,15 @@ function buildDirection(/** @type {BuildDirectionArgs} */ { sheet, edge = null, 
   try {
     const kc = require("./situation");
     const res = kc.check(
-      kc.fromDaily({ horizon: "swing", live: Boolean(sheet.price.live), price: sheet.price, indicators: ind, movingAverages: ma, week52: w52, liquidity: sheet.liquidity, circuit: sheet.circuit, market: market && market.tide && isNum(market.tide.score) ? market.tide.score : null }),
+      /** @type {Parameters<typeof kc.check>[0]} */ (/** @type {unknown} */ (kc.fromDaily(/** @type {Parameters<typeof kc.fromDaily>[0]} */ (/** @type {unknown} */ ({ horizon: "swing", live: Boolean(sheet.price.live), price: sheet.price, indicators: ind, movingAverages: ma, week52: w52, liquidity: sheet.liquidity, circuit: sheet.circuit, market: market && market.tide && isNum(market.tide.score) ? market.tide.score : null }))))),
       { skip: ["trend-template", "week52", "market-tide"] },
     );
     if (isNum(res.vote)) {
       kb.weight = 0.6;
       kb.score = res.vote * 60;
     }
-    const order = res.notes.filter((/** @type {Shape} */ n) => n.counts).concat(res.notes.filter((/** @type {Shape} */ n) => !n.counts));
+    const notes = /** @type {Shape[]} */ (res.notes);
+    const order = notes.filter((n) => n.counts).concat(notes.filter((n) => !n.counts));
     for (const n of order.slice(0, 5)) kb.evidence.push(`${n.text} (${n.title})`);
     if (!kb.evidence.length) kb.evidence.push("No rule of the knowledge base speaks to these readings.");
   } catch (_) {
@@ -238,8 +239,8 @@ function buildDirection(/** @type {BuildDirectionArgs} */ { sheet, edge = null, 
   let plan = null;
   if ((call === "buy" || call === "watch") && atr) {
     const pull = sup && last - sup.price > 1.2 * atr; // far above support: wait for a pullback
-    const entry = call === "watch" && res ? onTick(res.price + 0.1 * atr) : pull ? onTick(sup.price + 0.25 * atr) : onTick(last);
-    const stop = onTick(sup && sup.price < entry ? Math.min(sup.price - 0.25 * atr, entry - 0.8 * atr) : entry - 1.5 * atr);
+    const entry = /** @type {number} */ (call === "watch" && res ? onTick(res.price + 0.1 * atr) : pull ? onTick(sup.price + 0.25 * atr) : onTick(last));
+    const stop = /** @type {number} */ (onTick(sup && sup.price < entry ? Math.min(sup.price - 0.25 * atr, entry - 0.8 * atr) : entry - 1.5 * atr));
     const risk = entry - stop;
     const tgts = (sheet.resistances || []).map((x) => x.price).filter((p) => isNum(p) && p > entry + 0.5 * risk).slice(0, 2).map(onTick);
     if (!tgts.length) tgts.push(onTick(entry + 2 * risk));
@@ -249,7 +250,7 @@ function buildDirection(/** @type {BuildDirectionArgs} */ { sheet, edge = null, 
       stop,
       targets: tgts,
       riskPerShare: r2(risk),
-      rewardToRisk: r2((tgts[0] - entry) / risk),
+      rewardToRisk: r2((Number(tgts[0]) - entry) / risk),
       invalidation: `A daily close below ${r2(stop)}.`,
     };
     // a trade whose first target barely pays for its stop is not worth taking yet
@@ -282,13 +283,13 @@ module.exports = { buildDirection };
 /** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
 /** @typedef {import("../riskguardian/profile").TableOut} TableOut */
 /** @typedef {NonNullable<ReturnType<typeof lens>>} LensOut */
-/** @typedef {{ price: { last: number }, atr?: number, indicators: Indicators, movingAverages?: { sma200: number, ema20: number, ema50: number }, week52?: Week52, supports?: { price: number }[], resistances?: { price: number }[], swing?: { stance: string, score: number, conviction?: string }, longTerm?: { stance: string, checks?: string }, liquidity?: { turnoverCr: number } }} Sheet */
-/** @typedef {{ rsi14?: number, macdHist?: number, roc20?: number, adx?: number, atrPct?: number, relVolume?: number, high20?: number }} Indicators */
+/** @typedef {{ price: { last: number, live?: boolean }, atr?: number, indicators?: Indicators, movingAverages?: { sma200?: number, ema20?: number, ema50?: number, ema200?: number }, week52?: Week52, circuit?: unknown, supports?: { price: number }[], resistances?: { price: number }[], swing?: { stance: string, score: number, conviction?: string }, longTerm?: { stance: string, checks?: string }, liquidity?: { turnoverCr: number } }} Sheet */
+/** @typedef {{ rsi14?: number, macdHist?: number, roc20?: number, adx?: number, atrPct?: number, relVolume?: number, high20?: number, atr14?: number }} Indicators */
 /** @typedef {{ positionPct?: number, low?: number, high?: number, fromHighPct?: number, fromLowPct?: number }} Week52 */
 /** @typedef {{ grade: string, kind: string, side: string, winPct: number, n: number, expR: number }} Best */
-/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
+/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number, available?: boolean, drawdown?: { currentPct?: number }, trend?: { now?: string }, breakouts?: { n: number, followThroughPct?: number }, facts?: string[] }} Profile */
 /** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
-/** @typedef {{ sheet: Sheet | null, edge?: { available: boolean, best: Best | null } | null, profile?: Profile | null, market?: MarketService | null }} BuildDirectionArgs */
+/** @typedef {{ sheet: Sheet | null, edge?: { available: boolean, best: Best | null, warning?: string | null, reason?: string } | null, profile?: Profile | null, market?: { tide?: { score?: number, label?: string } | null } | null }} BuildDirectionArgs */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight: number, counts: boolean }} Shape */
 /** @typedef {{ available: boolean, call?: string, label?: string, score?: number, confidence?: number, agreement?: number, why?: string, lenses?: LensOut[], conflicts?: string[], plan?: Plan | null, last?: number, reason?: string }} BuildDirectionResult */
-/** @typedef {{ how: string, entry: number, stop: number, targets: number[], riskPerShare: number, rewardToRisk: number, invalidation: string }} Plan */
+/** @typedef {{ how: string, entry: number, stop: number, targets: (number | null)[], riskPerShare: number | null, rewardToRisk: number, invalidation: string }} Plan */

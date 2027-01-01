@@ -19,7 +19,7 @@ const cleaned = (/** @type {string[]} */ paths) => [...new Set((Array.isArray(pa
 
 function readOne(/** @type {Req} */ req, /** @type {string} */ path) {
   return new Promise((resolve) => {
-    const headers = { accept: "application/json" };
+    /** @type {Record<string, string | string[] | undefined>} */ const headers = { accept: "application/json" };
     for (const k of KEEP) if (req.headers[k]) headers[k] = req.headers[k];
     const r = http.request({ host: req.socket.localAddress, port: req.socket.localPort, path, method: "GET", headers }, (res) => {
       /** @type {Buffer[]} */ const parts = [];

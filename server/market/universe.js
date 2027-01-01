@@ -164,7 +164,7 @@ class Universe {
     recs.forEach((r) => counts.set(r.d, (counts.get(r.d) || 0) + 1));
     const through = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     const j = this.job;
-    const perItem = j.running && j.done > 5 ? (this.market.now() - Date.parse(j.startedAt)) / j.done : 400;
+    const perItem = j.running && j.done > 5 ? (this.market.now() - Date.parse(/** @type {string} */ (j.startedAt))) / j.done : 400;
     return {
       ready: recs.length > 0,
       symbols: recs.length,
@@ -184,7 +184,7 @@ class Universe {
       try {
         return await this.market._call((k) => k.historical(token, "day", new Date(now - HISTORY_DAYS * DAY), new Date(now)));
       } catch (err) {
-        if (err && err.status === 429 && attempt < 3) await new Promise((r) => setTimeout(r, this.market.universePauseMs || 2500));
+        if (err && err.status === 429 && attempt < 3) await new Promise((r) => setTimeout(r, /** @type {any} set by tests */ (this.market).universePauseMs || 2500));
         else throw err;
       }
     }
@@ -297,7 +297,7 @@ class Universe {
     /** @type {Record<string, NiftyQuote>} */ const map = {};
     for (let i = 0; i < keys.length; i += BATCH) {
       const part = await this.market._call((k) => k.quotes(keys.slice(i, i + BATCH)));
-      for (const [k, v] of Object.entries(part)) map[k.replace(/^NSE:/, "")] = v;
+      for (const [k, v] of Object.entries(part)) map[k.replace(/^NSE:/, "")] = /** @type {NiftyQuote} */ (v);
     }
     if (this._quotes.size > 30) this._quotes.clear();
     this._quotes.set(id, { at: now, map });
@@ -347,7 +347,7 @@ class Universe {
     let meta = null;
     if (lists) {
       meta = lists.meta(index) || lists.meta("nifty50");
-      symbols = lists.list(meta.id);
+      symbols = lists.list(/** @type {NonNullable<typeof meta>} */ (meta).id);
     } else symbols = Object.keys(d.symbols);
     try {
       for (const m of membersOf(await this.market.instruments())) names.set(m.s, m.n);
@@ -376,9 +376,9 @@ class Universe {
       if (rec && cal) {
         const r = resolveSeries(rec, q, cal);
         if (!r.stale) {
-          const x = rsiNow(r.base, q.last, r.live, period);
+          const x = rsiNow(/** @type {number[]} */ (r.base), q.last, /** @type {boolean} */ (r.live), period);
           if (x) rsi = { now: r1(x.now), prev: r1(x.prev) };
-          const closes = r.base.slice(-250);
+          const closes = /** @type {number[]} */ (r.base).slice(-250);
           hi52 = Math.max(...closes, num(q.high) ? q.high : -Infinity, q.last);
           lo52 = Math.min(...closes, num(q.low) && q.low > 0 ? q.low : Infinity, q.last);
         }
@@ -414,8 +414,8 @@ class Universe {
         sector: sectorOf(s),
       });
     }
-    const up = rows.filter((/** @type {Shape2} */ r) => r.changePct > 0).length;
-    const down = rows.filter((/** @type {Shape2} */ r) => r.changePct < 0).length;
+    const up = rows.filter((/** @type {Shape2} */ r) => Number(r.changePct) > 0).length;
+    const down = rows.filter((/** @type {Shape2} */ r) => Number(r.changePct) < 0).length;
     return {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
@@ -471,11 +471,11 @@ class Universe {
         continue;
       }
       if (r.rolled) {
-        rec.c = r.base.slice(-KEEP);
+        rec.c = /** @type {number[]} */ (r.base).slice(-KEEP);
         rec.d = cal.d0;
         rolled += 1;
       }
-      const rsi = rsiNow(r.base, q.last, r.live, period);
+      const rsi = rsiNow(/** @type {number[]} */ (r.base), q.last, /** @type {boolean} */ (r.live), period);
       if (!rsi) {
         skipped.tooShort += 1;
         continue;
@@ -499,7 +499,7 @@ class Universe {
 
     // looking for low readings → lowest first; for high readings → highest first
     const high = min !== null && (max === null || min >= 50);
-    rows.sort((/** @type {number} */ a, b) => (high ? b.rsi - a.rsi : a.rsi - b.rsi));
+    rows.sort((/** @type {Row} */ a, /** @type {Row} */ b) => (high ? Number(b.rsi) - Number(a.rsi) : Number(a.rsi) - Number(b.rsi)));
     return {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
@@ -520,9 +520,9 @@ class Universe {
    * The custom scanner (market/scanner.js): every stock whose daily closes — with today's live price
    * as the newest bar — pass all the conditions.
    */
-  async customScan(/** @type {{ conditions: unknown, minTurnover?: unknown, funds?: unknown }} */ { conditions, minTurnover = 0, funds = false } = {}) {
+  async customScan(/** @type {{ conditions?: unknown, minTurnover?: unknown, funds?: unknown }} */ { conditions, minTurnover = 0, funds = false } = {}) {
     const S = require("./scanner");
-    const conds = S.validate(conditions);
+    const conds = S.validate(/** @type {Parameters<typeof S.validate>[0]} */ (conditions));
     const d = this._load();
     const set = this.market.indexList ? this.market.indexList.symbols() : null;
     const all = Object.entries(d.symbols).filter(([s]) => !set || set.has(s));
@@ -549,8 +549,8 @@ class Universe {
         mend.push(s);
         continue;
       }
-      if (minTurnover > 0 && !(rec.to >= minTurnover)) continue;
-      const series = r.live ? [...r.base, q.last] : r.base;
+      if (/** @type {number} */ (minTurnover) > 0 && !(rec.to >= /** @type {number} */ (minTurnover))) continue;
+      const series = /** @type {number[]} */ (r.live ? [.../** @type {number[]} */ (r.base), q.last] : r.base);
       if (!S.passes(series, num(q.changePct) ? q.changePct : NaN, conds)) continue;
       const rs = S.rsi(series, 14);
       rows.push({ symbol: s, name: rec.n, last: r2(q.last), changePct: r2(q.changePct), rsi: rs === null ? null : r1(rs), volume: q.volume ?? null, avgTurnoverCr: rec.to, fund: Boolean(rec.fund) });
@@ -562,7 +562,7 @@ class Universe {
 }
 
 /** The index's own row: its quote under whichever name Zerodha lists it. */
-function indexRow(/** @type {unknown} */ meta, /** @type {unknown} */ quotes) {
+function indexRow(/** @type {{ id: string, name: string, kite: string[] }} */ meta, /** @type {Record<string, NiftyQuote>} */ quotes) {
   const q = meta.kite.map((k) => quotes[k]).find((x) => x && num(x.last) && x.last > 0);
   const base = { id: meta.id, name: meta.name };
   if (!q) return { ...base, available: false };
@@ -579,11 +579,11 @@ module.exports = { Universe, lastFinished, membersOf, calendarFrom, resolveSerie
 /** @typedef {NonNullable<ReturnType<Universe["_pack"]>>} PackOut */
 /** @typedef {NonNullable<ReturnType<typeof calendarFrom>>} CalendarFromOut */
 /** @typedef {{ s: string, n: string, t: number, fund: boolean }} Shape */
-/** @typedef {{ symbol: string, name: string, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number, vwap: number | null, vsVwapPct: number | null, rsi: number | null, rsiPrev: number | null, turnoverCr: number | null, relTurnover: number | null, high52: number | null, low52: number | null, fromHigh52Pct: number | null, fromLow52Pct: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, sector: string }} Shape2 */
-/** @typedef {{ running: boolean, done: number, total: number, failed: number, error: string, startedAt: null, finishedAt: string | null }} JobState */
-/** @typedef {{ symbol: string, name: string, last: number, changePct: number, rsi: number, rsiPrev: number, volume: number, avgTurnoverCr: number, fund: boolean }} Row */
+/** @typedef {{ symbol: string, name: string, last: number | null, prevClose: number | null, change: number | null, changePct: number | null, open: number | null, high: number | null, low: number | null, volume: number | null, vwap: number | null, vsVwapPct: number | null, rsi: number | null, rsiPrev: number | null, turnoverCr: number | null, relTurnover: number | null, high52: number | null, low52: number | null, fromHigh52Pct: number | null, fromLow52Pct: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, sector: string }} Shape2 */
+/** @typedef {{ running: boolean, done: number, total: number, failed: number, error: string, startedAt: string | null, finishedAt: string | null, stop?: boolean }} JobState */
+/** @typedef {{ symbol: string, name: string, last: number | null, changePct: number | null, rsi: number | null, rsiPrev: number | null, volume: number | null, avgTurnoverCr: number, fund: boolean }} Row */
 /** @typedef {{ base?: number[], live?: boolean, rolled?: boolean, stale?: string }} ResolveSeriesResult */
-/** @typedef {{ ready: boolean, rows: Shape2[], status: StatusOut, at?: string, live?: boolean, session?: string, period?: number, covered?: number, quoted?: number, withRsi?: number, breadth?: { advances: number, declines: number, unchanged: number }, nifty?: Nifty | null, index?: null, indices?: string[] }} BoardResult */
+/** @typedef {{ ready: boolean, rows: Shape2[], status: StatusOut, at?: string, live?: boolean, session?: string | null, period?: number, covered?: number, quoted?: number, withRsi?: number, breadth?: { advances: number, declines: number, unchanged: number }, nifty?: { last: number | null, changePct: number | null } | null, index?: ReturnType<typeof indexRow> | null, indices?: { id: string, name: string, group: string, count: any }[] }} BoardResult */
 /** @typedef {NonNullable<ReturnType<Universe["status"]>>} StatusOut */
 /** @typedef {{ prevClose?: number, last?: number, changePct?: number, daily?: DayBar[], open?: number, high?: number, low?: number, fromOpenPct?: number, dayPosPct?: number }} Nifty */
 /** @typedef {{ ready: boolean, at?: string, period?: number, session?: string, live?: boolean, considered?: number, matched: number, truncated?: boolean, rows: Row[], skipped?: { noQuote: number, outOfDate: number, tooShort: number }, mending?: number, status: StatusOut }} ScanResult */

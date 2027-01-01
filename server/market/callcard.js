@@ -43,8 +43,9 @@ const { istDate, istMin } = require("./istclock");
  */
 function benchSays(/** @type {Bench | null} */ bench, /** @type {string} */ id, /** @type {{ daily?: boolean, set?: string }} */ { daily = false, set = "daily" } = {}) {
   if (!bench) return { proven: false, verdict: "not measured yet", why: "The bench has not run yet; it runs once a day outside market hours." };
-  const rows = daily ? (bench[set] && bench[set].rows) || [] : bench.rows || [];
-  const r = rows.find((/** @type {HolmRow} */ x) => x.id === id);
+  const sets = /** @type {Record<string, { rows?: unknown[] } | undefined>} */ (/** @type {unknown} */ (bench));
+  const rows = /** @type {BenchRow[]} */ (/** @type {unknown} */ (daily ? (sets[set] && sets[set].rows) || [] : bench.rows || []));
+  const r = rows.find((x) => x.id === id);
   if (!r) return { proven: false, verdict: "not measured yet", why: "Not in the latest bench run." };
   // proven = the plain verdict AND the stricter reading that counts how many engines were tried at once (4 Dec 2026);
   // a record from before the stricter reading existed has no `strict` and is read by its plain verdict
@@ -56,7 +57,7 @@ function benchSays(/** @type {Bench | null} */ bench, /** @type {string} */ id, 
 
 /** In words, the history a published daily layer learned from: "" when the bench record does not say. */
 function learnedFrom(/** @type {Bench} */ bench, /** @type {string} */ set) {
-  const rec = bench && bench[set];
+  const rec = bench && /** @type {Record<string, Rec | undefined>} */ (/** @type {unknown} */ (bench))[set];
   if (!rec || !rec.available) return "";
   if (set === "trend") return rec.window ? `the last ${rec.window.label} of daily bars at each refit` : "all of the saved long daily history";
   if (rec.source && rec.source.from) return `daily bars from ${rec.source.from}${rec.source.id && /\+500$/.test(rec.source.id) ? " (with more NIFTY 500 stocks)" : ""}`;
@@ -89,9 +90,10 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
   // 31 Dec 2026: a set-up on a bar still forming can come and go within its five minutes: it counts once the bar has closed
   const end = bars.length - 1;
   if (now && bars[end].t + 300000 > now) while (sigs.length && sigs[sigs.length - 1].i === end) sigs.pop();
+  /** @type {(typeof sigs)[number] | null} */
   let last = sigs[sigs.length - 1] || null;
   // taken at the next bar's open, or, when it fired on the newest bar, at that bar's close: its own open lies before the break
-  const entry = last ? (last.i < end ? bars[last.i + 1].o : bars[last.i].c) : null;
+  const entry = /** @type {number} */ (last ? (last.i < end ? bars[last.i + 1].o : bars[last.i].c) : null); // null only with no set-up, and then nothing below reads it
   if (last && (entry - last.stop) * (last.side === "long" ? 1 : -1) <= 0) last = null; // already through its stop: no set-up any more
   const atr = snap.atr || 0;
   const minsLeft = Math.max(0, exitMinFor(today) - istMin(bars[bars.length - 1].t));
@@ -136,7 +138,9 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
 function widen(/** @type {ForecastNowRow} */ f, /** @type {number} */ by) {
   if (!f || f.h !== 1 || !(by > 1)) return f;
   const out = { ...f };
-  for (const k of ["low68", "high68", "low90", "high90"]) if (num(f[k]) && num(f.mid)) out[k] = r2(f.mid + (f[k] - f.mid) * by);
+  const at = /** @type {Record<string, number>} */ (/** @type {unknown} */ (f));
+  const to = /** @type {Record<string, number | null>} */ (/** @type {unknown} */ (out));
+  for (const k of ["low68", "high68", "low90", "high90"]) if (num(at[k]) && num(f.mid)) to[k] = r2(f.mid + (at[k] - f.mid) * by);
   return out;
 }
 
@@ -154,7 +158,7 @@ function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /**
   // daily-v2 on the same unseen forecasts of the long daily history); otherwise the choice below is exactly as before
   const tLeads = (/** @type {string} */ id) => Boolean(((bench.trend && bench.trend.rows) || []).find((r) => r.id === `trend:${id}` && r.leads));
   return fc1.map((f1) => {
-    const v3 = tf && tLeads(f1.id) ? (tf.horizons || []).find((x) => x.id === f1.id) || null : null;
+    const v3 = tf && tLeads(f1.id) ? (/** @type {ForecastNowRow[]} */ (/** @type {unknown} */ (tf.horizons || []))).find((x) => x.id === f1.id) || null : null;
     const v2 = !v3 && leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
     const f = widen(v3 || v2 || f1, wider);
     const dir = side(f.pUp);
@@ -162,7 +166,7 @@ function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /**
     const lead = v3 || v2;
     const pushes = lead && lead.pushes && lead.pushes.length ? [`What moved the forecast most: ${lead.pushes.map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`).join(", ")}.`] : [];
     const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, ...pushes, said.why];
-    const out = { id: f.id, h: f.h, name: f.name, layer: v3 ? TF.VERSION : v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
+    const out = /** @type {IntradayResult} */ ({ id: f.id, h: f.h, name: f.name, layer: v3 ? TF.VERSION : v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said });
     // 8 Dec 2026: which history the model in use learned from (the bench picks the window that measured best; see bench.js)
     out.learnedFrom = learnedFrom(bench, v3 ? "trend" : v2 ? "daily2" : "daily");
     out.probability = dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null;
@@ -175,7 +179,7 @@ function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /**
     // the entry zone — a level the market itself made, and a tighter risk; otherwise the 90% edge
     const edge90 = up ? f.low90 : f.high90;
     const look = days.slice(-Math.max(3, Math.min(10, f.h + 2)));
-    const swing = up ? Math.min(...look.map((/** @type {Shape2} */ d) => d.l)) * 0.998 : Math.max(...look.map((/** @type {string} */ d) => d.h)) * 1.002;
+    const swing = up ? Math.min(...look.map((/** @type {Shape2} */ d) => d.l)) * 0.998 : Math.max(...look.map((/** @type {Shape2} */ d) => d.h)) * 1.002;
     const structural = up ? swing > edge90 && swing < entry.low : swing < edge90 && swing > entry.high;
     const stop = r2(structural ? swing : edge90);
     const ref = (entry.low + entry.high) / 2;
@@ -199,12 +203,12 @@ function trendBlock(/** @type {ForecastNowOut | null} */ tf, /** @type {Bench | 
     const reason = !rep ? "Not measured yet: the bench runs once a day outside market hours." : !rep.available ? rep.reason || "The trend layer has not been measured yet." : hasLong ? "Too little daily history for this stock yet (the trend readings need about a year)." : "This stock's long daily history could not be read just now.";
     return { available: false, layer: TF.VERSION, reason };
   }
-  const ahead = (tf.horizons || [])
-    .filter((f) => f.h >= 21)
+  const ahead = /** @type {ForecastNowRow[]} */ (/** @type {unknown} */ (tf.horizons || []))
+    .filter((f) => Number(f.h) >= 21)
     .map((f) => {
       const dir = side(f.pUp);
       const said = benchSays(bench, `trend:${f.id}`, { daily: true, set: "trend" });
-      return { id: f.id, h: f.h, name: f.name, from: f.from, mid: f.mid, pUp: f.pUp, direction: dir, probability: dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pushes: f.pushes || [], ...said };
+      return { id: f.id, h: f.h, name: f.name, from: f.from, mid: f.mid, pUp: f.pUp, direction: dir, probability: dir ? r2(dir === "up" ? f.pUp : 1 - Number(f.pUp)) : null, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pushes: f.pushes || [], ...said };
     });
   const w = rep && rep.warning ? rep.warning : null;
   return {
@@ -236,7 +240,7 @@ function compose(/** @type {{ symbol: string, bars: Bar[], days?: Shape2[] | nul
   } catch (_) {
     tf = null;
   }
-  const horizons = [intraday(ok, bench, now), ...daily(ok, bench, tf, wider)].filter(Boolean);
+  const horizons = /** @type {(IntradayOut | DailyRow)[]} */ ([intraday(ok, bench, now), ...daily(ok, bench, tf, wider)].filter(Boolean));
   let trend = null;
   try {
     trend = trendBlock(tf, bench, Boolean(days && days.length));
@@ -259,8 +263,8 @@ function compose(/** @type {{ symbol: string, bars: Bar[], days?: Shape2[] | nul
     // the 99% range from the price now (28 Dec 2026)
     wall = WALL.wallNow(sessions, bench && bench.wall ? bench.wall.model : null, { today, min: Math.floor(((now + 5.5 * 3600000) % 86400000) / 60000), price: ok[ok.length - 1].c });
     // how likely each level is to be touched before the close, from the same measured table
-    const near = wall && wall.reach ? wall.reach * WALL.touchScale(bench && bench.wall ? bench.wall.model : null) : null;
-    if (levels && near) for (const z of [...(levels.resistances || []), ...(levels.supports || [])]) z.touchPct = WALL.touchPct(wall.from, z.price, near);
+    const near = wall && wall.reach ? wall.reach * Number(WALL.touchScale(/** @type {Parameters<typeof WALL.touchScale>[0]} */ (/** @type {unknown} */ (bench && bench.wall ? bench.wall.model : null)))) : null;
+    if (levels && near) for (const z of [...(levels.resistances || []), ...(levels.supports || [])]) /** @type {{ touchPct?: number | null }} */ (z).touchPct = WALL.touchPct(/** @type {number} */ (/** @type {NonNullable<typeof wall>} */ (wall).from), z.price, near);
   } catch (_) {
     range = null;
   }
@@ -310,21 +314,23 @@ module.exports = { VERSION, MIN_RR, compose, benchSays, worth, learnedFrom };
 /** @typedef {import("./wall").WallNowOut} WallNowOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof trendBlock>>["warning"]>} TrendBlockWarning */
 /** @typedef {NonNullable<ReturnType<typeof compose>>} ComposeOut */
-/** @typedef {{ at?: string, rows?: Row[], daily?: BenchOut, daily2?: BenchOut2, levels?: ReportOut, range?: { model: { leader: string, lines: { adr: object }, har: { har: null, hargap: null } } }, trend?: Trend, available?: boolean }} Bench */
+/** @typedef {{ at?: string, rows?: Row[], daily?: BenchOut, daily2?: BenchOut2, levels?: ReportOut, range?: { model: Parameters<typeof RF.forecastNow>[1] }, trend?: Trend, available?: boolean, wall?: { model: Parameters<typeof WALL.wallNow>[1] } }} Bench */
 /** @typedef {{ id: string, verdict: string, why: string, latest: { hitPct: number } }} Row */
-/** @typedef {{ version?: string, available: boolean, sessions?: number, from: string, to?: string, firstScored?: string, scored?: number, folds?: number, stocks?: number, rules?: BenchRules, rows: Row2[], warning?: BenchWarning, model?: Model, reason?: string }} Trend */
+/** @typedef {{ version?: string, available: boolean, sessions?: number, from: string, to?: string, firstScored?: string, scored?: number, folds?: number, stocks?: number, rules?: BenchRules, rows: Row2[], warning?: BenchWarning, model?: Parameters<typeof TF.forecastNow>[1], reason?: string }} Trend */
 /** @typedef {{ id?: string, h: number, name: string, model?: FiguresOut, edge: Edge, walk?: FiguresOut, drift?: HolmRowDrift, lin?: HolmRowLin, v1?: HolmRowV1 | null, v2?: HolmRowV2 | null, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, verdict: string, why?: string, strict?: HolmRowStrict, calibrated?: boolean, leads: boolean, lead?: string }} Row2 */
 /** @typedef {{ windows?: number, dHitPct?: number, t?: number, missSkill: number, tMiss?: number }} Edge */
 /** @typedef {{ version: string, features: string[], beta: Record<string, number[]>, kind: Record<string, string>, lambda: Record<string, number | null>, base: Record<string, number>, mean: Record<string, number[]>, z: Record<string, number[]>, trees: Record<string, unknown[]>, trainedTo: string, market: MarketService, xs: Xs }} Model */
 /** @typedef {{ date: string, stocks: number, m12: number[], m1: number[], vol: number[], hi: number[] }} Xs */
 /** @typedef {{ i: number, side: string, stop: number, rr: number, key: string, id: string, tag: string, why: string[] }} Shape */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, t?: number, last?: number }} Shape2 */
-/** @typedef {{ proven: boolean, verdict: string, why: string, hitPct?: number | null }} BenchSaysResult */
-/** @typedef {{ id: string, h: number, name: string, layer?: string, from: number, range68: { low: number, high: number } | null, range90: { low: number, high: number } | null, direction: string | null, probability: number | null, entry?: { low: number, high: number } | null, stop?: number | null, invalidation?: number | null, targets?: { price: number, rr: number }[], tradeable?: boolean, tradeNote?: string, setup?: string | null, reasons?: string[], proven: boolean, verdict: string, why: string, probabilityNote?: string, hitPct?: number | null, mid?: number, pUp?: number, learnedFrom?: string, stopFrom?: string, pushes?: { id: string, name: string, push: number }[] }} IntradayResult */
-/** @typedef {{ available: boolean, layer: string, reason?: string, state?: string, agree?: number, of?: number, votes?: TrendAtVote[], age?: number, change?: TrendAtChange, market?: MarketService, ahead?: IntradayResult[], warning?: Warning, measured?: Measured, asOf?: string, note?: string }} TrendBlockResult */
-/** @typedef {{ matters: boolean, onHitPct: number, offHitPct: number, onCalls: number }} Warning */
-/** @typedef {{ from: string, to: string, sessions: number, stocks: number }} Measured */
-/** @typedef {{ symbol: string, version: string, available: boolean, reason?: string, horizons: (IntradayOut | DailyRow)[], at?: string, price?: number, benchAt?: string | null, trend?: TrendBlockOut, levels?: MapNowOut, range?: ForecastNowOut2, wall?: WallNowOut, note?: string }} ComposeResult */
+/** @typedef {{ proven: boolean | undefined, verdict: string, why: string, hitPct?: number | null }} BenchSaysResult */
+/** @typedef {{ id: string, h: number, name: string, layer?: string, from: number, range68: { low: number, high: number } | null, range90: { low: number, high: number } | null, direction: string | null, probability: number | null, entry?: { low: number, high: number } | null, stop?: number | null, invalidation?: number | null, targets?: { price: number, rr: number }[], tradeable?: boolean, tradeNote?: string, setup?: string | null, reasons?: string[], proven: boolean | undefined, verdict: string, why: string, probabilityNote?: string, hitPct?: number | null, mid?: number, pUp?: number, learnedFrom?: string, stopFrom?: string, pushes?: { id: string, name: string, push: number }[] }} IntradayResult */
+/** @typedef {{ available: boolean, layer: string, reason?: string, state?: string, agree?: number, of?: number, votes?: TrendAtVote[], age?: number, change?: TrendAtChange, market?: NonNullable<ForecastNowOut["trend"]>["market"], ahead?: IntradayResult[], warning?: Warning | null, measured?: Measured | null, asOf?: string | null, note?: string }} TrendBlockResult */
+/** @typedef {{ matters: boolean, onHitPct: number | null, offHitPct: number | null, onCalls: number }} Warning */
+/** @typedef {{ from: string | null, to: string | null, sessions: number | null, stocks: number | null }} Measured */
+/** @typedef {{ symbol: string, version: string, available: boolean, reason?: string, horizons: (IntradayOut | DailyRow)[], at?: string, price?: number, benchAt?: string | null, trend?: TrendBlockOut | null, levels?: MapNowOut | null, range?: ForecastNowOut2 | null, wall?: WallNowOut | null, note?: string }} ComposeResult */
 /** @typedef {NonNullable<ReturnType<typeof intraday>> & { mid?: number, pUp?: number, learnedFrom?: string, stopFrom?: string }} IntradayOut */
 /** @typedef {NonNullable<ReturnType<typeof daily>>[number] & { setup?: string | null }} DailyRow */
 /** @typedef {NonNullable<ReturnType<typeof trendBlock>>} TrendBlockOut */
+/** @typedef {{ available?: boolean, window?: { label: string }, source?: { from?: string, id?: string }, from?: string }} Rec */
+/** @typedef {{ id: string, verdict: string, why?: string, strict?: { pass?: boolean, why?: string }, model?: { hitPct: number | null }, latest?: { hitPct: number | null } }} BenchRow */
