@@ -11,7 +11,19 @@ export default function Projects() {
 
   useEffect(() => {
     const el = shelf.current;
-    const look = () => {
+    // velocity tilt (2 Jan 2027): while the shelf moves the cards lean with its speed, and stand up again when it rests
+    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let was = { x: el.scrollLeft, t: 0 };
+    let rest = 0;
+    const look = (e) => {
+      if (e && e.type === "scroll" && !calm) {
+        const t = e.timeStamp || 0;
+        const speed = (el.scrollLeft - was.x) / Math.max(8, t - was.t); // pixels a millisecond
+        was = { x: el.scrollLeft, t };
+        el.style.setProperty("--tilt", `${Math.max(-3, Math.min(3, -speed * 2.4)).toFixed(2)}deg`);
+        clearTimeout(rest);
+        rest = setTimeout(() => el.style.setProperty("--tilt", "0deg"), 90);
+      }
       const now = { first: el.scrollLeft < 8, last: el.scrollLeft + el.clientWidth > el.scrollWidth - 8 };
       setEnd((was) => (was.first === now.first && was.last === now.last ? was : now));
     };
@@ -21,6 +33,7 @@ export default function Projects() {
     return () => {
       el.removeEventListener("scroll", look);
       window.removeEventListener("resize", look);
+      clearTimeout(rest);
     };
   }, []);
 

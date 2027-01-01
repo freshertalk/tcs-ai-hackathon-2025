@@ -283,12 +283,57 @@ export default function Assistant() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [log]);
 
+  // Button to progress, and a skeleton that hands over to the answer (2 Jan 2027): the answer is found at once, and shown after
+  // a short beat in which the button fills and a grey outline stands where the words will be. Not for "reduce motion".
+  const [busy, setBusy] = useState(false);
+  const wait = useRef(null);
   const ask = (q) => {
-    const question = q.trim();
-    if (!question) return;
-    setLog((l) => [...l, { who: "user", text: question }, { who: "bot", text: retrieve(question) }]);
+    const question = String(q || "").trim();
+    if (!question || wait.current) return;
     setInput("");
+    const answer = { who: "bot", text: retrieve(question) };
+    const still = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) return setLog((l) => [...l, { who: "user", text: question }, answer]);
+    setLog((l) => [...l, { who: "user", text: question }, { who: "bot", wait: true, text: "" }]);
+    setBusy(true);
+    wait.current = setTimeout(() => {
+      wait.current = null;
+      setLog((l) => l.map((m) => (m.wait ? answer : m)));
+      setBusy(false);
+    }, 450);
+    return undefined;
   };
+  // Hold to confirm: the conversation is cleared only by keeping the button down (mouse, finger, Enter or Space) for 0.8 s
+  const first = useRef(log[0]);
+  const hold = useRef(null);
+  const [holding, setHolding] = useState(false);
+  const press = () => {
+    if (hold.current) return;
+    setHolding(true);
+    hold.current = setTimeout(() => {
+      hold.current = null;
+      setHolding(false);
+      setLog([first.current]);
+    }, 800);
+  };
+  const release = () => {
+    clearTimeout(hold.current);
+    hold.current = null;
+    setHolding(false);
+  };
+  const key = (fn) => (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), fn());
+  const asker = useRef(ask);
+  asker.current = ask;
+  // the search in the navbar asks here (pages/Home.jsx)
+  useEffect(() => {
+    const heard = (e) => asker.current(e.detail);
+    window.addEventListener("vt:ask", heard);
+    return () => {
+      window.removeEventListener("vt:ask", heard);
+      clearTimeout(wait.current);
+      clearTimeout(hold.current);
+    };
+  }, []);
 
   return (
     <section id="assistant">
@@ -297,9 +342,9 @@ export default function Assistant() {
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
         <div className="ai__log" ref={logRef} role="log" aria-live="polite">
           {log.map((m, i) => (
-            <div key={i} className={`ai__msg ai__msg--${m.who}`}>
+            <div key={i} className={`ai__msg ai__msg--${m.who} ${m.wait ? "is-wait" : ""}`}>
               <span className="sr-only">{m.who === "bot" ? "Assistant: " : "You: "}</span>
-              {whole(m.text)}
+              {m.wait ? <span className="sr-only">writing the answer</span> : whole(m.text)}
             </div>
           ))}
         </div>
@@ -326,11 +371,28 @@ export default function Assistant() {
             placeholder={hint}
             aria-label="Ask the assistant"
           />
-          <button className="go go--main" type="submit">
+          <button className={`go go--main ${busy ? "is-busy" : ""}`} type="submit" aria-busy={busy}>
             Ask
           </button>
         </form>
-        <p className="ai__note">Answers come from this page's own content. Nothing you type leaves your browser.</p>
+        <p className="ai__note">
+          Answers come from this page's own content. Nothing you type leaves your browser.
+          {log.length > 1 && !busy && (
+            <button
+              type="button"
+              className={`ai__clear ${holding ? "is-held" : ""}`}
+              onPointerDown={press}
+              onPointerUp={release}
+              onPointerLeave={release}
+              onKeyDown={key(press)}
+              onKeyUp={release}
+              onBlur={release}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              Hold to clear
+            </button>
+          )}
+        </p>
       </div>
     </section>
   );

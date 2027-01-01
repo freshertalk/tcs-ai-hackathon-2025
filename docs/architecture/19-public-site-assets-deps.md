@@ -28,6 +28,19 @@ number (they are meant to be public). They are not copied here. Where a file hol
 
 ---
 
+
+> **2 Jan 2027, the small interactions.** The owner sent a list of named interactions. Those that serve this page are in, each
+> off under "reduce motion" and none changing what a control does: **search expand** (a glass in the bar opens a field; the
+> words go to the page's own assistant by the `vt:ask` event; on a small phone the field is in the menu), **tab pill glide**
+> (`hooks/useFeel.js` `useGlide`: one marker slides to the lit link, the lit employer and the lit phone tab), **magnetic
+> controls** (`useMagnet`, mouse only, 5 px at most), an **origin-aware menu** (it opens out of its button), **button to
+> progress** and a **skeleton handoff** in the assistant (0.45 s), **hold to confirm** for clearing the conversation (0.8 s,
+> mouse, finger or key), **velocity tilt** on the project shelf (3 degrees at most) and a **shadow** under a card the pointer
+> is on. Left out on purpose: a like button ("liquid heart": the page keeps nothing about a visitor), and everything that
+> needs a 3D engine (Blender models, PBR, normal maps, instancing, clouds, global illumination, screen-space reflections,
+> particles, bloom). The owner's earlier words stand: no 3D on the photograph, "too much animations which are not required",
+> and the page's whole script budget is smaller than one 3D engine.
+
 ## 1. Purpose
 
 This area is everything a visitor to `https://vinaytiwari.org/` sees *before* signing in, plus the machinery that

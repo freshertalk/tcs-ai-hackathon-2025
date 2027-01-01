@@ -342,6 +342,7 @@ body:has(> #root .rv) {
   transform: translateY(-3.5px) rotate(-45deg);
 }
 .rv .sheet {
+  transform-origin: calc(100% - 30px) 0;
   position: fixed;
   inset: var(--nav-h) 0 0;
   z-index: 90;
@@ -380,10 +381,11 @@ body:has(> #root .rv) {
     animation: rvOpen 0.25s var(--calm);
   }
 }
+/* origin-aware menu: it opens out of the button that opened it, at the right end of the bar */
 @keyframes rvOpen {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: scale(0.94);
   }
 }
 @media (min-width: 1100px) {
@@ -406,6 +408,170 @@ body:has(> #root .rv) {
   }
   .rv .cicon {
     width: 33px;
+  }
+}
+/* search expand: a glass in the bar that opens into a field; what is typed is answered by the page's assistant */
+.rv .nav__find {
+  display: flex;
+  align-items: center;
+}
+.rv .nav__find input {
+  width: 0;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--char);
+  font: inherit;
+  font-size: 0.875rem;
+  opacity: 0;
+  transition:
+    width 0.32s var(--calm),
+    opacity 0.2s,
+    padding 0.32s var(--calm);
+}
+.rv .nav__find.is-open input {
+  width: min(260px, 38vw);
+  padding: 0 12px;
+  border-color: #868b94;
+  opacity: 1;
+}
+.rv .nav__find button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 44px;
+  padding: 0;
+}
+.rv .nav__find button:hover {
+  color: var(--maroon);
+}
+.rv .is-finding .nav__contacts {
+  display: none;
+}
+.rv .menu__find {
+  margin: 8px 0;
+}
+@media (max-width: 480px) {
+  .rv .nav__find {
+    display: none; /* on a small phone the field is in the menu */
+  }
+}
+/* tab pill glide: one marker slides to the lit tab (hooks/useFeel.js); without it each tab lights by itself, as before */
+.rv .nav__links,
+.rv .xp__tabs {
+  position: relative;
+}
+.rv [data-glide]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--gw);
+  height: var(--gh);
+  border-radius: 10px;
+  background: var(--maroon);
+  transform: translate(var(--gx), var(--gy));
+  transition:
+    transform 0.38s var(--calm),
+    width 0.38s var(--calm),
+    height 0.38s var(--calm);
+  pointer-events: none;
+}
+.rv .nav__links[data-glide]::before,
+.rv .tabbar[data-glide]::before {
+  height: 2px;
+  border-radius: 2px;
+  transform: translateX(var(--gx));
+}
+.rv .nav__links[data-glide]::before {
+  top: auto;
+  bottom: 0;
+}
+.rv .tabbar[data-glide]::before {
+  transform: translateX(var(--gx)) scaleX(0.4);
+}
+.rv [data-glide] .nav__link.is-active {
+  box-shadow: none;
+}
+.rv [data-glide] .is-active::before {
+  display: none;
+}
+.rv .xp__tab > span {
+  position: relative;
+}
+.rv [data-glide] .xp__tab.is-on,
+.rv [data-glide] .xp__tab.is-on .xp__tab-p {
+  border-color: transparent;
+  background: none;
+}
+/* shadows: a card under the pointer rises a little */
+@media (hover: hover) {
+  .rv .tile,
+  .rv .card {
+    transition:
+      box-shadow 0.3s var(--calm),
+      transform 0.3s var(--calm);
+  }
+  .rv .tile:hover {
+    box-shadow:
+      0 1px 2px rgba(16, 24, 40, 0.05),
+      0 10px 24px -10px rgba(16, 24, 40, 0.18);
+    transform: translateY(-2px);
+  }
+}
+/* velocity tilt: the cards of the shelf lean with its speed (sections/Projects.jsx) */
+.rv .card {
+  transform: skewX(var(--tilt, 0deg));
+}
+/* button to progress, and the skeleton that hands over to the answer (components/site/Assistant.jsx) */
+.rv .go.is-busy {
+  position: relative;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+.rv .go.is-busy::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.32);
+  transform-origin: left;
+  animation: rvFill 0.45s linear both;
+}
+@keyframes rvFill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.rv .ai__msg.is-wait {
+  width: min(78%, 320px);
+  height: 58px;
+  background: linear-gradient(100deg, var(--stone) 30%, #e9ebee 50%, var(--stone) 70%) 0 0 / 220% 100%;
+  animation: rvSheen 0.9s linear infinite;
+}
+/* hold to confirm: the line under the words fills while the button is held */
+.rv .ai__clear {
+  margin-left: 10px;
+  padding: 2px 0;
+  background: linear-gradient(var(--maroon), var(--maroon)) 0 100% / 0 2px no-repeat;
+  color: var(--maroon);
+  font-size: inherit;
+  font-weight: 600;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-size 0.15s;
+}
+.rv .ai__clear.is-held {
+  background-size: 100% 2px;
+  transition: background-size 0.8s linear;
+}
+@keyframes rvSheen {
+  to {
+    background-position: -220% 0;
   }
 }
 /* the tabs at the bottom of a phone: the page's five places, as in an app */
@@ -484,6 +650,7 @@ body:has(> #root .rv) {
   width: 100%;
   aspect-ratio: 4 / 5;
   border-radius: 9px;
+  background: var(--stone); /* the outline that stands there until the photograph has come */
   object-fit: cover;
 }
 .rv .hero__card figcaption {
@@ -1245,7 +1412,8 @@ body:has(> #root .rv) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rv * {
+  .rv *,
+  .rv *::before {
     transition: none !important;
   }
 }

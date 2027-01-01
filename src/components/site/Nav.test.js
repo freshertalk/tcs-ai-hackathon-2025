@@ -37,3 +37,21 @@ it("has no such bar where the page names no tabs", () => {
   render(<Nav links={[]} />);
   expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
 });
+
+test("search expand: the glass opens a field, and what is typed goes to the page", () => {
+  const asked = [];
+  const { container } = render(<Nav brand="V" links={[{ id: "a", label: "A" }]} onSearch={(q) => asked.push(q)} />);
+  const form = container.querySelector(".nav__find");
+  const glass = form.querySelector("button");
+  expect(glass.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(glass);
+  expect(form.className).toMatch(/is-open/);
+  const box = form.querySelector("input");
+  fireEvent.change(box, { target: { value: "  SAP work  " } });
+  jest.useFakeTimers();
+  fireEvent.submit(form);
+  jest.runAllTimers();
+  jest.useRealTimers();
+  expect(asked).toEqual(["SAP work"]);
+  expect(container.querySelector(".nav__find").className).not.toMatch(/is-open/);
+});

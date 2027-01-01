@@ -8,6 +8,7 @@ import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
 import { EXPERIENCE } from "../data/experience";
 import { YEARS } from "../data/profile";
+import { useGlide } from "../hooks/useFeel";
 
 const short = (name) =>
   name
@@ -26,6 +27,8 @@ const commas = (s) => s.replace(/ · /g, ", ");
 export default function Experience() {
   const [active, setActive] = useState(0);
   const tabs = useRef([]);
+  const bar = useRef(null);
+  useGlide(bar, active);
   const co = EXPERIENCE[active];
 
   // arrow keys move between tabs, as a tablist should
@@ -54,6 +57,7 @@ export default function Experience() {
         <div className="xp__body" data-rise="">
           <div
             className="xp__tabs"
+            ref={bar}
             role="tablist"
             aria-label="Employers"
             onKeyDown={onKey}

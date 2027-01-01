@@ -22,6 +22,8 @@ import Faq from "../sections/Faq";
 import Contact from "../sections/Contact";
 
 import useRise from "../hooks/useRise";
+import { useMagnet } from "../hooks/useFeel";
+import { scrollToId } from "../hooks/useSmoothScroll";
 
 const LINKS = [
   // "Home" returns to the very top of the page (21 Nov 2026) — the intro pills and
@@ -50,6 +52,7 @@ const TABS = [
 export default function Home() {
   const page = useRef(null);
   useRise(page);
+  useMagnet(page);
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
@@ -70,6 +73,11 @@ export default function Home() {
         // loginHref="/vdesk"
         wideAt={1100}
         tabs={TABS}
+        // what is typed in the bar is answered by the page's own assistant (components/site/Assistant.jsx listens)
+        onSearch={(q) => {
+          scrollToId("assistant", 64);
+          window.dispatchEvent(new CustomEvent("vt:ask", { detail: q }));
+        }}
       />
 
       <main id="main">

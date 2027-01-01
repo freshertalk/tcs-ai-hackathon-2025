@@ -2,7 +2,8 @@
 // One nav for the one-page site. Links and active-section tracking are driven by props from the page.
 // (1 Jan 2027: the call-to-action pill no page has used since 5 Dec 2026 is gone.)
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useGlide } from "../../hooks/useFeel";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import Picture from "../ui/Picture";
 import { ContactIcons, IconLogin } from "./ContactIcons";
@@ -18,10 +19,16 @@ export default function Nav({
   wideAt = 981,
   // the bar at the bottom of a phone (1 Jan 2027): [{ id, label, icon }], each the id of one of the links; page.css shows it under 760px
   tabs = null,
+  // search expand (2 Jan 2027): (words) => the page answers them; a glass in the bar that opens into a field, and a field in the phone menu
+  onSearch = null,
 }) {
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
+  const [finding, setFinding] = useState(false);
+  const findRef = useRef(null);
+  const linksRef = useRef(null);
+  const tabsRef = useRef(null);
 
   useEffect(() => {
     const onScroll = () => setStuck(window.scrollY > 40);
@@ -76,9 +83,22 @@ export default function Nav({
   const place = (id) => links.findIndex((l) => l.id === id);
   const lit = tabs && tabs.length ? ([...tabs].reverse().find((t) => place(t.id) <= Math.max(0, place(active))) || tabs[0]).id : "";
 
+  useGlide(linksRef, active);
+  useGlide(tabsRef, lit);
+  const find = (e) => {
+    e.preventDefault();
+    const q = String(e.target.elements.q.value || "").trim();
+    if (!q) return;
+    e.target.reset();
+    setFinding(false);
+    const wasOpen = open;
+    setOpen(false);
+    setTimeout(() => onSearch(q), wasOpen ? 60 : 0);
+  };
+
   return (
     <>
-      <header className={`topbar ${stuck ? "is-stuck" : ""}`}>
+      <header className={`topbar ${stuck ? "is-stuck" : ""} ${finding ? "is-finding" : ""}`}>
         <div className="nav__row">
           <a href="#top" className="nav__brand" onClick={go("top")}>
             <span className="nav__mark">
@@ -97,7 +117,7 @@ export default function Nav({
             </span>
           </a>
 
-          <nav className="nav__links" aria-label="Primary">
+          <nav className="nav__links" aria-label="Primary" ref={linksRef}>
             {links.map((l) => (
               <a
                 key={l.id}
@@ -111,6 +131,36 @@ export default function Nav({
           </nav>
 
           <div className="nav__end">
+            {onSearch && (
+              <form className={`nav__find ${finding ? "is-open" : ""}`} role="search" onSubmit={find}>
+                <input
+                  name="q"
+                  type="search"
+                  ref={findRef}
+                  maxLength={300}
+                  placeholder="Ask or search"
+                  aria-label="Ask or search this page"
+                  tabIndex={finding ? 0 : -1}
+                  onKeyDown={(e) => e.key === "Escape" && setFinding(false)}
+                  onBlur={(e) => !e.target.value && setFinding(false)}
+                />
+                <button
+                  type="button"
+                  aria-label={finding ? "Close search" : "Search"}
+                  aria-expanded={finding}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setFinding((v) => !v);
+                    if (!finding && findRef.current) findRef.current.focus();
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="6.5" />
+                    <path d="m16 16 4 4" />
+                  </svg>
+                </button>
+              </form>
+            )}
             {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="nav__contacts" />}
             {loginHref && (
               <a className="nav__login" href={loginHref} rel="nofollow" aria-label="Login to the private area" title="Login to the private area">
@@ -133,7 +183,7 @@ export default function Nav({
       </header>
 
         {tabs && tabs.length > 0 && (
-          <nav className="tabbar" aria-label="Sections">
+          <nav className="tabbar" aria-label="Sections" ref={tabsRef}>
             {tabs.map((t) => (
               <a key={t.id} href={`#${t.id}`} onClick={go(t.id)} className={lit === t.id ? "is-active" : undefined} aria-current={lit === t.id ? "true" : undefined}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -147,6 +197,14 @@ export default function Nav({
 
         {open && (
           <div id="site-menu" className="sheet">
+            {onSearch && (
+              <form className="ai__form menu__find" role="search" onSubmit={find}>
+                <input className="ai__input" name="q" type="search" maxLength={300} placeholder="Ask or search" aria-label="Ask or search this page" />
+                <button className="go go--main" type="submit">
+                  Ask
+                </button>
+              </form>
+            )}
             {links.map((l) => (
               <a key={l.id} href={`#${l.id}`} onClick={go(l.id)} className="menu__item">
                 {l.label}
