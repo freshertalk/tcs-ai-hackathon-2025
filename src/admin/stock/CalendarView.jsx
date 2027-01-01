@@ -52,7 +52,7 @@ export default function CalendarView() {
         tab={part}
         onTab={setPart}
         tabsLabel="Calendar sections"
-          first={window.innerWidth > 700 && window.innerWidth < 1000 ? 132 : 0}
+          first={window.innerWidth < 1000 ? 133 : 0}
       />
       <PagePart id="all" tab={part}>
         <CalendarInsights cal={review && review.calendar} />

@@ -24,7 +24,7 @@ import "./home.css";
 import "./home-kite.css";
 import "./home-soft.css";
 import "./home-compact.css";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
@@ -250,6 +250,7 @@ export default function Dashboard() {
     "home",
     tabs.map((t) => t.id),
   );
+  const late = useDeferredValue(part); // the tab lights at once, its section follows in the next frame (ux/PageKit.jsx PagePart)
   const launch = useMemo(
     () =>
       LAUNCH.map((l) => WORKSPACES.find((w) => w.label === l))
@@ -306,13 +307,13 @@ export default function Dashboard() {
           ns={ns}
           launch={launch}
           live={live}
-          shown={part === "today"}
+          shown={late === "today"}
           controls={<Controls />}
           row={<HomeTabs tabs={tabs} tab={part} onTab={setPart} />}
           {...{ [live ? "end" : "top"]: <NextSession ns={ns} place="main" /> }}
         />
 
-        <HomePart id="open" tab={part}>
+        <HomePart id="open" tab={late}>
           {prefs.home.workspaces && (
             <Fold id="workspaces" title="Workspaces">
               <Workspaces user={user} hidden={prefs.nav.hidden} />
@@ -434,7 +435,7 @@ export default function Dashboard() {
           </Fold>
         </HomePart>
 
-        <HomePart id="settings" tab={part}>
+        <HomePart id="settings" tab={late}>
           <Fold id="settings" title="Settings & system" note="sign-in, the AI model, who may enter, the site's health">
             <section className="hm-sets" aria-labelledby="hm-sets-h" data-jump="Settings & system">
               <div className="hm-sets__head">

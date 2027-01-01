@@ -14,7 +14,7 @@
 // outside the terminal wears them too). Times shown are NSE's (clock/exchangeClock.js).
 
 import "./pagekit.css";
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { useLive } from "../live";
 import { countOpen } from "../usage";
@@ -206,8 +206,11 @@ export function PageBar({
 /**
  * One section of a page with tabs: shown when its tab is open, otherwise hidden — but kept mounted, so whatever it is
  * doing (a live list, a portal another part fills, a running job) carries on exactly as it did before there were tabs.
+ * The tab lights at once and its section follows in the next frame (useDeferredValue): a heavy section opened on a phone
+ * kept the press without an answer for a third of a second (2 Jan 2027).
  */
-export function PagePart({ id, tab, children, className = "", all = "" }) {
+export function PagePart({ id, tab: chosen, children, className = "", all = "" }) {
+  const tab = useDeferredValue(chosen);
   // `all`: the id of an "everything" tab (a checklist page shows every part under it as well as under its own tab)
   const shown = tab === id || (all && tab === all);
   // a hidden tab's pollers wait (phase 7, P1): see ux/partGate.js

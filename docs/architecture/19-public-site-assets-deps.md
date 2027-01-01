@@ -46,6 +46,10 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > particles, bloom). The owner's earlier words stand: no 3D on the photograph, "too much animations which are not required",
 > and the page's whole script budget is smaller than one 3D engine.
 >
+> **Fonts (2 Jan 2027).** Until Inter arrives, its words stand in "Inter Stand-in" (`styles/page.css`): Arial drawn to Inter's own
+> measure, so no line breaks elsewhere when it does (layout shift on a wide screen 0.041 to 0.001). The bold Anek Devanagari is a
+> second request at the end of the body in `public/index.html`: two plain weights are 185 KB, one file with all of them is 252 KB.
+>
 > **The same evening, a second list** (the owner asked for what fits of the wider vocabulary; 3D stays out by their word).
 > Added: the search **by key** (Ctrl+K, Cmd+K, or `/` outside a field, as a command palette opens), a **number ticker** on
 > the four figures (`useCount`; the page's words are the full figures throughout, also for a screen reader; what counts is drawn over

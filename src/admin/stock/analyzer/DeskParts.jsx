@@ -7,7 +7,7 @@
 // On a wider screen the call, the plan, the chart and the levels are always there; what stood under them, four screens long, is
 // four parts behind one row: the verdict with the day, the AI, the technicals, and the two slower horizons. 1 Jan 2027: the news stands
 // with the plan, and the market, the radar and the followed stocks are on the Now page.
-import React, { createContext, useCallback, useContext, useMemo, useRef } from "react";
+import React, { createContext, useCallback, useContext, useDeferredValue, useMemo, useRef } from "react";
 import { PagePart, usePageTab } from "../../ux/PageKit";
 import { PHONE, useMedia } from "../terminal/useMedia";
 
@@ -70,7 +70,8 @@ export function DeskPartsBar({ low = false }) {
 }
 
 export function DeskPart({ id, children }) {
-  const { phone, part } = useDeskParts();
+  const { phone, part: chosen } = useDeskParts();
+  const part = useDeferredValue(chosen); // the tab lights first (ux/PageKit.jsx PagePart)
   const seen = useRef(false);
   if (part === id) seen.current = true;
   if (!phone && !LOW_IDS.includes(id)) return children;

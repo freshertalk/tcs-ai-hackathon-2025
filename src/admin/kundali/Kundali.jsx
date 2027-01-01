@@ -55,6 +55,10 @@ const remember = (id, tab) => {
 };
 const pageUrl = (id) => `/api/admin/kundali${id ? `?id=${encodeURIComponent(id)}` : ""}`;
 
+// its letters are asked for with the reading, and the page waits for them 0.4 s at most: arriving after the form, they moved it
+const LETTERS = ["400 16px 'Tiro Devanagari Hindi'", "400 16px Martel", "700 16px Martel"];
+const letters = document.fonts && document.fonts.load ? Promise.race([Promise.all(LETTERS.map((f) => document.fonts.load(f, "कुंडली"))).catch(() => {}), new Promise((done) => setTimeout(done, 400))]) : null;
+
 /** Whose Kundali is open, and the way to every other. */
 function People({ view, person, onOpen, onNew }) {
   const [open, setOpen] = useState(false);
@@ -159,6 +163,7 @@ export default function Kundali() {
   const load = useCallback((id, { quiet = false } = {}) => {
     at.current = id;
     return api(pageUrl(id))
+      .then((r) => (letters ? letters.then(() => r) : r))
       .then((r) => {
         if (at.current !== id) return;
         setView(r);

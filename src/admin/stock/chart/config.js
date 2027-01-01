@@ -43,7 +43,7 @@ export const TOOLS = [
   { id: "cursor", label: "Cursor", icon: "↖", tip: "Point and read: the crosshair shows the bar under it." },
   { id: "hline", label: "Horizontal line", icon: "—", tip: "Click once to draw a horizontal line at that price." },
   { id: "trend", label: "Trend line", icon: "╱", tip: "Click two points to draw a trend line." },
-  { id: "fib", label: "Fibonacci retracement", icon: "𝐅", tip: "Click a swing low and a swing high (or the reverse) to draw the retracement levels." },
+  { id: "fib", label: "Fibonacci retracement", icon: "F", tip: "Click a swing low and a swing high (or the reverse) to draw the retracement levels." },
   { id: "measure", label: "Measure", icon: "⇕", tip: "Click two points to measure the move: price, percent and bars." },
 ];
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];

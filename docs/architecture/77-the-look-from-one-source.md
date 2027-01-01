@@ -58,3 +58,14 @@ which no page showed, is no longer asked for.
   real heading and tabs. `holdHeight` (`motion/flow.js`) keeps a part's place until its figures arrive: Controls and the Zerodha
   line on Home, the status line and the digest in Social Media. A button's icon is set before the button is painted.
 - **Measure it with a slow server.** On a developer's machine answers arrive at once and hide the jump; add about 150 ms to each.
+
+## Polish and performance (Phase 5)
+
+- **A tab answers at once.** `PagePart` (`ux/PageKit.jsx`), the Desk's parts and Home's parts open their section from a deferred value
+  (`useDeferredValue`): the tab lights in the first frame, the section is drawn in the next. Measured at phone width with the
+  processor slowed four times: the Desk's Chart 624 to 120 ms, Home's Settings 336 to 80 ms. A new row of tabs should use `PagePart`.
+- **Kundali waits for its letters**, 0.4 s at most and only while its reading is on its way; they used to arrive after the form
+  and move it.
+- **Nothing you press is under 24 px** (`ux/flow.css`), but for the chart library's own credit link, the field inside TradeAI's
+  search (its whole row is the target) and the days of the journal's year, which are a picture of the year.
+- **Checked on every page:** with "reduce motion" nothing moves; scrolling holds 60 frames a second on a wide screen.

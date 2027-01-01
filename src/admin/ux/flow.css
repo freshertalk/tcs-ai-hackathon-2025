@@ -37,6 +37,17 @@
   }
 }
 
+/* nothing you press is smaller than 24 px either way */
+.adm.adm.adm :is(.fs-box__head a, .hs-links a, .dkb-card label, .ex-switch, .ais-check, .tai-nav__i, .vd-jumps button) {
+  min-height: 24px;
+}
+.adm :is(.fs-box__head, .hs-links) a {
+  display: inline-flex;
+  align-items: center;
+}
+.adm :is(.wk-about, .mb-sort, .wb-table th button) {
+  min-width: 24px;
+}
 /* a button whose request is on its way (ux/ButtonIcons.jsx): a line along its foot, still where motion is off */
 :where(button[data-work]) {
   position: relative;
