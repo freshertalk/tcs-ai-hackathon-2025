@@ -61,7 +61,7 @@ export default function Controls() {
   const { view, err, busy, put, load } = useControls(allowed);
   const [asking, setAsking] = useState(false); // Trading ON waits for a second press
   const [dialog, setDialog] = useState(null); // { kind: "live" | "kill", g }
-  const [shut, setShut] = useState({ stops: true, limits: true, ideas: true }); // on a phone only: which groups are folded
+  const [shut, setShut] = useState(() => ({ stops: true, limits: !/[?&]open=limits\b/.test(window.location.search), ideas: true })); // on a phone only: which groups are folded
 
   const [line, setLine] = useState(wasFolded);
   const fold = (on) => {

@@ -8,6 +8,7 @@ import { everyVisible } from "../visible";
 
 export const URL = "/api/admin/trading/controls";
 export const CONTROLS_HREF = `${adminPath("")}#controls`;
+export const LIMITS_HREF = `${adminPath("")}?open=limits#controls`; // on a phone the group of limits is folded: this opens it
 const TOPICS = ["controls", "trading", "riskguardian", "exitguard", "chattrade", "sniper", "autopilot", "system"];
 
 export function useControls(allowed = true) {

@@ -209,3 +209,11 @@ test("a member who trades does not see the limit", async () => {
   await show();
   expect(screen.queryByLabelText("Paid AI limit a day")).toBeNull();
 });
+
+test("the link to the limits opens their group on a phone, where it is folded", async () => {
+  window.history.pushState({}, "", "/vdesk?open=limits#controls");
+  await show();
+  expect(screen.getByRole("button", { name: /^Limits/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: /^Stops and exits/ }).getAttribute("aria-expanded")).toBe("false");
+  window.history.pushState({}, "", "/vdesk");
+});

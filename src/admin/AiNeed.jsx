@@ -3,7 +3,7 @@
 // estimated cost. The rules themselves live on the server (server/ai/need.js); this shows them and changes the settings.
 
 import React, { useState } from "react";
-import ControlsLink from "./controls/ControlsLink";
+import { LIMITS_HREF } from "./controls/useControls";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { Alert } from "./ui";
@@ -138,7 +138,7 @@ export default function AiNeed() {
             <input type="number" min="5" max="240" defaultValue={s.gapMin} disabled={busy} onBlur={(e) => Number(e.target.value) !== s.gapMin && set({ gapMin: Number(e.target.value) })} />
           </label>
           <span className="ais-note">
-            Limit for paid AI: {s.limitUsd === null ? "none" : `$${s.limitUsd} a day`} <ControlsLink label="Change it in Controls" />
+            Limit for paid AI: {s.limitUsd === null ? "none" : `$${s.limitUsd} a day`} <a href={LIMITS_HREF}>Change it in Controls</a>
           </span>
           {(stopped || paused) && (
             <button type="button" className="adm-btn adm-btn--solid" disabled={busy} onClick={() => send("/api/admin/ai/need/resume", "POST")}>
