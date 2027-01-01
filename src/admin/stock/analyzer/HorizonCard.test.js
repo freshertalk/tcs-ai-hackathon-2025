@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
 
 jest.mock("../../api", () => ({ api: jest.fn(), peek: jest.fn(() => null) }));
 jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
@@ -314,4 +314,25 @@ test("15 Dec 2026: with the Desk's combined forecast at hand, the head's chips s
   const own = render(<ForecastChips state={{ data: view }} cast={{ available: false }} />);
   expect(own.container.querySelector(".sv__fc")).toBeTruthy();
   expect(own.container.querySelector(".sv__fc").getAttribute("data-tip")).not.toMatch(/The Desk's forecast from the price now/);
+});
+
+test("1 Jan 2027: the range of the next 60 minutes and of the rest of the day, with how often such lines held; nothing without it", async () => {
+  const held = { sessions: 18, stocks: 396, h60: [74, 92], rest: [75, 92] };
+  api.mockResolvedValue({ ...view, ahead: { h60: { minutes: 60, pct: [0.28, 0.51], up: [1085.5, 1088], down: [1079.5, 1077] }, rest: { minutes: 330, pct: [0.61, 1.06], up: [1089.1, 1094], down: [1075.9, 1071] }, held } });
+  render(<HorizonCard symbol="SBIN" />);
+  const hour = (await screen.findByText("Next 60 minutes")).closest("p");
+  expect(hour.textContent).toMatch(/7 in 10: 1,079\.50 – 1,085\.50 \(±0\.28%\)9 in 10: 1,077\.00 – 1,088\.00 \(±0\.51%\)/);
+  expect(hour.getAttribute("data-tip")).toMatch(/Counted on 18 sessions the lines were not fitted on: the 7-in-10 lines held 74%, the 9-in-10 lines 92%\./);
+  expect(screen.getByText("Rest of the day").closest("p").textContent).toMatch(/1,075\.90 – 1,089\.10/);
+  cleanup();
+  // the last hour: one line, to the close
+  api.mockResolvedValue({ ...view, ahead: { h60: { minutes: 20, pct: [0.19, 0.36], up: [1084.5, 1086.4], down: [1080.4, 1078.6] }, rest: null, held } });
+  render(<HorizonCard symbol="SBIN" />);
+  expect(await screen.findByText("Next 20 minutes, to the close")).toBeTruthy();
+  expect(screen.queryByText("Rest of the day")).toBeNull();
+  cleanup();
+  api.mockResolvedValue(view);
+  render(<HorizonCard symbol="SBIN" />);
+  await screen.findByText("UP");
+  expect(screen.queryByText(/Next 60 minutes/)).toBeNull();
 });

@@ -128,14 +128,14 @@ function dailyFeatures(/** @type {DayBar[]} */ candles) {
  * What the live quote adds. @param q - { last, prevClose, open, high, low, volume, avgPrice, buyQty, sellQty }
  * @param minutesIn minutes since 9:15 (0–375)
  */
-function liveFeatures(/** @type {Shape} */ q, /** @type {DailyFeaturesOut} */ df, /** @type {{ minutesIn?: number }} */ { minutesIn = 375 } = {}) {
+function liveFeatures(/** @type {Shape} */ q, /** @type {DailyFeaturesOut} */ df, /** @type {{ minutesIn?: number, symbol?: string | null }} */ { minutesIn = 375, symbol = null } = {}) {
   if (!q || !num(q.last) || q.last <= 0) return null;
   const pc = num(q.prevClose) && q.prevClose > 0 ? q.prevClose : df ? df.close : null;
   const range = num(q.high) && num(q.low) ? q.high - q.low : null;
   // 30 Dec 2026: the day's volume comes early, so "usual by this time" follows the same curve the scanner and the day call use
   // (market/session dayShare). It was a straight line through the day: a stock trading exactly its usual volume read 1.9× at
   // 9:45 and 1.6× at 10:15, so until about 10:30 nearly every stock got "volume is N× its usual" on the side of the day's move.
-  const frac = clamp(dayShare(minutesIn / 375), 0.05, 1);
+  const frac = clamp(dayShare(minutesIn / 375, symbol), 0.05, 1);
   return {
     last: r2(q.last),
     changePct: r2(pct(q.last, pc)),

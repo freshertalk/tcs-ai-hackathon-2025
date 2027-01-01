@@ -536,6 +536,25 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
                   <span data-tip={costLine(head5)}>{call5 && call5.grade !== "none" ? (costLine(head5) ? "too small to trade" : `grade ${call5.grade}`) : "no edge"}</span>
                 </p>
               )}
+              {d.ahead && [["h60", d.ahead.h60.minutes >= 60 ? "Next 60 minutes" : `Next ${d.ahead.h60.minutes} minutes, to the close`], ["rest", "Rest of the day"]].map(
+                ([k, name]) =>
+                  d.ahead[k] && (
+                    <p
+                      key={k}
+                      className="hz-five is-flat"
+                      aria-label={`The range: ${name}`}
+                      data-tip={`Lines the high and the low stay inside on about 7 and on 9 of 10 occasions, from this stock's usual 5-minute move and the time of day. Not a target and not a call of a side. Counted on ${d.ahead.held.sessions} sessions the lines were not fitted on: the 7-in-10 lines held ${d.ahead.held[k][0]}%, the 9-in-10 lines ${d.ahead.held[k][1]}%.`}
+                    >
+                      <b>{name}</b>
+                      <span>
+                        7 in 10: {num(d.ahead[k].down[0])} – {num(d.ahead[k].up[0])} (±{num(d.ahead[k].pct[0], 2)}%)
+                      </span>
+                      <span>
+                        9 in 10: {num(d.ahead[k].down[1])} – {num(d.ahead[k].up[1])} (±{num(d.ahead[k].pct[1], 2)}%)
+                      </span>
+                    </p>
+                  )
+              )}
               {d.levels && d.levels.length > 0 && (
                 <ul className="hz-levels" aria-label="Levels and the chance of touching them within 15 minutes">
                   {d.levels

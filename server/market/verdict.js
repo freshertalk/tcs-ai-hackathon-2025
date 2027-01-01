@@ -145,7 +145,7 @@ const want = (/** @type {string} */ direction) => (direction === "bullish" ? "up
  * @param nowMs         the clock; without it there is no live intraday call
  * @returns {BuildVerdictResult}
  */
-function buildVerdict(/** @type {BuildVerdictArgs} */ { analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1, trust = undefined }) {
+function buildVerdict(/** @type {BuildVerdictArgs} */ { analysis: a, candles, quote = null, symbol = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1, trust = undefined }) {
   if (!a || !a.enoughData) return { available: false, reason: (a && /** @type {{ message?: string }} */ (a).message) || "Not enough price history for a verdict." };
 
   const n = candles.length;
@@ -456,7 +456,7 @@ function buildVerdict(/** @type {BuildVerdictArgs} */ { analysis: a, candles, qu
   const avgVolume = vols.length ? Number(vols.reduce((s, x) => Number(s) + Number(x), 0)) / vols.length : null;
   // 30 Dec 2026: the call says "in play" only while its own record is proven; until then the same reading says "watch only" (market/standing.js)
   /** @type {Day} */ const day = num(nowMs)
-    ? /** @type {Day} */ (/** @type {unknown} */ (withStanding(/** @type {Parameters<typeof withStanding>[0]} */ (/** @type {unknown} */ (liveCall(/** @type {Parameters<typeof liveCall>[0]} */ (/** @type {unknown} */ ({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast, reach: reachNow }))))), /** @type {Parameters<typeof withStanding>[1]} */ (trust || BUILT_IN))))
+    ? /** @type {Day} */ (/** @type {unknown} */ (withStanding(/** @type {Parameters<typeof withStanding>[0]} */ (/** @type {unknown} */ (liveCall(/** @type {Parameters<typeof liveCall>[0]} */ (/** @type {unknown} */ ({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast, reach: reachNow, symbol }))))), /** @type {Parameters<typeof withStanding>[1]} */ (trust || BUILT_IN))))
     : { available: false, reason: "No clock was supplied, so there is no live call.", session: null };
   if (day.available && day.movement && live) {
     day.reach = /** @type {number} */ (reachNow);
@@ -535,7 +535,7 @@ module.exports = { buildVerdict, toWeekly, weekStart, weeklyTrend, intradayPictu
 /** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
 /** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor2 */
-/** @typedef {{ analysis: Shape, candles: DayBar[], quote?: Price | null, intradayBars?: DayBar[] | null, inProgress?: boolean, stale?: boolean, priorBars?: DayBar[], nowMs?: number | null, market?: MarketService | null, micro?: number | null, fast?: FastReadOut | null, raceTable?: number[][][], touchScale?: number, trust?: unknown }} BuildVerdictArgs */
+/** @typedef {{ symbol?: string | null, analysis: Shape, candles: DayBar[], quote?: Price | null, intradayBars?: DayBar[] | null, inProgress?: boolean, stale?: boolean, priorBars?: DayBar[], nowMs?: number | null, market?: MarketService | null, micro?: number | null, fast?: FastReadOut | null, raceTable?: number[][][], touchScale?: number, trust?: unknown }} BuildVerdictArgs */
 /** @typedef {{ label: string, price: number, kind: string, awayPct: number | null }} Rung */
 /** @typedef {{ available: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, last?: number, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: Swing, intraday?: Intraday, day?: Day, longTerm?: ReturnType<typeof longTermView>, circuit?: Circuit | null, movement?: Movement2, ladder?: PictureOfLadderRow[], picture?: Picture, against?: string[], activeSetups?: string[], warnings?: string[], reason?: string }} BuildVerdictResult */
 /** @typedef {{ action: string, headline: string, basis: string, entry?: number, stop?: number, riskPerShare?: number, riskPct?: number, targets?: { r: number, price: number }[], firstResistance?: { price: number, rewardToRisk: number } | null, pullbackZone?: { low: number | null, high: number, note: string } | null, invalidBelow?: number, invalidNote?: string, bullishAbove?: number, bearishBelow?: number, note?: string, holdersExitBelow?: number, holdersNote?: string, improvesAbove?: number, improvesNote?: string }} Swing */

@@ -67,6 +67,20 @@ The numbers are the list's own.
 - **34. The Record by stock and side.** The owner's trades are cut by stock and side together, on the Record page and in the
   ticket's own-record line: a stock traded both ways is judged on the side of this order once that side has six trades, so a
   side that pays is not warned with the other's losses.
+- **2. A range for the next 60 minutes and for the rest of the day.** The forecast card says, under its 5 to 30 minute band, the
+  lines the high and the low stay inside on 7 and on 9 of 10 occasions over the next 60 minutes and over the rest of the session
+  (`market/aheadrange.js`): the stock's usual 5-minute move times a distance for the half hour of the day. Measured on 5-minute
+  bars of 396 stocks over 57 sessions, fitted on the earlier 39 and counted on the latest 18: the 7-in-10 lines held 74% (60
+  minutes) and 75% (rest of the day), the 9-in-10 lines 92%; by session between 66% and 88%. A little wide in a calm month, and
+  the card says how often they held. Lines, not targets and not a side. Not yet counted evening by evening on the live desk.
+- **11. The stock's own volume profile.** Measured again in the form the desk keeps it (the mean volume of each 5-minute slot over
+  the stock's last 20 sessions, 15,825 stock-days each read only from the 20 sessions before it): "the day's volume from the volume
+  so far" missed by 0.585 (log) at 9:35 AM on the one table, 0.567 on the stock's own curve and 0.556 on the average of the two; at
+  11:20 AM 0.340, 0.345 and 0.328; at 2:20 PM 0.137, 0.146 and 0.136. The stock's own curve alone is worse than the table from
+  11 AM on, the average is the best at every hour (on 40 of 40 sessions before 10 AM). So the scanner, the Desk live call and the
+  Top 10 read the average for a stock the forecaster has studied and the table for any other (`market/session.js` `useShares`).
+  The live call's stored record keeps the table: today's profile is not known for a past session. Stocks of the Day reads the
+  stock's own usual volume alone, as before; by this measure the average would serve it better after 11 AM (open).
 - **21. Sides kept apart**: looked at, already so. Stocks of the Day marks the side whose record loses as watch-only while the
   other stays on trial (`daypicks.js`), and the set-ups count a losing side against itself only.
 
@@ -77,8 +91,8 @@ Not done, and why (so that none is taken for done):
 - **1, 15, 16, 18** need sessions the recorder has not yet kept (the order book and tape study, filings, results days): a measure
   cannot be taken on an empty book. **13, 27** need bars that were never stored (stocks outside today's NIFTY 100).
   **28** needs the owner's key for the overseas data. **30** waits for the next session's report (`kite.wait_ms`).
-- **2, 3, 4, 8, 9, 10, 11, 12, 14, 20, 22, 23, 24, 26, 29, 31, 33** are open. Those that change a trading answer (8, 9, 10, 11,
-  14, 22, 23) must first pass the standing rule on stored sessions.
+- **3, 4, 8, 9, 10, 12, 14, 20, 22, 23, 24, 26, 29, 31, 33** are open. Those that change a trading answer (8, 9, 10, 14,
+  22, 23) must first pass the standing rule on stored sessions.
 
 ## Faults found the same evening, and put right
 

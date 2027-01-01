@@ -25,6 +25,7 @@ const COSTS = require("./market/costs");
 const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
 const N = require("./market/nowcast"); // the live-price update between bar closes (8 Dec 2026)
+const AH = require("./market/aheadrange"); // the next 60 minutes and the rest of the day (1 Jan 2027)
 const { sessions, msOf } = require("./robot/history");
 const { levelled } = require("./robot/rescale");
 
@@ -246,8 +247,17 @@ class Horizon {
     return this._map;
   }
   model() {
-    if (!this._model) this._model = this.docs.read(MODEL, null);
+    if (!this._model) {
+      this._model = this.docs.read(MODEL, null);
+      this._shares(this._model);
+    }
     return this._model;
+  }
+  /** Each studied stock's usual volume by slot, handed to "volume for this time of day" (market/session.js useShares, 1 Jan 2027). */
+  _shares(/** @type {Neu | null} */ m) {
+    /** @type {Record<string, number[]>} */ const vols = {};
+    for (const [s, p] of Object.entries((m && m.profiles) || {})) if (p && Array.isArray(p.vol)) vols[s] = p.vol;
+    SESSION.useShares(vols);
   }
   _usable() {
     const m = this.model();
@@ -262,6 +272,7 @@ class Horizon {
   _saveModel(/** @type {Neu} */ m) {
     this._rev = (this._rev || 0) + 1;
     this._model = m;
+    this._shares(m);
     this.docs.write(MODEL, m);
   }
   _historyStore() {
@@ -1263,6 +1274,7 @@ class Horizon {
           asOf: iso(now),
           anchor: { at: iso(r.fc.anchor.end), price: r.fc.anchor.price },
           sigmaPct: r.fc.sigma,
+          ahead: AH.aheadOf({ price: r.fc.anchor.price, sigmaPct: r.fc.sigma, slot: r.fc.anchor.slot }),
           headline: head ? { minutesAhead: head.minutesAhead, at: iso(head.at), h: head.h, price: head.price, pct: head.pct, low: head.low, high: head.high, pUp: head.pUp, sdPct: head.sd, call, reach: head.reach ? { minutes: head.reach.minutes, up: head.reach.up, down: head.reach.down } : null, grade, cost: costOf(head.pct) } : null,
           headline5: head5 ? { minutesAhead: Math.max(1, Math.round((head5.at - now) / 60000)), at: iso(head5.at), h: head5.h, price: head5.price, pct: head5.pct, low: head5.low, high: head5.high, pUp: head5.pUp, sdPct: head5.sd, call: call5, grade: grade5, cost: costOf(head5.pct) } : null,
           horizons: Object.values(r.fc.horizons).map((x) => ({ minutes: x.minutes, at: iso(/** @type {number} */ (x.at)), price: x.price, pct: x.pct, low: x.low, high: x.high, pUp: x.pUp })),

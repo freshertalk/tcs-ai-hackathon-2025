@@ -2392,7 +2392,7 @@ class MarketService {
       }
     }
 
-    const v = /** @type {BuiltVerdict} */ (buildVerdict(/** @type {Parameters<typeof buildVerdict>[0]} */ (/** @type {unknown} */ ({ trust: this.callTrust ? this.callTrust() : undefined, touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast }))));
+    const v = /** @type {BuiltVerdict} */ (buildVerdict(/** @type {Parameters<typeof buildVerdict>[0]} */ (/** @type {unknown} */ ({ trust: this.callTrust ? this.callTrust() : undefined, touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, symbol, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast }))));
     if (v.available && mode !== "kite") {
       v.picture = /** @type {any} */ (null); // a picture of made-up prices would say nothing
       v.ladder = /** @type {NonNullable<typeof v.ladder>} */ (v.ladder).map(({ chance, ...r }) => r);

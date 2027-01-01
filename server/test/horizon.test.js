@@ -201,6 +201,11 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   assert.ok(surely(view.headline).low < surely(view.headline).price && surely(view.headline).price < surely(view.headline).high);
   assert.ok(["UP", "DOWN", "LEANS UP", "LEANS DOWN", "NO CLEAR LEAN"].includes(surely(view.headline).call.word));
   assert.ok(view.reach.length >= 2 && view.reach[0].up.price >= view.anchor.price - 1e-9 && view.reach[0].down.price <= view.anchor.price + 1e-9, "the forecast high and low bracket the price");
+  // 1 Jan 2027: the next 60 minutes and the rest of the day, from the same price and the stock's usual 5-minute move
+  const ahead = /** @type {any} */ (view).ahead;
+  assert.ok(ahead && ahead.h60.up[0] > view.anchor.price && ahead.h60.down[0] < view.anchor.price && ahead.h60.up[1] > ahead.h60.up[0] && ahead.h60.down[1] < ahead.h60.down[0], "the 9-in-10 lines lie outside the 7-in-10 lines");
+  assert.ok(ahead.h60.minutes >= 5 && ahead.h60.minutes <= 60 && (!ahead.rest || ahead.rest.up[0] >= ahead.h60.up[0]));
+  assert.deepEqual(ahead.held, require("../market/aheadrange").HELD);
   assert.ok(surely(view.levels).some((l) => l.name === "VWAP") && surely(view.levels).every((l) => l.p15 === undefined || (l.p15 >= 0 && l.p15 <= 1)));
   assert.ok(surely(view.why).length > 0 && surely(view.why).every((x) => x.text));
   assert.ok(surely(view.learning).trained && surely(surely(view.learning).examples) > 20000);
@@ -647,4 +652,18 @@ test("30 Dec 2026: forecast prices are on the stock's own price step, and an uns
   }
   const prof = Horizon.prototype._fallbackProfile.call({}, bars, []);
   assert.ok(Math.abs(surely(prof).sigma - 0.001) < 0.00005, `the usual 5-minute move is 0.10%: it read ${(surely(prof).sigma * 100).toFixed(3)}% (0.34% with the gap counted as a bar)`);
+});
+
+test("1 Jan 2027: the studied stocks' usual volume by slot is handed to \"volume for this time of day\"; a new model replaces it", () => {
+  const S = require("../market/session");
+  const shares = /** @type {any} */ (Horizon.prototype)._shares;
+  try {
+    shares.call({}, { profiles: { AAA: { vol: new Array(75).fill(5) }, BBB: { vol: null }, CCC: {} } });
+    assert.ok(Math.abs(S.dayShare(0.4, "AAA") - (S.dayShare(0.4) + 0.4) / 2) < 1e-12);
+    assert.equal(S.dayShare(0.4, "BBB"), S.dayShare(0.4));
+    shares.call({}, null);
+    assert.equal(S.dayShare(0.4, "AAA"), S.dayShare(0.4), "no model, no curve of its own");
+  } finally {
+    S.useShares(null);
+  }
 });

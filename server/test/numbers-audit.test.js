@@ -103,6 +103,32 @@ test("N5: shares bought and sold the same day in CNC pay intraday charges; only 
   assert.ok(part.total < L.chargesOf([t("BUY", 100, "CNC", "a")]).total + held.total);
 });
 
+test("1 Jan 2027: a stock with a curve of its own is read on the average of that and the one table; any other on the table", () => {
+  const S = require("../market/session");
+  try {
+    // a stock whose volume comes evenly through the day, one with a hole in its day, one with too short a record
+    const even = new Array(75).fill(1000);
+    assert.equal(S.useShares({ EVEN: even, HOLES: even.map((v, i) => (i % 3 ? v : 0)), SHORT: [1, 2, 3], NONE: null }), 1);
+    assert.equal(S.dayShare(0.2), dayShare(0.2));
+    assert.ok(Math.abs(S.dayShare(0.2, "EVEN") - (S.dayShare(0.2) + 0.2) / 2) < 1e-12, "the average of the table and its own even curve");
+    assert.equal(S.dayShare(0.2, "HOLES"), S.dayShare(0.2));
+    assert.equal(S.dayShare(0.2, "UNKNOWN"), S.dayShare(0.2));
+    assert.equal(S.dayShare(1, "EVEN"), 1);
+    assert.equal(S.dayShare(0, "EVEN"), 0);
+    // the scanner and the live call read it for their stock: the same volume at 10:15 is "more than usual" for a stock whose own mornings are quiet
+    const I = require("../market/intraday");
+    const bars = Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.parse("2026-12-01T09:15:00+05:30") + i * 300000).toISOString(), o: 100, h: 100.5, l: 99.5, c: 100 + i * 0.05, v: 1000 }));
+    const call = (/** @type {string | null} */ symbol) => /** @type {any} */ (I.liveCall(/** @type {any} */ ({ symbol, bars, quote: { last: 100.6, open: 100, high: 100.6, low: 99.5, prevClose: 99.8, avgPrice: 100.2, volume: 12000, time: "2026-12-01T10:15:00+05:30" }, atr: 2, done: { o: 99, h: 100, l: 98, c: 99.8, v: 75000 }, nowMs: Date.parse("2026-12-01T10:15:00+05:30"), avgVolume: 75000 })));
+    const plain = call(null);
+    const own = call("EVEN");
+    assert.ok(plain.available && own.available);
+    assert.ok(own.movement.volumePace > plain.movement.volumePace, `${own.movement.volumePace} against ${plain.movement.volumePace}`);
+  } finally {
+    S.useShares(null);
+  }
+  assert.equal(S.dayShare(0.2, "EVEN"), S.dayShare(0.2), "put back");
+});
+
 test("N6, N9: one volume curve for the desk and the scanner", () => {
   assert.equal(dayShare(0), 0);
   assert.equal(dayShare(1), 1);

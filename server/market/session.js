@@ -153,14 +153,43 @@ const CUM_SHARE = (() => {
   let c = 0;
   return w.map((x) => (c += x) / total);
 })();
-/** How much of a usual day's volume has traded after this share of the session (0 to 1), along the curve above. */
-const dayShare = (/** @type {number} */ part) => {
-  if (!(part > 0)) return 0;
-  const x = Math.min(1, part) * CUM_SHARE.length;
+const along = (/** @type {number[]} */ curve, /** @type {number} */ part) => {
+  const x = Math.min(1, part) * curve.length;
   const i = Math.floor(x);
-  if (i >= CUM_SHARE.length) return 1;
-  const lo = i > 0 ? CUM_SHARE[i - 1] : 0;
-  return lo + (x - i) * (CUM_SHARE[i] - lo);
+  if (i >= curve.length) return 1;
+  const lo = i > 0 ? curve[i - 1] : 0;
+  return lo + (x - i) * (curve[i] - lo);
+};
+/**
+ * Each stock's own curve (1 Jan 2027, docs/architecture/76 point 11): the share of its day's volume by the end of each 5-minute
+ * slot, from the mean volume of each slot over its last 20 sessions (the forecaster's profile, market/horizon.js buildProfile).
+ * On 15,825 stock-days of 396 stocks (40 sessions, each read only from the 20 before it) "the day's volume from the volume so
+ * far" missed by 0.585 (log) at 9:35 AM on the one table, 0.567 on the stock's own curve and 0.556 on the two averaged; at 11:20
+ * 0.340, 0.345 and 0.328. The stock's own curve alone is worse than the table from 11 AM on (twenty sessions are few for an
+ * afternoon), the average of the two is the best at every hour, on 40 of 40 sessions before 10 AM. So the average is what is read.
+ */
+/** @type {Record<string, number[]>} */ let shares = {};
+/** `vols`: the usual volume of each of the 75 slots, by symbol. Returns how many stocks have a curve of their own. */
+function useShares(/** @type {Record<string, (number | null)[] | null | undefined> | null} */ vols) {
+  /** @type {Record<string, number[]>} */ const next = {};
+  for (const [symbol, v] of Object.entries(vols || {})) {
+    if (!Array.isArray(v) || v.length !== CUM_SHARE.length || v.filter((x) => typeof x === "number" && x > 0).length < 70) continue; // a stock with holes in its day has no curve
+    const total = v.reduce((/** @type {number} */ a, x) => a + (typeof x === "number" && x > 0 ? x : 0), 0);
+    let c = 0;
+    next[symbol] = v.map((x) => (c += typeof x === "number" && x > 0 ? x : 0) / total);
+  }
+  shares = next;
+  return Object.keys(shares).length;
+}
+/**
+ * How much of a usual day's volume has traded after this share of the session (0 to 1), along the curve above; for a stock with a
+ * curve of its own, the average of the two.
+ */
+const dayShare = (/** @type {number} */ part, /** @type {string | null} */ symbol = null) => {
+  if (!(part > 0)) return 0;
+  const table = along(CUM_SHARE, part);
+  const own = symbol ? shares[symbol] : null;
+  return own ? (table + along(own, part)) / 2 : table;
 };
 
 const SETTLE_MS = 2000; // Zerodha's own candle takes a moment after the minute to hold its last trades
@@ -179,4 +208,4 @@ const settled = (/** @type {number} */ end, /** @type {number} */ now) => now - 
 
 module.exports = {
   sameBar,
-  settled, dayShare, CUM_SHARE, OPEN_MIN, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+  settled, dayShare, useShares, CUM_SHARE, OPEN_MIN, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

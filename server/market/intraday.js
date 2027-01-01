@@ -253,7 +253,7 @@ function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | nul
  * @param micro      how far the price moved in the last seconds, from the tick stream, or null: { d30, d60, d180 }
  * @returns {LiveCallResult}
  */
-function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, done, pivots = /** @type {PivotsOut} */ ({}), circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null, reach = null }) {
+function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, done, pivots = /** @type {PivotsOut} */ ({}), circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null, reach = null, symbol = null }) {
   const session = sessionAt(nowMs);
   const off = (/** @type {string} */ reason) => ({ available: false, reason, session });
 
@@ -309,7 +309,7 @@ function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, do
   const elapsed = clamp((session.elapsedPct || 0) / 100, 0.02, 1);
   // the same curve the scanner uses (28 Dec 2026, finding N6): the day's volume comes early, so an even share made every
   // morning look busier than it was
-  const volumePace = num(avgVolume) && avgVolume > 0 ? volume / (avgVolume * dayShare(elapsed)) : null;
+  const volumePace = num(avgVolume) && avgVolume > 0 ? volume / (avgVolume * dayShare(elapsed, symbol)) : null;
   // are the last three bars busier than the rest of the day?
   let surge = null;
   let surgeDir = 0;
@@ -715,7 +715,7 @@ module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRe
 /** @typedef {{ t?: string, o: number, h: number, l: number, c: number, v: number, date?: string, wk?: string, mo?: string, bars?: Bar[] }} Done */
 /** @typedef {{ upper: number, lower: number, toUpperPct: number, toLowerPct: number, positionPct: number }} Circuit */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor */
-/** @typedef {{ bars: DayBar[] | null, prior?: DayBar[], quote: Quote | null, atr: number, done: Done, pivots?: PivotsOut, circuit?: Circuit | null, nowMs: number, dailyDirection?: string, avgVolume?: number | null, market?: MarketBits | null, micro?: Micro | null, fast?: FastReadOut | null, reach?: number | null }} LiveCallArgs */
+/** @typedef {{ symbol?: string | null, bars: DayBar[] | null, prior?: DayBar[], quote: Quote | null, atr: number, done: Done, pivots?: PivotsOut, circuit?: Circuit | null, nowMs: number, dailyDirection?: string, avgVolume?: number | null, market?: MarketBits | null, micro?: Micro | null, fast?: FastReadOut | null, reach?: number | null }} LiveCallArgs */
 /** @typedef {{ available: boolean, bars?: number, trend?: string, ema9?: number | null, ema21?: number | null, rsi?: number | null, m1Pct?: number | null, m5Pct?: number | null, m15Pct?: number | null, structure?: string, swingLow?: number | null, swingHigh?: number | null, volumeSurge?: number | null, summary?: string, reason?: string }} FastReadResult */
 /** @typedef {{ available: boolean, session: SessionAtOut, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: Factor[], threshold?: number, bias?: string, withDaily?: string, factors?: Factor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: { last30s: number | null, last60s: number | null, last3min: number | null } | null, fast?: FastReadOut | null, plan?: Plan | null, triggers?: Triggers, movement?: Movement, notes?: string[], reason?: string }} LiveCallResult */
 /** @typedef {{ side: string, entry: number, entryNote: string, stop: number | null, riskPerShare: number, riskPct: number, costR: number, no: string | null, targets: { label: string, price: number, rr: number | null }[], clipped: boolean, nextLevels: { label: string, price: number | null }[] }} Plan */

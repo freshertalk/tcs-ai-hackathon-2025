@@ -257,7 +257,7 @@ function features(/** @type {NewStateOut} */ st, /** @type {Ctx} */ ctx = /** @t
   const orl = orDone ? Math.min(...orBars.map((b) => b.l)) : null;
   // volume so far against the usual by this time (the day's volume is heavier early: a gentle curve)
   const dayVol = num(tk.volume) ? tk.volume : todays.reduce((a, b) => a + (b.v || 0), 0);
-  const frac = dayShare(minsIn / (CLOSE_MIN - OPEN_MIN));
+  const frac = dayShare(minsIn / (CLOSE_MIN - OPEN_MIN), st.symbol);
   const relVol = num(d.avgVol) && d.avgVol > 0 && frac > 0 && dayVol > 0 ? dayVol / (d.avgVol * frac) : null;
   const chgPct = pct(last, prevClose);
   // 30 Dec 2026: "the last 30 minutes" and "the last 15" stay inside today. Before 9:45 (9:30 for the 15) the bar counted back to

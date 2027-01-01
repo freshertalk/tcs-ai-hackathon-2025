@@ -313,7 +313,7 @@ class TopPicks {
     // the first pass, on every stock
     const rows = uni.map((u) => {
       const df = feats[u.symbol] || null;
-      const lf = live ? P.liveFeatures(quotes[u.symbol], /** @type {DailyFeaturesOut} */ (df), { minutesIn: mins }) : null;
+      const lf = live ? P.liveFeatures(quotes[u.symbol], /** @type {DailyFeaturesOut} */ (df), { minutesIn: mins, symbol: u.symbol }) : null;
       const sector = u.sector ? { name: u.sector.name, vsNiftyPct: live && num(/** @type {Record<string, number>} */ (ctx.sectors)[/** @type {string} */ (u.sector.kite)]) && ctx.nifty && num(ctx.nifty.changePct) ? /** @type {Record<string, number>} */ (ctx.sectors)[/** @type {string} */ (u.sector.kite)] - ctx.nifty.changePct : null } : null;
       const s = df ? P.score(df, lf, /** @type {Parameters<typeof P.score>[2]} */ ({ niftyRet20: ctx.nifty ? ctx.nifty.ret20 : null, niftyChangePct: ctx.nifty ? ctx.nifty.changePct : null, world: ctx.world, tide: ctx.tide, sector, news: this._news(u.symbol), live, minutesIn: live ? mins : null })) : null;
       const flag = s && this.flagOf ? this.flagOf(u.symbol) : null;
