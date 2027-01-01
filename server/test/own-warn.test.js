@@ -60,6 +60,11 @@ test("the side and the time of day are read the same way; one line, the worst of
   const said = O.ownWarn(both, { symbol: "HINDCOPPER", side: "short", min: 630 });
   assert.match(said, byStock.t < bySide.t ? /^Your own trades in HINDCOPPER: / : /^Your own trades on the short side: /);
   assert.equal(said.split("Your own trades").length, 2, "one line");
+  // a stock traded both ways: the side that loses is named with the stock, the side that pays is not warned about
+  const two = own(rows(20, 0.3), rows(6, 0.4, { symbol: "HINDCOPPER" }), rows(6, -0.9, { side: "short", symbol: "HINDCOPPER" }));
+  assert.match(O.ownWarn(two, { symbol: "HINDCOPPER", side: "short", min: 630 }), /^Your own trades in HINDCOPPER on the short side: 6 trades /);
+  assert.equal(O.ownWarn(two, { symbol: "HINDCOPPER", side: "long", min: 630 }), "");
+  assert.deepEqual(two.byStockSide.map((x) => [x.id, x.n]).sort(), [["HINDCOPPER long", 6], ["HINDCOPPER short", 6], ["SBIN long", 20]]);
   // the whole record by stock is there for the Record page
   assert.deepEqual(both.byStock.map((x) => [x.id, x.n]).sort(), [["HINDCOPPER", 6], ["INFY", 6], ["SBIN", 20]]);
 });

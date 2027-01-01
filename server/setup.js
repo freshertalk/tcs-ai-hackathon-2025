@@ -390,7 +390,7 @@ class TradeSetup {
       hitRate: n ? r2(right / n) : null,
       avgPct: n ? r2(mean) : null,
       t,
-      proven: n >= PROVE_DAYS && t !== null && t >= 2,
+      proven: n >= PROVE_DAYS && t !== null && t >= 3, // 1 Jan 2027: the standing rule's bar, as on every page
       need: PROVE_DAYS,
       fromClose: { called: close.length, right: close.filter((/** @type {ReadDay} */ d) => d.right).length },
       last: all.slice(-10).reverse(),

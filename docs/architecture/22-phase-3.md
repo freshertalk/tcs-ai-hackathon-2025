@@ -83,7 +83,7 @@ without your sign-off, and no accuracy figure is quoted unless it was measured o
 - the same figures for the earlier 70% and the latest 30% of the sessions, and for the coin.
 
 **The verdict**:
-- "passes the bench" needs ≥ 100 trades over ≥ 20 sessions, average R after costs > 0 with t ≥ 2, a profit in both
+- "passes the bench" needs ≥ 100 trades over ≥ 20 sessions, average R after costs > 0 with t ≥ 3 (t ≥ 2 until 1 January 2027: one bar with the standing rule), a profit in both
   parts, and at least 0.05R a trade better than the coin;
 - "loses money" is average R < 0 with t ≤ −2;
 - anything else is "not proven".
@@ -153,7 +153,7 @@ time, kept, and checked by the engine itself. The data is the engines' own recor
 - **Band coverage**: the share of outcomes inside a band meant to hold 70% of them.
 - **Parts**: the earlier 70% and the latest 30% of the days.
 - **Verdict**:
-  - "beats a coin" needs ≥ 200 judged calls over ≥ 20 sessions, a hit rate above 50% with t ≥ 2, and above 50% in both parts;
+  - "beats a coin" needs ≥ 200 judged calls over ≥ 20 sessions, a hit rate above 50% with t ≥ 3 (2 until 1 January 2027), and above 50% in both parts;
   - "worse than a coin" is t ≤ −2;
   - anything else is "not proven".
 - **Band verdict**: "too narrow" below 60% inside, "too wide" above 80%.

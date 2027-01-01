@@ -252,6 +252,22 @@ test("a position: sized from the risk, half booked at the first target, the stop
   assert.equal(t.peak.price, 102.5);
 });
 
+
+test("the robot's fill: its own 0.03% a side at least, and half the stock's recorded spread where that is wider", () => {
+  const COSTS = require("../market/costs");
+  const rules = { ...E.DEFAULTS };
+  const plain = /** @type {any} */ (E.openPosition(pick(), rules, { now: at(D, "10:30"), id: "a" }));
+  try {
+    COSTS.useSpreads({ SBIN: [40, 40, 40], TIGHT: [2, 2, 2] });
+    const wide = /** @type {any} */ (E.openPosition(pick(), rules, { now: at(D, "10:30"), id: "b" }));
+    assert.equal(plain.entryAvg, 100.03);
+    assert.equal(wide.entryAvg, 100.2, "a 0.40% spread: 0.20% a side");
+    assert.equal(/** @type {any} */ (E.openPosition(pick({ symbol: "TIGHT" }), rules, { now: at(D, "10:30"), id: "c" })).entryAvg, 100.03, "never under the robot's own figure");
+  } finally {
+    COSTS.useSpreads(null);
+  }
+});
+
 test("a position: the stop, the trailing stop, the give-back, a flip of the call, the square-off", () => {
   const rules = E.clampRules({ slipPct: 0 });
   const fresh = () => E.openPosition(pick(), rules, { now: at(D, "10:30"), id: "x" });

@@ -15,6 +15,7 @@ const clockOf = (/** @type {number | null} */ ms) => (num(ms) ? new Date(Number(
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 const avg = (/** @type {number[]} */ list) => (list.length ? sum(list, (x) => x) / list.length : null);
 const one = (/** @type {number | null} */ x) => (x === null ? null : Math.round(x * 10) / 10);
+const KEEP = [25, 50, 75]; // % of the day's best
 const valueOf = (/** @type {Trip} */ t) => Math.abs((t.qty || 0) * (t.entryAvg || 0));
 
 /**
@@ -35,7 +36,7 @@ function causeOf(/** @type {{ gross: number, final: number, peak: number, closed
  * One day, read trade by trade in the order they were closed.
  * day: one of journal.days()'s days, with its trades. record: the daily goal's own record of that day, when it may be used for these trades.
  */
-function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record) {
+function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record, /** @type {number} */ min = 1) {
   const trips = [...day.trips].sort((a, b) => a.exitAt - b.exitAt);
   let total = 0;
   let closedBest = 0;
@@ -54,6 +55,17 @@ function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record) {
     return { t, total };
   });
   const final = total;
+  // 1 Jan 2027: what the day would have ended at had trading stopped once the closed trades fell to a share of the day's best so far
+  // (KEEP). On closed trades in their order: a fall on a position still open is not seen, so a real stop would have come no later.
+  const ifKept = KEEP.map((pct) => {
+    let best = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i + 1 < rows.length && trips[i + 1].exitAt === rows[i].t.exitAt) continue; // closed in the same second: read after the last
+      best = Math.max(best, rows[i].total);
+      if (best >= min && rows[i].total <= (best * pct) / 100 && i + 1 < rows.length) return { pct, net: rows[i].total, stopped: true };
+    }
+    return { pct, net: final, stopped: false };
+  });
   let peak = closedBest;
   let live = false;
   if (record && num(record.peak)) {
@@ -80,6 +92,8 @@ function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record) {
   const lostIn = new Set(trips.filter((t) => t.net < 0).map((t) => t.symbol));
   return {
     date: day.date,
+    ifKept,
+    closedBest,
     peak: r0(peak),
     green: peak, // to the paisa, for "was it green, did it end red": +₹0.30 is not a loss, ₹0.60 is not ₹1 (not shown)
     ended: final,
@@ -105,6 +119,24 @@ function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record) {
 }
 
 const CAUSES = ["one", "many", "few", "charges", "open", "untimed"];
+
+/**
+ * The share of a day's best to keep, read from the owner's own days: every day whose closed trades stood at `min` or more, ended as it
+ * was traded against ended at the first close that left it at that share of its best or less. Returns { days, actual, rows: [{ pct,
+ * stopped, net, gain }] }: `stopped` the days the rule would have ended early, `gain` what it would have added (below 0: it cost).
+ */
+function keepOf(/** @type {Day[]} */ all, /** @type {number} */ min) {
+  const days = all.filter((d) => d.closedBest >= min);
+  const actual = sum(days, (d) => d.ended);
+  return {
+    days: days.length,
+    actual: r0(actual),
+    rows: KEEP.map((pct, k) => {
+      const net = sum(days, (d) => d.ifKept[k].net);
+      return { pct, stopped: days.filter((d) => d.ifKept[k].stopped).length, net: r0(net), gain: r0(net) - r0(actual) };
+    }),
+  };
+}
 const HOURS = [9, 10, 11, 12, 13, 14, 15];
 
 /**
@@ -116,7 +148,7 @@ const HOURS = [9, 10, 11, 12, 13, 14, 15];
  */
 function greenToRed(/** @type {Args} */ { days, counts, records, min = 1, skip = "", fromDay = "", toDay = "9999", whole = true }) {
   const rec = new Map(records.map((r) => [r.day, r]));
-  const all = days.filter((d) => d.date !== skip && d.trips.length).map((d) => dayOf(d, counts.get(d.date) === d.trips.length ? rec.get(d.date) || null : null));
+  const all = days.filter((d) => d.date !== skip && d.trips.length).map((d) => dayOf(d, counts.get(d.date) === d.trips.length ? rec.get(d.date) || null : null, min));
   const green = all.filter((d) => d.green >= min);
   const red = green.filter((d) => d.ended <= 0);
   const kept = green.filter((d) => d.ended > 0);
@@ -152,18 +184,19 @@ function greenToRed(/** @type {Args} */ { days, counts, records, min = 1, skip =
       to: all.length ? all[all.length - 1].date : null,
     },
     habits: { red: habit(red), kept: habit(kept) },
+    keep: keepOf(all, min),
     causes: CAUSES.map((id) => ({ id, days: red.filter((d) => d.cause === id).length, gaveBack: sum(red.filter((d) => d.cause === id), (d) => d.gaveBack) })).filter((c) => c.days),
     // a special session on a Saturday or a Sunday is a day too: the bars add up to the days above
     weekdays: [1, 2, 3, 4, 5, 6, 0].map((n) => ({ day: n, green: green.filter((d) => weekday(d.date) === n).length, red: red.filter((d) => weekday(d.date) === n).length })).filter((w) => (w.day >= 1 && w.day <= 5) || w.green),
     hours: HOURS.map((h) => ({ hour: h, days: red.filter((d) => d.peakClock && Math.max(9, Math.min(15, Number(d.peakClock.slice(0, 2)))) === h).length })),
     untimed: red.filter((d) => !d.peakClock).length, // red days whose best has no time: in no hour
     symbols: [...bySymbol.values()].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 8),
-    days: red.reverse(), // the newest first
+    days: red.reverse().map(({ ifKept: _k, closedBest: _b, ...d }) => d), // the newest first
     bare: bare.reverse(),
   };
 }
 
-module.exports = { greenToRed, dayOf, causeOf };
+module.exports = { greenToRed, dayOf, causeOf, keepOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ symbol: string, side: string, qty: number, entryAt: number, exitAt: number, entryAvg?: number | null, exitAvg?: number | null, net: number, gross?: number, charges?: number }} Trip */

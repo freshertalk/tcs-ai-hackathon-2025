@@ -24,7 +24,7 @@
 //             share of rises (skill above 0 = better than that).
 //   BAND      where the engine drew a band meant to hold about 70% of outcomes: the share that fell inside.
 //   PARTS     the earlier 70% and the latest 30% of the days, as on the trade bench.
-//   VERDICT   "beats a coin" — 200 or more judged calls over 20 or more sessions, a hit rate above 50% with t ≥ 2, above 50% in
+//   VERDICT   "beats a coin" — 200 or more judged calls over 20 or more sessions, a hit rate above 50% with t ≥ 3, above 50% in
 //             both parts; "worse than a coin" — t ≤ −2; else "not proven". A measured past, never an accuracy promise.
 //
 // Pure: it reads records handed to it; no clock, network, AI or order.
@@ -43,7 +43,7 @@ const RULES = {
   hit: "A leaning call whose price moved its way by more than the flat threshold.",
   probability: "Brier score on the judged moves, against always saying that sample's own share of rises.",
   band: "The share of outcomes inside a band meant to hold about 70% of them.",
-  pass: { judged: 200, sessions: 20, t: 2 },
+  pass: { judged: 200, sessions: 20, t: 3, lose: 2 }, // 1 Jan 2027: to pass, the standing rule's three errors; to be called worse, two
   split: 0.7,
 };
 const BINS = [[0.5, 0.55], [0.55, 0.6], [0.6, 0.7], [0.7, 1.01]];
@@ -206,7 +206,7 @@ function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }}
   let why;
   if (!all.n) why = "No checked calls kept.";
   else if (!(all.judged >= P.judged && all.sessions >= P.sessions)) why = `Too few: ${all.judged || 0} judged calls over ${all.sessions} sessions (needs ${P.judged} over ${P.sessions}).`;
-  else if (num(all.t) && all.t <= -P.t) {
+  else if (num(all.t) && all.t <= -P.lose) {
     verdict = "worse than a coin";
     why = `${all.hitPct}% right on ${all.judged} judged calls, t ${all.t}: wrong more often than chance explains.`;
   } else if (!(Number(all.hitPct) > 50 && num(all.t) && all.t >= P.t)) why = `${all.hitPct}% right on ${all.judged} judged calls, t ${all.t ?? "—"}: chance explains it.`;

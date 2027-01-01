@@ -1540,6 +1540,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // the flight deck's level map and TradeAI read its record. Arithmetic only — it asks no model.
   const learn = opts.learn || new LearnWatch({ market, docs: store.docs, flight, trading, playbook: ai.playbook, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   flight.learn = learn;
+  market.levelHold = (/** @type {string} */ symbol, /** @type {string[]} */ sources) => learn.holdOf(symbol, sources, { at: (opts.now || Date.now)() });
   if (opts.learnWatch !== false && opts.alertWatch !== false) learn.start();
   // the opening-price forecast (server/open-forecast.js): made before every open, scored at 9:16, learned from.
   // The Desk shows it for the stock that is open; the intraday plan's expected open reads it too.

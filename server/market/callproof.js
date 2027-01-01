@@ -51,7 +51,7 @@ function baseOf(/** @type {SRow[]} */ S) {
 }
 
 /** Every call of one stock in session k. Returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges and slippage, aiming at target 1 */
-function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, base?: (k: number) => { atr: number, vol: number, dir: string }, table?: number[][][] }} */ { cost, base = baseOf(S), table = RACE.TABLE } = /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number }} */ ({})) {
+function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, base?: (k: number) => { atr: number, vol: number, dir: string }, table?: number[][][], symbol?: string | null }} */ { cost, base = baseOf(S), table = RACE.TABLE, symbol = null } = /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number }} */ ({})) {
   const d = S[k];
   const done = S[k - 1];
   if (k < NEED || !d || d.bars.length < 55 || Math.abs(Math.log(d.o / done.c)) > 0.12) return [];
@@ -105,7 +105,10 @@ function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ 
           }
           const o = RACE.odds({ entry, stop, target }, /** @type {number} */ (reach), table);
           // the entry, the stop and the clock are market orders; the target is a limit
-          return { hit, odds: o ? o.exact : 0, px, slip: COSTS.SLIP_PCT * (hit ? 1 : 2) };
+          // 1 Jan 2027: a stock that trades wider than the desk's own figure pays its own half spread (costs.js slipFor); the part above
+          // that figure is counted here, the figure itself in trustOf, as before
+          const wide = symbol ? Math.max(0, COSTS.slipFor(symbol, min) - COSTS.slipPct()) : 0;
+          return { hit, odds: o ? o.exact : 0, px, slip: (COSTS.SLIP_PCT + wide) * (hit ? 1 : 2) };
         });
         const qty = Math.max(1, Math.floor(1e5 / entry));
         const { px, slip } = res[0];

@@ -682,6 +682,15 @@ test("verdict: a symbol with no quote still gets a full reading, and says the qu
   assert.match(v.intraday.basedOn, /opening range/);
   assert.ok(v.intraday.long.entry > v.intraday.short.entry);
   assert.ok(v.ladder.length > 8);
+  // 1 Jan 2027: how often a level of its kind held stands beside the level on the Desk's ladder; a kind nobody studies has nothing
+  assert.ok(v.ladder.every((/** @type {{ held?: unknown }} */ r) => r.held === undefined), "no record yet, nothing said");
+  s.made.market.levelHold = (/** @type {string} */ _sym, /** @type {string[]} */ src) => (src[0] === "pivot" ? { pct: 44, n: 40, scope: "this stock" } : src[0] === "prev-close" ? { pct: 58, n: 212, scope: "all stocks" } : null);
+  const rungs = (await s.request("GET", "/api/admin/market/verdict/RELIANCE", { cookie: s.admin })).json.ladder;
+  const held = (/** @type {string} */ l) => rungs.find((/** @type {{ label: string }} */ r) => r.label === l).held;
+  assert.deepEqual(held("R1"), { pct: 44, n: 40, own: true });
+  assert.deepEqual(held("Previous close"), { pct: 58, n: 212, own: false });
+  assert.equal(held("R3"), undefined);
+  assert.equal(held("Previous day high"), undefined);
 
   // polled again at once: the 5-minute bars are not downloaded twice
   await s.request("GET", "/api/admin/market/verdict/RELIANCE", { cookie: s.admin });

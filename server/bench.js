@@ -293,7 +293,7 @@ class Bench {
         const base = wanted.size ? CP.baseOf(ses) : null;
         for (let k = 0; k < ses.length; k += 1) {
           if (!wanted.has(ses[k].date)) continue;
-          fresh[ses[k].date] = CP.add(fresh[ses[k].date], CP.callsOf(ses, k, { cost: costOf, base: /** @type {NonNullable<typeof base>} */ (base) }));
+          fresh[ses[k].date] = CP.add(fresh[ses[k].date], CP.callsOf(ses, k, { cost: costOf, base: /** @type {NonNullable<typeof base>} */ (base), symbol }));
           await pause();
         }
         stocks += 1;

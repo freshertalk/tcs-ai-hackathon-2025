@@ -230,6 +230,17 @@ function Shared({ data }) {
           <li>
             Back into a stock that had already lost that day: <b>{many(s.again, "day")}</b>.
           </li>
+          {data.keep && data.keep.days >= 5 && (
+            <li data-tip="Every day your closed trades stood in profit, ended as you traded it, against ended at the first close that left it at that share of its best or less. Closed trades in their order: a fall on a position still open is not in it. The share the Daily goal warns at is set in Controls.">
+              Stopping for the day at a share of its best, on your {data.keep.days} green days (as traded <b className={toneOf(data.keep.actual)}>{signed(data.keep.actual)}</b>):{" "}
+              {data.keep.rows.map((r, i) => (
+                <span key={r.pct}>
+                  {i > 0 && "; "}at {r.pct}% <b className={toneOf(r.gain)}>{signed(r.gain)}</b> ({many(r.stopped, "day")} stopped)
+                </span>
+              ))}
+              .
+            </li>
+          )}
           {red.trades !== null && kept.trades !== null && (
             <li>
               Trades a day: <b>{red.trades}</b> on these days, <b>{kept.trades}</b> on the {many(kept.days, "day")} that stayed green.

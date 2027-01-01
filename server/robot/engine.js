@@ -27,6 +27,13 @@ const minOf = (/** @type {number} */ ms) => {
 };
 const clockOf = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const SESSION = require("../market/session");
+const COSTS = require("../market/costs");
+const { istMin } = require("../market/istclock");
+// 1 Jan 2027: the robot's own 0.03% a side stays its least; a stock whose recorded spread is wider pays half of that (costs.js slipFor)
+function slipOf(/** @type {Rules} */ rules, /** @type {string | null | undefined} */ symbol, /** @type {number} */ now) {
+  const sp = symbol ? COSTS.spreadPct(symbol, num(now) ? istMin(now) : null) : null;
+  return Math.max(rules.slipPct, num(sp) ? Math.min(sp / 2, 0.5) : 0);
+}
 /** The broker's square-off on the IST day of `ms`, as { min, clock }: 3:12 PM in a closing-auction stock since August 2026. */
 const squareOf = (/** @type {number} */ ms) => {
   const day = SESSION.sessionFor(new Date(ms + IST).toISOString().slice(0, 10));
@@ -146,7 +153,7 @@ function gate(/** @type {PickT} */ pick, /** @type {Rules} */ rules, /** @type {
 function openPosition(/** @type {PickT} */ pick, /** @type {Rules} */ rules, /** @type {{ now: number, id: string, level?: LevelAtLevel | null, lean?: number | null }} */ { now, id, level = null, lean = null }) {
   const dir = pick.side === "long" ? 1 : -1;
   const p = pick.plan;
-  const fill = r2(p.entry * (1 + (dir * rules.slipPct) / 100));
+  const fill = r2(p.entry * (1 + (dir * slipOf(rules, pick.symbol, now)) / 100));
   const risk = Math.abs(fill - p.stop);
   if (!(risk > 0) || (dir > 0 ? p.stop >= fill : p.stop <= fill)) return null;
   const riskRs = (rules.capital * rules.riskPct) / 100;
@@ -221,7 +228,7 @@ function exitPart(/** @type {Position} */ pos, /** @type {number} */ q, /** @typ
 function step(/** @type {Position} */ pos, /** @type {number} */ price, /** @type {number} */ now, /** @type {Rules} */ rules, /** @type {{ flip?: boolean, reason?: string }} */ ctx = {}) {
   if (pos.status !== "open" || !num(price) || price <= 0) return pos;
   const dir = pos.side === "long" ? 1 : -1;
-  const slip = rules.slipPct / 100;
+  const slip = slipOf(rules, pos.symbol, now) / 100;
   if (dir * (price - pos.peak.price) > 0) pos.peak = { price, at: now, clock: clockOf(now) };
   if (dir * (price - pos.trough.price) < 0) pos.trough = { price, at: now, clock: clockOf(now) };
   const peakR = (dir * (pos.peak.price - pos.entryAvg)) / pos.risk;

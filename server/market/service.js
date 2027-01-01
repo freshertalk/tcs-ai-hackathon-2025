@@ -185,6 +185,13 @@ function soon(/** @type {Promise<any>} */ job, /** @type {number} */ ms) {
   return Promise.race([job, late]).finally(() => clearTimeout(timer));
 }
 
+/** The ladder's names as the level learner files them (trading/levellearn.js NAME); a level it does not study has no record. */
+/** @type {Record<string, string>} */ const LEVEL_SOURCE = {
+  R2: "pivot", R1: "pivot", Pivot: "pivot", S1: "pivot", S2: "pivot",
+  "Previous day high": "prev-high", "Previous day low": "prev-low", "Previous close": "prev-close",
+  "Day high": "day-high", "Day low": "day-low", VWAP: "vwap", "Opening range high": "opening-range", "Opening range low": "opening-range",
+};
+
 class MarketService {
   /**
    * @param store    the app's Store (settings + watchlist live there)
@@ -231,6 +238,7 @@ class MarketService {
     // "all" (tests with a made-up exchange): every NSE stock and no index lists
     this.indexList = screenerIndex === "all" ? null : new IndexList({ dir: this.dir, fetchImpl: indexFetch, now: this.now, log, docs: () => this.store.docs || null });
     this.universe = new Universe({ dir: this.dir, market: this });
+    /** @type {((symbol: string, sources: string[]) => { pct: number | null, n: number, scope: string } | null) | null} */ this.levelHold = null; // app.js: the level learner's record
     /** @type {((symbol: string) => any) | null} */ this.openHint = null; // (symbol) => the learned opening forecast for the next session, when app.js wires one
     /** @type {(() => any) | null} */ this.worldProvider = null; // () => the latest AI world brief in short form, when the AI service is present
     /** @type {string} the day the exchange looks shut (server/ops-watch.js) */ this.looksClosed = "";
@@ -2388,6 +2396,15 @@ class MarketService {
     if (v.available && mode !== "kite") {
       v.picture = /** @type {any} */ (null); // a picture of made-up prices would say nothing
       v.ladder = /** @type {NonNullable<typeof v.ladder>} */ (v.ladder).map(({ chance, ...r }) => r);
+    }
+    // 1 Jan 2027: how often a level of this kind held, beside the level (the Live Board had it, the Desk's ladder did not)
+    if (v.available && mode === "kite" && this.levelHold && v.ladder) {
+      const hold = this.levelHold;
+      v.ladder = /** @type {NonNullable<typeof v.ladder>} */ (v.ladder.map((r) => {
+        const src = LEVEL_SOURCE[r.label];
+        const h = src ? hold(symbol, [src]) : null;
+        return h && typeof h.pct === "number" ? { ...r, held: { pct: h.pct, n: h.n, own: h.scope === "this stock" } } : r;
+      }));
     }
     if (v.available && mode !== "kite") v.day = { available: false, reason: mode === "demo" ? "Demo prices have no live tape. Connect Zerodha for the live intraday call." : "Zerodha is not connected, so there is no live tape to read.", session: v.day.session };
     else if (v.available && !v.day.available && barsNote) v.day.reason = barsNote;

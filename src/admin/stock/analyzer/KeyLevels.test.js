@@ -64,6 +64,7 @@ test("one view: the readings and both sides of the ladder, with the nearest leve
   expect(within(up).getAllByRole("listitem")).toHaveLength(6);
   expect(within(down).getAllByRole("listitem")).toHaveLength(6);
   expect(within(up).getAllByRole("listitem")[0].textContent).toMatch(/R1.*₹815\.20\+0\.34%/);
+  expect(card.textContent).not.toContain("held"); // no record of the level learner, nothing said
   // nothing is hidden for good: one press shows every level, another folds them
   const more = screen.getByRole("button", { name: /Show all 22 levels/ });
   fireEvent.click(more);
@@ -95,4 +96,11 @@ test("the opening range is not a level until 9:30, and the card says when it joi
 
 test("RSI words", () => {
   expect([75, 60, 50, 40, 25, null].map(rsiWord)).toEqual(["stretched up", "firm", "mid-range", "soft", "stretched down", ""]);
+});
+
+test("1 Jan 2027: how often a level of its kind held stands beside it, with whose record it is", () => {
+  const v = { available: true, ladder: [{ label: "R1", price: 815.2, kind: "pivot", held: { pct: 44, n: 40, own: true } }, { label: "Pivot", price: 815.2, kind: "pivot" }, { label: "VWAP", price: 810.1, kind: "ref", held: { pct: 58, n: 212, own: false } }, { label: "S3", price: 800, kind: "pivot" }] };
+  const { above, below } = ladderOf(levelsOf({ v }), 812.4);
+  expect(above[0].held).toEqual({ pct: 44, n: 40, own: true });
+  expect(below.map((r) => r.held)).toEqual([{ pct: 58, n: 212, own: false }, null]);
 });

@@ -436,7 +436,7 @@ function roughCost(/** @type {number} */ entry, /** @type {number} */ exit, /** 
  * Every set-up on these bars, traded by the rules: next bar's open, stop first, target, or 3:15 PM.
  * @returns trades [{ symbol, id, side, date, min, how, R (after costs), grossR, costR }]
  */
-function backtest(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, notional?: number, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} */ { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.slipPct() } = {}) {
+function backtest(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, notional?: number, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} */ { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.slipFor(symbol || null) } = {}) {
   const slip = slipPct / 100; // what each market order gives away (30 Dec 2026: the lab counted charges alone)
   const P = prep(bars);
   /** @type {Trade[]} */ const trades = [];

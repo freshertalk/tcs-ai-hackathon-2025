@@ -46,6 +46,20 @@ test("calls are found, each with its odds and its result; charges are paid; too 
   for (let k = 60; k < 100; k += 1) free.push(...C.callsOf(S, k, { cost: () => 0, base }));
   assert.ok(free.every((c, i) => c.net > all[i].net));
   assert.deepEqual(C.callsOf(S, 40, { cost: costOf, base }), []);
+  // 1 Jan 2027: a stock that trades wide pays its own half spread on every market leg; one the book does not know pays the desk's figure
+  const COSTS = require("../market/costs");
+  try {
+    COSTS.useSpreads({ WIDE: [40, 40, 40] });
+    const known = C.callsOf(S, 99, { cost: costOf, base, symbol: "WIDE" });
+    const plain = C.callsOf(S, 99, { cost: costOf, base });
+    assert.deepEqual(C.callsOf(S, 99, { cost: costOf, base, symbol: "UNKNOWN" }), plain);
+    assert.equal(known.length, plain.length);
+    const extra = 0.2 - COSTS.slipPct();
+    known.forEach((c, i) => assert.ok(Math.abs(plain[i].net - c.net - extra * (c.hit[0] ? 1 : 2)) < 1e-9, `call ${i}`));
+    assert.ok(known.length > 0);
+  } finally {
+    COSTS.useSpreads(null);
+  }
 });
 
 test("later bars change no earlier call", () => {

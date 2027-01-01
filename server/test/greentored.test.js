@@ -163,3 +163,27 @@ test("1 Jan 2027: charges are named only when they are half or more of what was 
   assert.deepEqual(sat.weekdays.map((w) => [w.day, w.red]), [[1, 0], [2, 1], [3, 0], [4, 0], [5, 0], [6, 1]]);
   assert.deepEqual(sat.hours.filter((h) => h.days).map((h) => [h.hour, h.days]), [[9, 1], [15, 1]]);
 });
+
+test("1 Jan 2027: the share of the day's best to keep, from the days themselves: ended as traded against stopped at that share", () => {
+  const days = [
+    // best 3,000; falls to 2,500 (not yet three quarters: 2,250), then −500, ends −200
+    day("2026-11-02", [2000, "09:20", "09:40"], [1000, "09:45", "10:10"], [-500, "10:15", "10:30"], [-3000, "11:00", "11:20"], [300, "12:00", "12:30"]),
+    // best 1,000, dips to 600 and ends at 2,600: a stop at 75% costs the recovery
+    day("2026-11-03", [1000, "09:20", "09:40"], [-400, "09:45", "10:10"], [2000, "10:15", "10:30"]),
+    // never in profit: no rule applies
+    day("2026-11-04", [-700, "09:20", "09:40"], [-100, "09:45", "10:10"]),
+  ];
+  const k = run(days).keep;
+  assert.equal(k.days, 2, "the day that never stood in profit is not in it");
+  assert.equal(k.actual, 2400);
+  assert.deepEqual(k.rows, [
+    { pct: 25, stopped: 1, net: -500 + 2600, gain: -500 + 2600 - 2400 }, // the first day stops only at −500 (the close that took it under 750)
+    { pct: 50, stopped: 1, net: -500 + 2600, gain: -300 },
+    { pct: 75, stopped: 2, net: -500 + 600, gain: 100 - 2400 },
+  ]);
+  // a best under the smallest that counts as green never starts the rule
+  assert.equal(run(days, { min: 2000 }).keep.days, 2, "the second day stood at 2,600 at its end");
+  assert.equal(run(days, { min: 2000 }).keep.rows[2].stopped, 1);
+  // the rows of the days as sent carry none of the working figures
+  assert.equal("ifKept" in run(days).days[0], false);
+});

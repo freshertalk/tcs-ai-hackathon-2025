@@ -140,3 +140,14 @@ test("1 Jan 2027: one day is one day; a best with no time is said; a Saturday se
   expect(screen.getByText(/other credits and debits .* are not counted here/)).toBeTruthy();
   expect(screen.getByText("Sat")).toBeTruthy();
 });
+
+test("1 Jan 2027: the share of the best to keep is read from the owner's own days, once there are five of them", async () => {
+  mockAnswer = { ...answer(), keep: { days: 12, actual: 8400, rows: [{ pct: 25, stopped: 2, net: 9000, gain: 600 }, { pct: 50, stopped: 4, net: 11900, gain: 3500 }, { pct: 75, stopped: 7, net: 7000, gain: -1400 }] } };
+  await show();
+  const line = screen.getByText(/Stopping for the day at a share of its best/).closest("li");
+  expect(line.textContent).toMatch(/on your 12 green days \(as traded \+₹8,400\): at 25% \+₹600 \(2 days stopped\); at 50% \+₹3,500 \(4 days stopped\); at 75% −₹1,400 \(7 days stopped\)\./);
+  cleanup();
+  mockAnswer = { ...answer(), keep: { days: 3, actual: 100, rows: [] } };
+  await show();
+  expect(screen.queryByText(/Stopping for the day at a share/)).toBeNull();
+});

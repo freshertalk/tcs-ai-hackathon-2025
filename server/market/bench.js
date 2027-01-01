@@ -25,7 +25,7 @@
 //     every engine is also traded with its sides drawn by a fair coin (seeded, so it repeats) at the same moments with the
 //     same stop distance. If the engine does no better than its own coin, its choice of side adds nothing.
 //   THE VERDICT (words, never an accuracy promise)
-//     "passes the bench"  ≥ 100 trades over ≥ 20 sessions, average R after costs above 0 with t ≥ 2, above 0 in both the
+//     "passes the bench"  ≥ 100 trades over ≥ 20 sessions, average R after costs above 0 with t ≥ 3, above 0 in both the
 //                          earlier and the latest part, and at least 0.05R a trade better than its coin
 //     "loses money"       average R below 0 with t ≤ −2
 //     "not proven"        everything else (too few trades, or a result that chance explains)
@@ -54,7 +54,9 @@ const RULES = {
   },
   split: 0.7,
   falseR: 0.5,
-  pass: { trades: 100, sessions: 20, t: 2, overCoin: 0.05 },
+  // 1 Jan 2027: one bar for a claim on every page. To pass takes the standing rule's three errors (market/standing.js); to be told it
+  // loses still takes two, so a warning comes sooner than a promise.
+  pass: { trades: 100, sessions: 20, t: 3, lose: 2, overCoin: 0.05 },
   seeds: 8,
 };
 
@@ -288,7 +290,7 @@ function judge(/** @type {NewAccOut} */ acc, /** @type {NewAccOut} */ coinAcc, /
   let why = "";
   if (!all.n) why = "No trades.";
   else if (all.n < P.trades || /** @type {number} */ (all.sessions) < P.sessions) why = `Too few: ${all.n} trades over ${all.sessions} sessions (needs ${P.trades} over ${P.sessions}).`;
-  else if (all.avgR < 0 && num(all.t) && all.t <= -P.t) {
+  else if (all.avgR < 0 && num(all.t) && all.t <= -P.lose) {
     verdict = "loses money";
     why = `${all.avgR}R a trade after costs, t ${all.t}: more than chance explains.`;
   } else if (!(all.avgR > 0 && num(all.t) && all.t >= P.t)) why = `${all.avgR > 0 ? "+" : ""}${all.avgR}R a trade, t ${all.t ?? "—"}: chance explains it.`;

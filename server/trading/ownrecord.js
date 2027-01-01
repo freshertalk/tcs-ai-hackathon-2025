@@ -194,6 +194,13 @@ function ownTrades(/** @type {TradeOfOut[]} */ rows) {
       (k) => k,
       cut
     ),
+    // a stock bought and the same stock sold short are two habits (1 Jan 2027)
+    byStockSide: cutsOf(
+      rows,
+      (r) => `${r.symbol} ${r.side}`,
+      (k) => k,
+      cut
+    ),
   };
 }
 
@@ -210,8 +217,12 @@ function ownWarn(/** @type {OwnTradesOut} */ own, /** @type {{ symbol?: string, 
   if (!own || !own.all || !own.all.n) return "";
   const all = own.all;
   const slot = num(min) ? bucketOf(min) : null;
+  const stock = symbol ? (own.byStock || []).find((x) => x.id === symbol) : undefined;
+  const both = symbol ? (own.byStockSide || []).find((x) => x.id === `${symbol} ${side}`) : undefined;
+  const two = Boolean(both && stock && both.n < stock.n && both.n >= WARN.trades);
   /** @type {[TradesCut | undefined, string][]} */ const cuts = [
-    [symbol ? (own.byStock || []).find((x) => x.id === symbol) : undefined, `in ${symbol}`],
+    // a stock traded both ways is judged on this side once this side has the trades; a side that pays is not warned with the other's losses
+    two ? [both, `in ${symbol} on the ${side} side`] : [stock, `in ${symbol}`],
     [own.bySide.find((x) => x.id === side), side === "short" ? "on the short side" : "on the long side"],
     [slot ? own.byTime.find((x) => x.id === slot.id) : undefined, slot ? `entered ${slot.label}` : ""],
   ];

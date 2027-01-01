@@ -581,7 +581,7 @@ function replayStock(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /*
         // 30 Dec 2026: the call is made at this bar's close, so the first price it can be taken at is the next bar's open
         const entry = bars[i + 1].o;
         if (!plan.ok || !((entry - plan.stop) * best.side > 0) || !((plan.target - entry) * best.side > 0)) continue;
-        const o = outcome(bars.slice(i + 1, z + 1), { side: best.side, entry, stop: plan.stop, target: plan.target, at: r.at });
+        const o = outcome(bars.slice(i + 1, z + 1), { side: best.side, entry, stop: plan.stop, target: plan.target, at: r.at }, { costPct: COSTS.roundTripPct({ symbol }) }); // the stock's own spread (1 Jan 2027)
         if (o.result === "open") continue;
         out.push({ date, slot, side: best.side, symbol, x: vector(r, best.side), score: best.score, netR: o.netR, win: o.win ? 1 : 0, ret5: o.ret5, ret15: o.ret15, result: o.result });
       }

@@ -43,6 +43,43 @@ bars do not hold, and protect the account. No change of wording or weight can ma
 3. **The evening look of the robot** opened a year of bars of each stock in the middle of one pass over all trades: the server
    answered nobody for 2.9 s. The records are now opened beforehand, one stock at a time (`robot/service.js` `_barsReady`).
 
+## Done the same night, from the list below (the owner: "do the remaining 31 points too, one by one")
+
+The numbers are the list's own.
+
+- **5. One bar for "proven".** The trade bench ("passes the bench"), the forecast bench ("beats a coin") and the morning lean's
+  `proven` now need the standing rule's three errors, as every other page does. To be told "loses money" or "worse than a coin"
+  still takes two: a warning may come sooner than a promise. On the live report of that evening no engine passed at either bar, so
+  no word on a screen changed; the nineteen that lose still say so.
+- **7 and 32. The hold rate on the Desk ladder.** Each rung the desk has a record for (pivots, yesterday's high, low and close,
+  the day's high and low, VWAP, the opening range) says beside its name how often such a level has held, for this stock where it
+  has enough tests of its own and for all stocks otherwise (`market/service.js` `LEVEL_SOURCE`, `trading/levellearn.js` `holdOf`).
+  Nothing is said where there is no record.
+- **19. Each stock's own spread, in the places that used one flat figure.** The Desk live call's record (`market/callproof.js`),
+  the set-up lab and the replay of Stocks of the Day now charge half the stock's recorded spread on each market leg where that is
+  more than the desk's own figure (`market/costs.js` `slipFor`). The robot keeps its 0.03% a side as its least and pays the wider
+  figure too. The paper book already took the desk's figure. A stock with no recorded spread is costed as before, so the stored
+  reference answers are unchanged.
+- **25. The share of the day's best to keep, from the owner's own days.** Green to Red now says what every day that stood in
+  profit would have ended at had trading stopped at the first close that left it at 25%, 50% or 75% of its best, against what it
+  ended at as traded (`trading/greentored.js` `keepOf`). It is a measure beside the Daily goal's share, which stays the owner's to
+  set: the desk changes no limit by itself. Closed trades in their order only; said so on the page.
+- **34. The Record by stock and side.** The owner's trades are cut by stock and side together, on the Record page and in the
+  ticket's own-record line: a stock traded both ways is judged on the side of this order once that side has six trades, so a
+  side that pays is not warned with the other's losses.
+- **21. Sides kept apart**: looked at, already so. Stocks of the Day marks the side whose record loses as watch-only while the
+  other stays on trial (`daypicks.js`), and the set-ups count a losing side against itself only.
+
+Not done, and why (so that none is taken for done):
+
+- **17 (set-ups that showed nothing leave the screen)** goes against the owner's own rule that no set-up is left out. It stays the
+  owner's decision.
+- **1, 15, 16, 18** need sessions the recorder has not yet kept (the order book and tape study, filings, results days): a measure
+  cannot be taken on an empty book. **13, 27** need bars that were never stored (stocks outside today's NIFTY 100).
+  **28** needs the owner's key for the overseas data. **30** waits for the next session's report (`kite.wait_ms`).
+- **2, 3, 4, 8, 9, 10, 11, 12, 14, 20, 22, 23, 24, 26, 29, 31, 33** are open. Those that change a trading answer (8, 9, 10, 11,
+  14, 22, 23) must first pass the standing rule on stored sessions.
+
 ## Faults found the same evening, and put right
 
 Three reviews of the day's own work (the controls and Green to Red, the AI switch and limit, the screens) were read against the code and

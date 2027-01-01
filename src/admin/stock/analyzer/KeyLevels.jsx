@@ -25,11 +25,11 @@ const KIND_WORD = { pivot: "pivot", resistance: "resistance", support: "support"
  */
 export function levelsOf({ a, v, quote, high, low, prevClose }) {
   const out = [];
-  const add = (label, price, kind, chance = null) => {
-    if (isNum(price) && price > 0) out.push({ label, price, kind, chance });
+  const add = (label, price, kind, chance = null, held = null) => {
+    if (isNum(price) && price > 0) out.push({ label, price, kind, chance, held });
   };
   if (v && v.available && Array.isArray(v.ladder) && v.ladder.length) {
-    v.ladder.forEach((r) => r.kind !== "price" && add(r.label, r.price, r.kind, r.chance));
+    v.ladder.forEach((r) => r.kind !== "price" && add(r.label, r.price, r.kind, r.chance, r.held));
     return out;
   }
   const lv = (a && a.levels) || {};
@@ -68,7 +68,8 @@ export function ladderOf(levels, price) {
     if (last && Math.abs(l.price - last.price) / price < 0.0001) {
       if (!last.labels.includes(l.label)) last.labels.push(l.label);
       if (!last.kinds.includes(l.kind)) last.kinds.push(l.kind);
-    } else rungs.push({ price: l.price, labels: [l.label], kinds: [l.kind], chance: isNum(l.chance) ? l.chance : null });
+      if (l.held && !last.held) last.held = l.held;
+    } else rungs.push({ price: l.price, labels: [l.label], kinds: [l.kind], chance: isNum(l.chance) ? l.chance : null, held: l.held || null });
   }
   const withAway = rungs.map((r) => ({ ...r, awayPct: away(r.price, price) }));
   const near = (r) => Math.abs(r.awayPct) < 0.005;
@@ -106,6 +107,7 @@ function Side({ title, rows, empty, side }) {
               <span className="kl__name">
                 {r.labels.join(" · ")}
                 <span className="adm-sr"> ({KIND_WORD[r.kinds[0]] || r.kinds[0]})</span>
+                {r.held ? <small data-tip={`Of ${r.held.n} times the price came to a level of this kind (${r.held.own ? "in this stock" : "in all stocks"}), it turned back ${r.held.pct}%. Where it stopped, not whether a trade there paid.`}> held {r.held.pct}%</small> : null}
               </span>
               <b>{inr(r.price)}</b>
               <em>{pct(r.awayPct)}</em>
