@@ -15,7 +15,6 @@
 
 .adm .hm.hm--kite {
   --hk-top: 65px; /* under the page's own sticky header */
-  --hk-r: 6px;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   width: 100%;
@@ -94,7 +93,7 @@
 .adm .hm.hm--kite .hm-cta {
   gap: 14px;
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: none;
   transition: border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
@@ -104,7 +103,7 @@
   background: color-mix(in srgb, var(--accent) 4%, var(--surface));
 }
 .adm .hm.hm--kite .hm-cta__ico {
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 .adm .hm.hm--kite .hm-cta__txt {
@@ -210,7 +209,7 @@
 .adm .hm.hm--kite .ns--main {
   display: grid;
   margin: 16px 0 0;
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   box-shadow: none;
 }
 .adm .hm.hm--kite .ns--main.is-loading {
@@ -234,7 +233,7 @@
 }
 .adm .hm.hm--kite .hm-find input {
   height: 40px;
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .adm .hm.hm--kite .hm-grp h3 {
@@ -252,7 +251,7 @@
 .adm .hm.hm--kite .hm-tile {
   align-items: flex-start;
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: none;
   transition: border-color var(--mo-2) var(--mo-ease);
@@ -267,7 +266,7 @@
 .adm .hm.hm--kite .hm-tile__ico {
   width: 36px;
   height: 36px;
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--accent);
 }
@@ -292,7 +291,7 @@
 .adm .hm.hm--kite .hm-learn__card,
 .adm .hm.hm--kite .hm-learn__own,
 .adm .hm.hm--kite .cz-box {
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   box-shadow: none;
 }
 .adm .hm.hm--kite .cz-box {
@@ -308,7 +307,7 @@
 }
 .adm .hm.hm--kite .hm-set {
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: none;
 }
@@ -316,7 +315,7 @@
   border-color: var(--accent);
 }
 .adm .hm.hm--kite .hm-sys__tile {
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background-color: var(--surface);
   box-shadow: none;
 }
@@ -346,7 +345,7 @@
 }
 .adm .hm.hm--kite .hm-kundali {
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: none;
   transform: none;

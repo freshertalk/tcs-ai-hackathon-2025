@@ -41,7 +41,7 @@ test("the month calendar: each day's net; a Zerodha day opens read-only with its
   const { container } = render(<MonthCalendar calendar={calendar} trips={trips} manual={manual} toDay="2026-11-30" onChanged={() => {}} />);
   expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();
   expect(container.querySelector(".jl-cal__sum").textContent).toMatch(/\+₹3,674\.50 this month · 2 green · 0 red/);
-  const z = screen.getByRole("gridcell", { name: /^20 November 2026: \+₹1,234\.50, 2 trades$/ });
+  const z = screen.getByRole("button", { name: /^20 November 2026: \+₹1,234\.50, 2 trades$/ });
   expect(z.className).toMatch(/is-gain/);
   fireEvent.click(z);
   const panel = screen.getByRole("dialog");
@@ -62,7 +62,7 @@ test("a day entered by hand can be corrected or removed; an empty past day can b
   const changed = jest.fn();
   mockAsk.mockResolvedValue(true); // the confirmation dialog says yes (mocks are reset between tests)
   render(<MonthCalendar calendar={calendar} trips={trips} manual={manual} toDay="2026-11-30" onChanged={changed} />);
-  fireEvent.click(screen.getByRole("gridcell", { name: /^18 November 2026: \+₹2,440\.00, entered by hand$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^18 November 2026: \+₹2,440\.00, entered by hand$/ }));
   let panel = screen.getByRole("dialog");
   expect(panel.textContent).toMatch(/Entered by hand/);
   expect(panel.textContent).toMatch(/“another broker”/);
@@ -81,7 +81,7 @@ test("a day entered by hand can be corrected or removed; an empty past day can b
   fireEvent.click(await within(screen.getByRole("dialog")).findByRole("button", { name: "Remove" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/trading/journal/manual/2026-11-18", { method: "DELETE" }));
   // an empty past day
-  fireEvent.click(screen.getByRole("gridcell", { name: /^10 November 2026: no trades$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^10 November 2026: no trades$/ }));
   panel = screen.getByRole("dialog");
   expect(panel.textContent).toMatch(/No Zerodha trades on this day/);
   fireEvent.click(within(panel).getByRole("button", { name: "Enter this day by hand" }));
@@ -91,7 +91,7 @@ test("a day entered by hand can be corrected or removed; an empty past day can b
 test("28 Dec 2026: a day outside the period picked is not called 'no trades', and no day is entered by hand there", () => {
   render(<MonthCalendar calendar={calendar} trips={trips} manual={[]} fromDay="2026-11-15" toDay="2026-11-30" onChanged={() => {}} />);
   expect(screen.getByText(/14 days of this month are outside the period picked above/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("gridcell", { name: "5 November 2026: outside the period shown" }));
+  fireEvent.click(screen.getByRole("button", { name: "5 November 2026: outside the period shown" }));
   const panel = screen.getByRole("dialog");
   expect(within(panel).getByText("Outside the period shown")).toBeTruthy();
   expect(within(panel).queryByRole("button", { name: /Enter this day/ })).toBeNull();

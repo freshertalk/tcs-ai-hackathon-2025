@@ -5,7 +5,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ab-bar {
@@ -26,7 +26,7 @@
   min-width: 0;
   padding: 8px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
@@ -94,7 +94,7 @@
   min-width: 96px;
   padding: 4px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   text-align: left;
 }
@@ -116,7 +116,7 @@
 .ab-gear {
   width: 38px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-lead);
@@ -136,7 +136,7 @@
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line));
   border-left: 4px solid var(--c);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--c) 8%, var(--surface));
 }
 .ab-call--up {
@@ -180,7 +180,7 @@
 .ab-src {
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
 }
 .ab-src.is-ai {
   border-color: var(--accent);
@@ -199,7 +199,7 @@
   display: flex;
   height: 8px;
   margin: 2px 0 12px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--line);
 }
 .ab-score__zone {
@@ -207,7 +207,7 @@
 }
 .ab-score__zone--down {
   width: 37.5%;
-  border-radius: 4px 0 0 4px;
+  border-radius: var(--rd-2) 0 0 var(--rd-2);
   background: color-mix(in srgb, var(--down) 38%, transparent);
 }
 .ab-score__zone--mid {
@@ -215,7 +215,7 @@
 }
 .ab-score__zone--up {
   width: 37.5%;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: color-mix(in srgb, var(--up) 38%, transparent);
 }
 .ab-score i {
@@ -224,7 +224,7 @@
   width: 4px;
   height: 14px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -244,7 +244,7 @@
 .ab-notes {
   margin: 0;
   padding: 6px 10px 6px 26px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-small);
 }
 .ab-gates {
@@ -257,7 +257,7 @@
 .ab-you {
   margin: 0;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   font-size: var(--t-mid);
 }
@@ -294,7 +294,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .ab-plan.is-called {
@@ -323,7 +323,7 @@
 }
 .ab-plan header em {
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--accent-soft);
   font-style: normal;
   font-size: var(--t-tag);
@@ -374,7 +374,7 @@
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .ab-window span {
   font-size: var(--t-small);
@@ -471,7 +471,7 @@
 .ab-an li {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .ab-an li > button {
@@ -530,7 +530,7 @@
 }
 .ab-chip {
   padding: 1px 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 700;
   white-space: nowrap;
@@ -583,7 +583,7 @@
 .ab-ev__bar {
   position: relative;
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--line);
 }
 .ab-ev__bar::after {
@@ -627,7 +627,7 @@
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .ab-set header {
@@ -639,7 +639,7 @@
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: none;
   color: var(--ink-3);
   font-size: var(--t-title);
@@ -670,7 +670,7 @@
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--paper);
   color: var(--ink);
   font: inherit;

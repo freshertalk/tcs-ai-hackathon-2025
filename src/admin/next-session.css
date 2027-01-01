@@ -19,7 +19,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--accent);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   animation: ns-in var(--mo-3) var(--mo-ease) both;
@@ -47,7 +47,7 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -96,7 +96,7 @@
 .ns__special {
   justify-self: start;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--t-tag);
@@ -134,7 +134,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -194,7 +194,7 @@
   max-width: 100%;
   padding: 3px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-small);
   line-height: 1.4;
@@ -274,7 +274,7 @@
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   text-decoration: none !important;
 }
 .ns__more::after {
@@ -354,7 +354,7 @@
 .ns__shimmer {
   display: block;
   height: 18px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2));
   background-size: 200% 100%;
   animation: ns-shimmer 1.2s linear infinite;

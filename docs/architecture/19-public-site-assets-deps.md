@@ -265,9 +265,9 @@ Crawler and host files: `robots.txt`, `sitemap.xml`, `humans.txt`, `manifest.jso
 - Two themes by `[data-theme]` custom properties (`site.css:19-101`): `tech` (sandal ivory `#f8f4ec`, ruby maroon `#7a1f2b`,
   copper `#96460f`, gold `#c8962e`) and `write` (deeper sandalwood, saffron copper), the owner's own birth-chart colours
   per `BRAND.md:74-85`.
-- Fonts: six Google families requested in one stylesheet link (`index.html:49-52`): Bricolage Grotesque, Instrument Serif,
-  Plus Jakarta Sans, Martel, Tiro Devanagari Hindi, IBM Plex Mono, plus Open Sans for the private area. There are no
-  local font files in the repository.
+- Fonts: one Google stylesheet link (`index.html`): Inter and Anek Devanagari for the public page, Tiro Devanagari Hindi for
+  its long Hindi text; Bricolage Grotesque, Martel, IBM Plex Mono and Open Sans for the private area. There are no local font
+  files in the repository. What each costs: [77](77-the-look-from-one-source.md).
 - `site.css` is layered: a base layer (lines 1-2461), "one-page additions" (2463-2754), a "compact layer" that overrides
   the airy layout ("delete this block to get the airy layout back", `site.css:2756-2761`), then justified body copy
   (`site.css:3321-3346`: `text-align: justify`, no hyphenation) and the FAQ.

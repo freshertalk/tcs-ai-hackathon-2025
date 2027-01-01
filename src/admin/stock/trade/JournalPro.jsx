@@ -138,7 +138,7 @@ const Tile = ({ label, value, sub, cls = "", tip }) => (
   <div className={`jp2-tile ${cls}`} data-tip={tip}>
     <dt>{label}</dt>
     <dd>{value}</dd>
-    {sub ? <small>{sub}</small> : null}
+    {sub ? <dd className="dd-sub"><small>{sub}</small></dd> : null}
   </div>
 );
 

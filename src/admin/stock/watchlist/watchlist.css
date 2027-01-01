@@ -80,7 +80,7 @@
 .adm .wb-sort select {
   min-height: 32px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -91,7 +91,7 @@
   border: 1px solid var(--line);
   border-collapse: separate;
   border-spacing: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
@@ -122,10 +122,10 @@
     box-shadow: inset 0 -1px 0 var(--line);
   }
   .adm .wb-table thead th:first-child {
-    border-top-left-radius: 6px;
+    border-top-left-radius: var(--rd-3);
   }
   .adm .wb-table thead th:last-child {
-    border-top-right-radius: 6px;
+    border-top-right-radius: var(--rd-3);
   }
 }
 .adm .wb-table thead button {
@@ -187,7 +187,7 @@
   display: inline-block !important;
   padding: 2px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 700;
   white-space: nowrap;
@@ -207,7 +207,7 @@
   min-height: 30px;
   padding: 3px 14px;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--accent);
   font: inherit;
@@ -256,7 +256,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: start;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--rd-3);
     background: var(--surface);
   }
   .adm .wb-table tbody tr > :is(th, td) {
@@ -362,7 +362,7 @@
   min-height: 38px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -423,7 +423,7 @@
   width: min(440px, calc(100vw - 24px));
   padding: 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
 }
@@ -432,7 +432,7 @@
   min-height: 34px;
   padding: 6px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -460,7 +460,7 @@
   gap: 4px 10px;
   min-height: 40px;
   padding: 4px 8px 4px 4px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   color: var(--ink-2);
   font-size: var(--t-small, 13px);
   cursor: pointer;
@@ -554,7 +554,7 @@
   min-height: 32px;
   padding: 4px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -584,7 +584,7 @@
   min-height: 34px;
   padding: 4px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -635,9 +635,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  flex: none;
+  width: 24px;
+  min-width: 24px;
   height: 32px;
-  margin-right: 4px;
+  margin-right: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -672,7 +674,7 @@
   margin-left: 6px;
   padding: 0 5px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
   font-style: normal;
@@ -697,7 +699,7 @@
   max-width: 100%;
   height: 3px;
   margin: 4px 0 0 auto;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--line-2);
 }
 .adm .wb-table .wb-meter i {
@@ -791,7 +793,7 @@
   width: 64px;
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--down);
 }
 .adm .wb-breadth i {
@@ -803,7 +805,7 @@
 .adm .wb-filters button {
   min-height: 30px;
   padding: 3px 11px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   white-space: nowrap;
   transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
@@ -836,7 +838,7 @@
   margin-left: auto;
   overflow: hidden;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .adm .wb-seg button {
   min-height: 30px;
@@ -893,7 +895,7 @@
   color: var(--warn-ink);
 }
 .adm .wb-table.is-trade .wb-ltp b {
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .adm .wb-table .wb-ltp.is-tick-up b {
   animation: wb-tick-up 0.7s ease-out;
@@ -932,7 +934,7 @@
   min-width: 48px;
   max-width: 130px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--line-2);
 }
 .adm .wb-rng__bar i {
@@ -941,7 +943,7 @@
 .adm .wb-rng__body {
   top: -2px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .adm .wb-rng__body.is-up {
   background: var(--up);
@@ -988,7 +990,7 @@
   width: 40px;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--down);
 }
 .adm .wb-flow > i > i {

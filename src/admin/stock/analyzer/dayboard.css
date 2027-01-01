@@ -70,7 +70,7 @@
 .dkb-flag {
   margin: 0;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn-bg, color-mix(in srgb, var(--warn) 14%, var(--surface)));
   color: var(--warn-ink, var(--ink));
   font-size: var(--t-small);
@@ -93,7 +93,7 @@
 .dkb-track i {
   flex-basis: 0;
   min-width: 4px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--ink-3) 32%, transparent);
   opacity: 0.55;
 }
@@ -115,7 +115,7 @@
   width: 3px;
   height: 18px;
   margin-left: -1.5px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -154,7 +154,7 @@
   min-height: 28px;
   padding: 2px 10px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -192,6 +192,7 @@
   list-style: none;
 }
 .dkb-check li {
+  min-height: 24px;
   font-size: var(--t-small);
   line-height: 1.4;
 }
@@ -203,9 +204,9 @@
   cursor: pointer;
 }
 .dkb-check input {
-  width: 15px;
-  height: 15px;
-  margin: 1px 0 0;
+  width: 24px; /* WCAG 2.5.8 */
+  height: 24px;
+  margin: -3px 0 -4px -5px;
   accent-color: var(--accent);
 }
 .dkb-check li em {
@@ -248,6 +249,7 @@
 }
 .dkb-reset {
   margin-left: auto;
+  min-height: 24px;
   padding: 0 4px;
   border: 0;
   background: transparent;

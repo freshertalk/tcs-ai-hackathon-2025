@@ -47,7 +47,7 @@
 .rt-warn {
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -82,7 +82,7 @@
   min-height: 30px;
   padding: 3px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -105,7 +105,7 @@
   gap: 8px 12px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .rt-pick .dp-field {
@@ -119,7 +119,7 @@
   min-height: 32px;
   padding: 4px 16px;
   border: 1px solid var(--accent);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
@@ -144,7 +144,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-top: 3px solid var(--kc, var(--accent));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--kc, var(--accent)) 6%, var(--surface));
 }
 .rt-kpis .is-blue {
@@ -194,7 +194,7 @@
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .rt-card__head {
@@ -221,7 +221,7 @@
   display: inline-block;
   width: 12px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .rt-scroll {
   overflow-x: auto;
@@ -327,7 +327,7 @@ rect.rt-down,
 .rt-legend i {
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .rt-legend b {
   color: var(--ink);
@@ -394,7 +394,7 @@ rect.rt-down,
 .rt-bars__track {
   position: relative;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .rt-bars__track i {
@@ -402,7 +402,7 @@ rect.rt-down,
   top: 0;
   bottom: 0;
   left: 0;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .rt-bars.is-signed .rt-bars__track::after {
   content: "";
@@ -438,7 +438,7 @@ rect.rt-down,
 }
 .rt-pill {
   padding: 2px 10px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 600;
 }
@@ -468,7 +468,7 @@ rect.rt-down,
   min-height: 32px;
   padding: 3px 28px 3px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background-color: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -501,7 +501,7 @@ rect.rt-down,
   gap: 3px;
   padding: 10px 12px;
   border-left: 4px solid var(--cc);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, var(--cc) 7%, var(--surface));
   font-size: var(--t-small);
   line-height: 1.5;
@@ -610,7 +610,7 @@ rect.rt-down,
   margin: 0 4px 3px 0;
   padding: 1px 7px;
   border: 1px solid color-mix(in srgb, var(--oc, #ef6c00) 50%, var(--line));
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, var(--oc, #ef6c00) 10%, var(--surface));
   color: var(--ink);
   font-size: var(--t-tag);
@@ -633,7 +633,7 @@ rect.rt-down,
   display: inline-block;
   margin: 0 4px 3px 0;
   padding: 1px 7px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
@@ -656,7 +656,7 @@ rect.rt-down,
   display: inline-block;
   min-width: 56px;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: linear-gradient(90deg, color-mix(in srgb, #ef6c00 26%, var(--surface)) var(--w), var(--surface-2) var(--w));
   color: var(--ink);
   font-size: var(--t-small);
@@ -701,7 +701,7 @@ rect.rt-down,
   max-width: 260px;
   padding: 8px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   box-shadow: 0 8px 22px -10px rgba(0, 0, 0, 0.45);
   color: var(--ink-2);
@@ -801,7 +801,7 @@ rect.rt-down,
   min-height: 32px;
   padding: 4px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -841,7 +841,7 @@ rect.rt-down,
   min-height: 32px;
   padding: 3px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -873,7 +873,7 @@ rect.rt-down,
   min-height: 32px;
   padding: 3px 26px 3px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background-color: var(--surface);
   color: var(--ink);
   font: inherit;

@@ -13,7 +13,7 @@
 .pp-badge {
   margin-left: 6px;
   padding: 1px 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--up) 18%, transparent);
   color: var(--up-ink);
   font-size: var(--t-tag);
@@ -31,7 +31,7 @@
   gap: 8px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   font-size: var(--t-mid);
   font-weight: 600;
@@ -55,7 +55,7 @@
 .pp-flag {
   padding: 2px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-size: var(--t-small);
   color: var(--ink-3);
 }
@@ -80,7 +80,7 @@
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .pp-tiles dt {
@@ -128,7 +128,7 @@
   height: 32px;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -149,7 +149,7 @@
   margin: 6px 0 10px;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .pp-day {
   display: flex;
@@ -160,7 +160,7 @@
 }
 .pp-day i {
   width: 100%;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--rd-1) var(--rd-1) 0 0;
   background: var(--up);
 }
 .pp-day.is-down i {

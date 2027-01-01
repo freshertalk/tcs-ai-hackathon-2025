@@ -15,7 +15,7 @@ export default function BrandMark({ kicker = BRAND.line, size = "" }) {
       <span className="vk-brand__name">
         <span className="vk-brand__word">
           Drishti<b>AI</b>
-        </span>
+        </span>{" "}
         {kicker && <small>{kicker}</small>}
       </span>
     </span>

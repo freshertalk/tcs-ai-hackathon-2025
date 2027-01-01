@@ -39,7 +39,7 @@
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink-2);
   font-size: 13px;
@@ -50,6 +50,8 @@
 }
 .adm .fs-trustline a {
   color: var(--accent);
+  text-decoration: underline !important; /* a link in a sentence is known by more than its colour */
+  text-underline-offset: 2px;
   white-space: nowrap;
 }
 @media (max-width: 760px) {

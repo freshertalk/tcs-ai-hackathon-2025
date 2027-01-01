@@ -171,7 +171,7 @@
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--line);
 }
 .adm .hm.hm--kite .fs-cell {
@@ -220,7 +220,7 @@
   height: 4px;
   margin: 8px 0 6px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .adm .hm.hm--kite .fs-split i.is-up {
   background: var(--up);
@@ -246,7 +246,7 @@
   grid-area: bar;
   position: relative;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--line-2);
 }
 .adm .hm.hm--kite .fs-range__bar i {
@@ -255,7 +255,7 @@
   width: 4px;
   height: 10px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
 }
 .adm .hm.hm--kite .fs-range__n {
@@ -301,7 +301,7 @@
   gap: 18px;
   padding: 18px 20px 20px;
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .adm .hm.hm--kite .fs-box__head {
@@ -324,7 +324,7 @@
 .adm .hm.hm--kite .fs-pill {
   padding: 2px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
   font-weight: 600;
@@ -337,7 +337,7 @@
 .adm .hm.hm--kite .fs-empty {
   padding: 18px;
   border: 1px dashed var(--line-2);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   color: var(--ink-2);
   font-size: var(--t-mid);
   line-height: 1.6;
@@ -393,7 +393,7 @@
   display: block;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--line-2);
 }
 .adm .hm.hm--kite .fs-meter i {
@@ -453,7 +453,7 @@
   flex-wrap: wrap;
   gap: 4px 18px;
   padding: 10px 12px;
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -483,7 +483,7 @@
   gap: 8px;
   padding: 9px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--warn-bg);
   color: var(--ink);
   font-size: var(--t-mid);
@@ -566,7 +566,7 @@
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--hk-r);
+  border-radius: var(--rd-3);
   background: var(--line);
 }
 .adm .hm.hm--kite .fs-lv dl div {
@@ -712,7 +712,7 @@
   display: inline-block;
   padding: 1px 6px;
   border: 1px solid var(--warn-line);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-tag);
@@ -818,7 +818,7 @@
   gap: 7px;
   padding: 3px 11px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-mid);
@@ -900,7 +900,7 @@
 .adm .hm.hm--kite .ck-bar {
   position: relative;
   height: 22px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .adm .hm.hm--kite .ck-seg {
@@ -921,10 +921,10 @@
 }
 .adm .hm.hm--kite .ck-seg:first-child {
   border-left: 0;
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--rd-3) 0 0 var(--rd-3);
 }
 .adm .hm.hm--kite .ck-seg.is-squareoff {
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--rd-3) var(--rd-3) 0;
 }
 .adm .hm.hm--kite .ck-seg.is-go {
   background: var(--up-bg);
@@ -957,7 +957,7 @@
   bottom: -4px;
   width: 3px;
   margin-left: -1.5px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -997,7 +997,7 @@
   padding: 10px 12px 11px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .adm .hm.hm--kite .ck-tile.is-pnl {
@@ -1041,14 +1041,14 @@
   display: block;
   height: 4px;
   margin-top: 5px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--surface-2);
   overflow: hidden;
 }
 .adm .hm.hm--kite .ck-meter i {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--accent);
 }
 .adm .hm.hm--kite .ck-tile.is-goal .ck-meter i {
@@ -1076,7 +1076,7 @@
   align-items: baseline;
   padding: 6px 10px;
   border: 1px solid var(--warn-line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--warn-bg);
   color: var(--warn-ink);
 }
@@ -1112,7 +1112,7 @@
   min-height: 32px;
   padding: 4px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-mid);
@@ -1204,6 +1204,7 @@
 }
 .adm .hm.hm--kite .ipl-sym {
   grid-area: sym;
+  min-height: 24px;
   min-width: 0;
   color: var(--ink);
   font-weight: 600;
@@ -1294,7 +1295,7 @@
   display: inline-block;
   padding: 2px 9px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-tag);

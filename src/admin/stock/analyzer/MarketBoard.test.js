@@ -53,7 +53,7 @@ test("30 Dec 2026: a phone picks the list from a menu, shows twelve stocks on tw
   expect(screen.queryByRole("table")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show all 15" }));
   expect(within(list).getAllByRole("button")).toHaveLength(15);
-  fireEvent.click(within(list).getByRole("button", { name: /^S15, 115.00, \+15.00%/ }));
+  fireEvent.click(within(list).getByRole("button", { name: /^S15 115.00 \+15.00%/ }));
   expect(onOpen).toHaveBeenCalledWith("S15");
   fireEvent.change(screen.getByLabelText("Which stocks"), { target: { value: "losers" } });
   expect(screen.getByText(/No stock fits/)).toBeTruthy();

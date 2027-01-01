@@ -29,7 +29,7 @@
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ta-card__h {
@@ -84,7 +84,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .ta-tabs button,
@@ -92,7 +92,7 @@
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -110,7 +110,7 @@
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .ta-range {
@@ -138,7 +138,7 @@
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -166,7 +166,7 @@
   min-width: 0;
   padding: 9px 12px 8px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ta-kpi__l {
@@ -311,7 +311,7 @@
   max-width: 220px;
   padding: 7px 9px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   font-size: var(--t-small);
@@ -353,7 +353,7 @@
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   flex: none;
 }
 .ta-sw--a {
@@ -410,7 +410,7 @@
 .ta-hb__bar {
   position: relative;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, var(--line) 70%, transparent);
 }
 .ta-hb__bar::after {
@@ -426,7 +426,7 @@
   position: absolute;
   top: 1px;
   bottom: 1px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .ta-hb__bar i.is-up {
   background: var(--up);
@@ -469,14 +469,14 @@
 }
 .ta-wf__bar {
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, var(--line) 60%, transparent);
   overflow: hidden;
 }
 .ta-wf__bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .ta-wf b {
   min-width: 86px;
@@ -676,7 +676,7 @@
   margin-right: 4px;
   padding: 0 7px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   color: var(--ink-2);
   white-space: nowrap;
@@ -918,7 +918,7 @@
   display: block;
   width: 120px;
   height: 10px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
 }
 .lab-run__adv,
@@ -929,11 +929,11 @@
 }
 .lab-run__adv {
   background: var(--down);
-  border-radius: 99px 0 0 99px;
+  border-radius: var(--rd-full) 0 0 var(--rd-full);
 }
 .lab-run__fav {
   background: var(--up);
-  border-radius: 0 99px 99px 0;
+  border-radius: 0 var(--rd-full) var(--rd-full) 0;
 }
 .lab-run__x {
   position: absolute;
@@ -941,7 +941,7 @@
   width: 3px;
   height: 16px;
   margin-left: -1px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
 }
 .lab-chips {
@@ -952,7 +952,7 @@
 .lab-chip {
   padding: 0 7px;
   border: 1px solid var(--warn-line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-tag);
@@ -986,7 +986,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--warn);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
 }
 .lab-flags li.is-major {

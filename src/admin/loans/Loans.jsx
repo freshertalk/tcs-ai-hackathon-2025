@@ -948,7 +948,7 @@ export default function Loans() {
   if (!data)
     return (
       <section className="lo-card">
-        <h2 className="adm-sr">Loans</h2>
+        <h1 className="adm-sr">Loans</h1>
         {state.error ? <p className="adm-alert">{state.error}</p> : <Skeleton label="Reading the loan book…" tiles={4} lines={4} />}
       </section>
     );
@@ -965,6 +965,7 @@ export default function Loans() {
   return (
     <div className="lo">
       <PageHead
+        as="h1"
         title="Loans"
         text="Upload each loan’s documents together: they are read and filled in for you. Every month then shows its principal and interest, and a tick on “Is paid?” takes them off what remains. Cash from people is kept simply, by hand."
         actions={

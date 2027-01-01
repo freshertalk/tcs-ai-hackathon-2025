@@ -64,7 +64,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
 }
 .ix-seg button,
@@ -72,7 +72,7 @@
   min-height: 30px;
   padding: 2px 12px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -87,7 +87,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 .ix-years {
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   max-width: 100%;
 }
 .ix-years button {
@@ -109,7 +109,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .ix-kpi span {
@@ -168,7 +168,7 @@
   gap: 4px;
   padding: 2px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-small);
   font-weight: 700;
   color: var(--ink);
@@ -192,7 +192,7 @@
 .ix-proj__nums div {
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .ix-proj__nums dt {
@@ -225,7 +225,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--ix-b);
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--rd-5) var(--rd-5) 0;
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -355,7 +355,7 @@
   margin-left: 6px;
   padding: 0 5px;
   border: 1px solid var(--line-2);
-  border-radius: 5px;
+  border-radius: var(--rd-3);
   font-size: var(--t-tag);
   font-weight: 700;
   color: var(--ink-2) !important;
@@ -407,7 +407,7 @@
   width: 8px;
   height: 8px;
   margin-right: 4px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .ix-pair__k i.is-a,
 .ixc-legend i.is-a {
@@ -596,7 +596,7 @@
   max-width: 260px;
   padding: 7px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   font-size: var(--t-small);
@@ -623,7 +623,7 @@
   height: 8px;
   margin-right: 5px;
   vertical-align: middle;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .ixc-legend .is-line,
 .ixc-legend .is-avg {

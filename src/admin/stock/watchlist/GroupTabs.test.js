@@ -20,7 +20,7 @@ test("9 Dec 2026: the groups are one dropdown naming the group on show; a click 
   const p = setup();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByRole("listbox")).toBeNull();
-  const btn = screen.getByRole("button", { name: /^Watchlist group: Main\. 11 groups/ });
+  const btn = screen.getByRole("button", { name: /^Group Main 13 11 groups/ });
   expect(btn.textContent).toContain("13");
   fireEvent.click(btn);
   expect(btn.getAttribute("aria-expanded")).toBe("true");
@@ -36,7 +36,7 @@ test("9 Dec 2026: the groups are one dropdown naming the group on show; a click 
 
 test("a row moves up or down with Alt + arrows (the order is saved); the finder narrows the list and stops moving", () => {
   const p = setup();
-  fireEvent.click(screen.getByRole("button", { name: /^Watchlist group/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Group Main/ }));
   fireEvent.keyDown(screen.getByRole("option", { name: /NIFTY IT/ }), { key: "ArrowUp", altKey: true });
   expect(p.onArrange).toHaveBeenCalledWith(["list:main", "niftyit", "movers:up", ...GROUPS.slice(3).map((g) => g.id)]);
   fireEvent.keyDown(screen.getByRole("option", { name: /Main/ }), { key: "ArrowDown", altKey: true });
@@ -54,7 +54,7 @@ test("a row moves up or down with Alt + arrows (the order is saved); the finder 
 
 test("Escape or a press outside closes the list; the keyboard walks the rows and Enter picks", () => {
   const p = setup({ groups: GROUPS.slice(0, 5) });
-  const btn = screen.getByRole("button", { name: /^Watchlist group/ });
+  const btn = screen.getByRole("button", { name: /^Group Main/ });
   fireEvent.click(btn);
   const first = screen.getAllByRole("option")[0];
   expect(document.activeElement).toBe(first); // a short list: the keyboard starts on the chosen group

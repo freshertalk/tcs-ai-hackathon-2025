@@ -128,14 +128,14 @@
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
 }
 .adm .idt .idt-tabs button {
   min-height: 28px;
   padding: 2px 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -192,7 +192,7 @@
   gap: 7px;
   min-height: 36px;
   padding: 4px 12px 4px 5px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
 }
 .adm .hm.hm--kite.hm--soft.hm--compact .hm-tile__ico {
   width: 26px;
@@ -291,6 +291,6 @@
     min-height: 34px;
   }
   .adm .idt-tabs {
-    border-radius: 14px;
+    border-radius: var(--rd-6);
   }
 }

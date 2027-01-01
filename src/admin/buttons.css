@@ -126,7 +126,7 @@
   min-height: 36px;
   padding: 6px 16px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   color: #fff;
   font: inherit;
   font-size: var(--t-base);
@@ -307,7 +307,7 @@
   height: 32px;
   padding: 0;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2, var(--surface));
   color: var(--ink-2);
   cursor: pointer;

@@ -132,12 +132,12 @@ export function TradePill({ status }) {
     <a
       className={`tai-tpill ${on ? "is-live" : "is-sim"}`}
       href={CONTROLS_HREF}
-      aria-label={`Trading is ${on ? "ON: a confirmed order card goes to Zerodha" : "OFF: order cards are simulated"}. Open the controls.`}
+      aria-label={`${on ? "LIVE Trading ON" : "SIMULATED Trading OFF"}${locked ? " locked" : ""}: ${on ? "a confirmed order card goes to Zerodha" : "order cards are simulated"}. Open the controls.`}
       data-tip={on ? "Trading is ON: an order card you confirm goes to Zerodha. Press to open the controls." : "Trading is OFF: order cards fill on a paper book and are labelled SIMULATED. Press to open the controls."}
     >
       <i aria-hidden="true" />
-      <b>{on ? "LIVE" : "SIMULATED"}</b>
-      <span>Trading {on ? "ON" : "OFF"}</span>
+      <b>{on ? "LIVE" : "SIMULATED"}</b>{" "}
+      <span>Trading {on ? "ON" : "OFF"}</span>{" "}
       {locked ? <span className="tai-tpill__lock">locked</span> : null}
     </a>
   );

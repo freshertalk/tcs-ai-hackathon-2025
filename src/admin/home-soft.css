@@ -10,8 +10,8 @@
    ========================================================================== */
 
 .adm .hm.hm--kite.hm--soft {
-  --hs-r: 12px; /* a card */
-  --hs-r-sm: 10px; /* a tile inside a card */
+  --hs-r: var(--rd-6); /* a card */
+  --hs-r-sm: var(--rd-5); /* a tile inside a card */
   --hs-gap: 10px; /* between cards */ /* inside a card */
   --hs-card: var(--surface);
   --hs-edge: var(--line);
@@ -77,7 +77,7 @@
 .adm .hm.hm--kite.hm--soft .hm-cta__ico {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
 }
 .adm .hm.hm--kite.hm--soft .hm-cta__txt {
   gap: 1px;
@@ -99,7 +99,7 @@
   min-height: 32px;
   padding: 0 12px;
   border-bottom: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   color: var(--ink-2);
   font-size: var(--t-small);
   transition: background-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
@@ -115,7 +115,7 @@
 }
 .adm .hm.hm--kite.hm--soft > .pj button:focus-visible {
   outline-offset: -2px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 
 /* ------------------------------------------------------------------ the page: soft cards with one rhythm */
@@ -163,7 +163,7 @@
 .adm .hm.hm--kite.hm--soft .hm-fold:not(.is-closed) > .hm-fold__bar {
   justify-content: flex-end;
   width: 100%;
-  min-height: 20px;
+  min-height: 24px;
   margin: 0;
   padding: 0;
 }
@@ -226,11 +226,11 @@
   transform: translateY(-1px);
 }
 .adm .hm.hm--kite.hm--soft .hm-tile__ico {
-  border-radius: 9px;
+  border-radius: var(--rd-5);
 }
 .adm .hm.hm--kite.hm--soft .hm-find input {
   height: 36px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
 }
 
 /* figures: a touch smaller and steadier */

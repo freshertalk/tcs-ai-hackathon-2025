@@ -10,7 +10,6 @@
 .adm .gate {
   --gate-main: #7a2032;
   --gate-main-hover: #611727;
-  --gate-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -44,7 +43,7 @@
   padding: 40px 40px 34px;
   overflow: visible;
   border: 1px solid var(--line);
-  border-radius: 24px;
+  border-radius: var(--rd-8);
   background: var(--surface);
   box-shadow: 0 2px 4px rgba(64, 32, 34, 0.04), 0 30px 60px -30px rgba(64, 32, 34, 0.3);
 }
@@ -121,7 +120,7 @@
 /* refusals and messages: flat, square-cornered */
 .adm .gate :is(.gate__error, .gate__denied, .sg-note) {
   width: 100%;
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
 }
 
 /* the ways in */
@@ -131,7 +130,7 @@
   width: 100%;
   min-height: 46px;
   margin: 0;
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
   font-size: 0.9375rem;
   font-weight: 600;
   box-shadow: none;
@@ -263,7 +262,7 @@
   min-height: 48px;
   padding: 12px 14px;
   border: 1px solid var(--line-2);
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
   background: var(--surface);
   box-shadow: none;
   font-size: var(--t-base);
@@ -297,7 +296,7 @@
   text-decoration: underline;
 }
 .adm .gate .sg-who {
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
 }
 
 /* under the card: the small print, the way to the public site, and whose door this is */
@@ -379,7 +378,7 @@
     align-self: stretch;
     justify-self: stretch;
     padding: clamp(36px, 5vw, 84px);
-    border-radius: 28px;
+    border-radius: var(--rd-8);
     background: radial-gradient(80% 60% at 100% 0%, #8f2f42, transparent 70%), linear-gradient(160deg, #6a1a2b, #3d0f1a);
     color: #f3e6dc;
   }
@@ -388,7 +387,7 @@
     display: none;
   }
   .adm .gate__brandside img {
-    border-radius: 18px;
+    border-radius: var(--rd-7);
   }
   .adm .gate__brandside :is(p, ul) {
     margin: 0;
@@ -530,8 +529,8 @@
 /* the security check, framed like the other fields */
 .adm .gate .sg-cap {
   border: 1px solid var(--line);
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
 }
 .adm .gate .sg-cap__pic {
-  border-radius: var(--gate-radius);
+  border-radius: var(--rd-6);
 }

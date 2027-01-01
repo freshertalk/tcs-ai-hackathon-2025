@@ -149,10 +149,10 @@
 
 /* ------------------------------------------------------------------ 9. corners: a trading screen's small radius */
 .adm .tm {
-  --dk-r: 6px;
+  --dk-r: var(--rd-3);
 }
 .adm .tm :is(.an-card, .ta-card, .zp-card, .sr-card, .eng-card, .av-card, .apx-card) {
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 
 /* code inside a caption shrank to 10.8 px (0.9 of 12 px): never under the 12 px label step */

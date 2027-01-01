@@ -751,38 +751,38 @@ function TradesJournal() {
             <div className="jp2-tile">
               <dt>Expectancy</dt>
               <dd className={tone(s.expectancy)}>{sMoney(s.expectancy)}</dd>
-              <small>average result of a trade, after charges</small>
+              <dd className="dd-sub"><small>average result of a trade, after charges</small></dd>
             </div>
             <div className="jp2-tile">
               <dt>Profit factor</dt>
               <dd>{s.profitFactor === null ? "∞" : num(s.profitFactor)}</dd>
-              <small>won for every ₹1 lost</small>
+              <dd className="dd-sub"><small>won for every ₹1 lost</small></dd>
             </div>
             <div className="jp2-tile">
               <dt>Average win / loss</dt>
               <dd>
                 <span className="is-up">{sMoney(s.avgWin)}</span> / <span className="is-down">{sMoney(s.avgLoss)}</span>
               </dd>
-              <small>payoff {s.payoff === null ? "—" : num(s.payoff)}</small>
+              <dd className="dd-sub"><small>payoff {s.payoff === null ? "—" : num(s.payoff)}</small></dd>
             </div>
             <div className="jp2-tile">
               <dt>Charges &amp; taxes</dt>
               <dd>{sMoney(-s.charges)}</dd>
-              <small>{a && a.summary.chargesPct !== null ? `${num(a.summary.chargesPct, 0)}% of the realised profit` : "brokerage, taxes and fees"}</small>
+              <dd className="dd-sub"><small>{a && a.summary.chargesPct !== null ? `${num(a.summary.chargesPct, 0)}% of the realised profit` : "brokerage, taxes and fees"}</small></dd>
             </div>
             <div className="jp2-tile">
               <dt>Deepest fall</dt>
               <dd className="is-down">{sMoney(-s.maxDrawdown)}</dd>
-              <small>{rt && rt.hasCapital && rt.risk.maxDrawdownPct !== null ? `${rt.risk.maxDrawdownPct.toFixed(2)} pts of principal` : "from the running total's peak"}</small>
+              <dd className="dd-sub"><small>{rt && rt.hasCapital && rt.risk.maxDrawdownPct !== null ? `${rt.risk.maxDrawdownPct.toFixed(2)} pts of principal` : "from the running total's peak"}</small></dd>
             </div>
             <div className="jp2-tile">
               <dt>Green days</dt>
               <dd>
                 {s.greenDays} / {s.tradingDays}
               </dd>
-              <small>
+              <dd className="dd-sub"><small>
                 runs: {s.bestStreak} wins · {s.worstStreak} losses
-              </small>
+              </small></dd>
             </div>
           </dl>
           {s.curve.length > 1 && (
@@ -849,52 +849,52 @@ function TradesJournal() {
               <div className={tone(netAll)} data-tip="Realised P&L minus the estimated charges & taxes, plus other credits & debits, on trades closed in this period (Zerodha's Net realised P&L).">
                 <dt>Net realised P&amp;L</dt>
                 <dd>{sMoney(netAll)}</dd>
-                <small>
+                <dd className="dd-sub"><small>
                   realised P&amp;L {sMoney(s.gross)} · charges &amp; taxes {sMoney(-s.charges)}
                   {s.other ? ` · other credits & debits ${sMoney(s.other)}` : ""}
-                </small>
+                </small></dd>
               </div>
               <div className={tone(s.netPct)} data-tip="Net profit or loss as a share of the money put into the trades: each trade's size at its entry price, added up. A trade done many times counts each time, so this is the return on the money traded, not on your account.">
                 <dt>Profit / loss %</dt>
                 <dd>{s.netPct === null || s.netPct === undefined ? "—" : `${s.netPct > 0 ? "+" : s.netPct < 0 ? "−" : ""}${Math.abs(s.netPct).toFixed(2)}%`}</dd>
-                <small>
+                <dd className="dd-sub"><small>
                   of {s.invested ? `₹${num(s.invested, 0)}` : "—"} put into the trades · gross {s.grossPct === null || s.grossPct === undefined ? "—" : `${s.grossPct > 0 ? "+" : s.grossPct < 0 ? "−" : ""}${Math.abs(s.grossPct).toFixed(2)}%`}
-                </small>
+                </small></dd>
               </div>
               <div data-tip="Share of closed trades that made money after charges.">
                 <dt>Win rate</dt>
                 <dd>{num(s.winRate, 1)}%</dd>
-                <small>
+                <dd className="dd-sub"><small>
                   {s.wins} won · {s.losses} lost · {s.trades} trades
-                </small>
+                </small></dd>
               </div>
               <div className={s.profitFactor !== null && s.profitFactor < 1 ? "is-down" : ""} data-tip="Money won divided by money lost. Above 1 the trades made money overall; below 1 they lost it.">
                 <dt>Profit factor</dt>
                 <dd>{s.profitFactor === null ? "∞" : num(s.profitFactor)}</dd>
-                <small>payoff {s.payoff === null ? "—" : num(s.payoff)} (avg win ÷ avg loss)</small>
+                <dd className="dd-sub"><small>payoff {s.payoff === null ? "—" : num(s.payoff)} (avg win ÷ avg loss)</small></dd>
               </div>
               <div className={tone(s.expectancy)} data-tip="The average result per trade after charges: what one more trade like these has been worth.">
                 <dt>Expectancy</dt>
                 <dd>{sMoney(s.expectancy)}</dd>
-                <small>
+                <dd className="dd-sub"><small>
                   avg win {sMoney(s.avgWin)} · avg loss {sMoney(s.avgLoss)}
-                </small>
+                </small></dd>
               </div>
               <div className="is-down" data-tip="The largest fall of the equity curve from a high, in this period.">
                 <dt>Max drawdown</dt>
                 <dd>{sMoney(-s.maxDrawdown)}</dd>
-                <small>
+                <dd className="dd-sub"><small>
                   largest loss {sMoney(s.largestLoss)} · best {sMoney(s.largestWin)}
-                </small>
+                </small></dd>
               </div>
               <div data-tip="Days with a net gain out of days traded, and the longest runs of wins and losses.">
                 <dt>Green days</dt>
                 <dd>
                   {s.greenDays} / {s.tradingDays}
                 </dd>
-                <small>
+                <dd className="dd-sub"><small>
                   streaks +{s.bestStreak} / −{s.worstStreak} · hold {hold(s.avgHoldMin)}
-                </small>
+                </small></dd>
               </div>
               {a && (
                 <>
@@ -903,17 +903,17 @@ function TradesJournal() {
                     <dd>
                       <span className="is-up">{a.summary.bestDay ? sMoney(a.summary.bestDay.net) : "—"}</span>
                     </dd>
-                    <small>
+                    <dd className="dd-sub"><small>
                       {a.summary.bestDay ? dayLabel(a.summary.bestDay.day) : ""}
                       {a.summary.worstDay ? ` · worst ${sMoney(a.summary.worstDay.net)} on ${dayLabel(a.summary.worstDay.day)}` : ""}
-                    </small>
+                    </small></dd>
                   </div>
                   <div className={a.summary.chargesPct !== null && a.summary.chargesPct > 30 ? "is-down" : ""} data-tip="Brokerage and taxes as a share of the gross profit: how much of what you made the costs took.">
                     <dt>Charges &amp; taxes vs realised P&amp;L</dt>
                     <dd>{a.summary.chargesPct === null ? "—" : `${num(a.summary.chargesPct, 1)}%`}</dd>
-                    <small>
+                    <dd className="dd-sub"><small>
                       brokerage {sMoney(-a.summary.brokerage)} · taxes {sMoney(-a.summary.taxes)}
-                    </small>
+                    </small></dd>
                   </div>
                   {(a.bestMonth || a.worstMonth) && a.months.length > 1 && (
                     <div data-tip="The best and the worst calendar month inside the period.">
@@ -921,10 +921,10 @@ function TradesJournal() {
                       <dd>
                         <span className="is-up">{a.bestMonth ? sMoney(a.bestMonth.net) : "—"}</span>
                       </dd>
-                      <small>
+                      <dd className="dd-sub"><small>
                         {a.bestMonth ? monthLabel(a.bestMonth.month) : ""}
                         {a.worstMonth ? ` · worst ${sMoney(a.worstMonth.net)} in ${monthLabel(a.worstMonth.month)}` : ""}
-                      </small>
+                      </small></dd>
                     </div>
                   )}
                 </>

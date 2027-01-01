@@ -639,34 +639,34 @@ export default function Retrospective() {
               <dd>
                 {t.days} · {t.trades}
               </dd>
-              <small>
+              <dd className="dd-sub"><small>
                 {t.greenDays} green · {t.redDays} red
-              </small>
+              </small></dd>
             </div>
             <div className="is-green">
               <dt>On offer at the best</dt>
               <dd>{signed(t.peak)}</dd>
-              <small>{t.replayedDays} days replayed</small>
+              <dd className="dd-sub"><small>{t.replayedDays} days replayed</small></dd>
             </div>
             <div className={t.booked >= 0 ? "is-green" : "is-red"}>
               <dt>Booked</dt>
               <dd className={tone(t.booked)}>{signed(t.booked)}</dd>
-              <small>{fin(t.capture) ? `kept ${t.capture}% of the profit on offer` : "—"}</small>
+              <dd className="dd-sub"><small>{fin(t.capture) ? `kept ${t.capture}% of the profit on offer` : "—"}</small></dd>
             </div>
             <div className="is-amber">
               <dt>Left on the table</dt>
               <dd>{inr(t.left)}</dd>
-              <small>+ {inr(t.extraLoss)} lost beyond the least loss</small>
+              <dd className="dd-sub"><small>+ {inr(t.extraLoss)} lost beyond the least loss</small></dd>
             </div>
             <div className="is-red">
               <dt>Winners turned losers</dt>
               <dd>{t.winnersToLosers}</dd>
-              <small>trades that were up and closed red</small>
+              <dd className="dd-sub"><small>trades that were up and closed red</small></dd>
             </div>
             <div className="is-purple">
               <dt>Repeated mistakes</dt>
               <dd>{t.repeats}</dd>
-              <small>{t.habits} habits found</small>
+              <dd className="dd-sub"><small>{t.habits} habits found</small></dd>
             </div>
           </dl>
 

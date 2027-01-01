@@ -684,32 +684,32 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
             <div className="is-blue">
               <dt>Multi-timeframe verdict</dt>
               <dd className={v ? (v.stance === "Bullish" ? "is-up" : v.stance === "Bearish" ? "is-down" : "") : ""}>{v ? v.stance : "—"}</dd>
-              <small>{v ? `${v.conviction}% conviction` : "not available"}</small>
+              <dd className="dd-sub"><small>{v ? `${v.conviction}% conviction` : "not available"}</small></dd>
             </div>
             <div className="is-purple">
               <dt>Live call</dt>
               <dd>{live ? live.state : "—"}</dd>
-              <small>{live ? live.headline : "the market is closed: no live call"}</small>
+              <dd className="dd-sub"><small>{live ? live.headline : "the market is closed: no live call"}</small></dd>
             </div>
             <div className="is-teal">
               <dt>Daily reading</dt>
               <dd>{day.score ? day.score.label : "—"}</dd>
-              <small>{day.score ? `score ${day.score.value > 0 ? "+" : ""}${day.score.value}` : ""}</small>
+              <dd className="dd-sub"><small>{day.score ? `score ${day.score.value > 0 ? "+" : ""}${day.score.value}` : ""}</small></dd>
             </div>
             <div className="is-green">
               <dt>Advisor odds</dt>
               <dd>{best ? `${best.grade} · ${best.kind === "day" ? "Day" : "Swing"} ${best.side}` : "—"}</dd>
-              <small>{best ? `${Math.round(best.winPct)}% made money on ${best.n} like days${best.grade === "C" ? " · not proven" : ""}` : "measured odds not built yet"}</small>
+              <dd className="dd-sub"><small>{best ? `${Math.round(best.winPct)}% made money on ${best.n} like days${best.grade === "C" ? " · not proven" : ""}` : "measured odds not built yet"}</small></dd>
             </div>
             <div className="is-amber">
               <dt>Trend by timeframe</dt>
               <dd className="rx-frames">{v && v.frames && v.frames.length ? v.frames.map((f) => <em key={f.frame}>{String(f.frame).slice(0, 1).toUpperCase()}: {f.trend}</em>) : "—"}</dd>
-              <small>weekly · daily · intraday</small>
+              <dd className="dd-sub"><small>weekly · daily · intraday</small></dd>
             </div>
             <div className="is-red">
               <dt>News</dt>
               <dd>{d.news ? d.news.tone : "—"}</dd>
-              <small>{d.news ? `${d.news.mentions} mention${d.news.mentions === 1 ? "" : "s"} · last 24 h` : "no feed"}</small>
+              <dd className="dd-sub"><small>{d.news ? `${d.news.mentions} mention${d.news.mentions === 1 ? "" : "s"} · last 24 h` : "no feed"}</small></dd>
             </div>
           </dl>
           {v && v.summary && <p className="rx-summary">{v.summary}</p>}
@@ -794,7 +794,7 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
                     <div key={k} className={fin(val) && fin(last) ? (last >= val ? "is-above" : "is-below") : ""}>
                       <dt>{k}</dt>
                       <dd>{px(val)}</dd>
-                      <small>{fin(val) && fin(last) ? (last >= val ? "price above" : "price below") : ""}</small>
+                      <dd className="dd-sub"><small>{fin(val) && fin(last) ? (last >= val ? "price above" : "price below") : ""}</small></dd>
                     </div>
                   ))}
                 </dl>
@@ -882,12 +882,12 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
                 <div>
                   <dt>Delivery</dt>
                   <dd>{d.delivery && d.delivery.reading ? d.delivery.reading.word : "—"}</dd>
-                  <small>{d.delivery && d.delivery.last ? `${d.delivery.last.delivPct}% delivered last session · average ${d.delivery.avgDelivPct}%` : "NSE's delivery files"}</small>
+                  <dd className="dd-sub"><small>{d.delivery && d.delivery.last ? `${d.delivery.last.delivPct}% delivered last session · average ${d.delivery.avgDelivPct}%` : "NSE's delivery files"}</small></dd>
                 </div>
                 <div>
                   <dt>Futures build-up</dt>
                   <dd>{d.setup && (d.setup.live || d.setup.prev) ? (d.setup.live || d.setup.prev).label || (d.setup.live || d.setup.prev).kind : "—"}</dd>
-                  <small>{d.setup && d.setup.live ? "now" : d.setup && d.setup.prev ? "last session" : "not an F&O stock, or not read yet"}</small>
+                  <dd className="dd-sub"><small>{d.setup && d.setup.live ? "now" : d.setup && d.setup.prev ? "last session" : "not an F&O stock, or not read yet"}</small></dd>
                 </div>
                 <div>
                   <dt>F&amp;O ban</dt>
@@ -930,17 +930,17 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
                 <div>
                   <dt>Market tide</dt>
                   <dd className={d.market && d.market.tide ? tone(d.market.tide.score) : ""}>{d.market && d.market.tide ? d.market.tide.label : "—"}</dd>
-                  <small>{d.market && d.market.tide ? d.market.tide.summary : ""}</small>
+                  <dd className="dd-sub"><small>{d.market && d.market.tide ? d.market.tide.summary : ""}</small></dd>
                 </div>
                 <div>
                   <dt>India VIX</dt>
                   <dd>{d.market && d.market.vix ? px(d.market.vix.last) : "—"}</dd>
-                  <small>{d.market && d.market.vix ? `${pc(d.market.vix.changePct)} · ${d.market.vix.level}` : ""}</small>
+                  <dd className="dd-sub"><small>{d.market && d.market.vix ? `${pc(d.market.vix.changePct)} · ${d.market.vix.level}` : ""}</small></dd>
                 </div>
                 <div>
                   <dt>Overseas cues</dt>
                   <dd>{d.world && d.world.lean ? d.world.lean.word : "—"}</dd>
-                  <small>{d.world ? d.world.headline : ""}</small>
+                  <dd className="dd-sub"><small>{d.world ? d.world.headline : ""}</small></dd>
                 </div>
               </dl>
             </section>

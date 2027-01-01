@@ -30,7 +30,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2, var(--surface));
 }
 .dh-sum span {
@@ -75,7 +75,7 @@
   min-height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -87,7 +87,7 @@
   max-height: min(72vh, 760px);
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   -webkit-overflow-scrolling: touch;
 }
@@ -155,7 +155,7 @@
 .dh-table em {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--up) 18%, var(--surface));
   color: var(--up);
   font-size: 0.85em;
@@ -173,7 +173,7 @@
   display: inline-block;
   width: 64px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: linear-gradient(90deg, color-mix(in srgb, var(--down) 45%, var(--line)), var(--line) 50%, color-mix(in srgb, var(--up) 45%, var(--line)));
   vertical-align: middle;
 }
@@ -183,7 +183,7 @@
   width: 4px;
   height: 12px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
 }
 

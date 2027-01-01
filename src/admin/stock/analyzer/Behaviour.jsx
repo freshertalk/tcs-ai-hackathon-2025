@@ -19,7 +19,7 @@ function Stat({ k, v, sub, t, tip }) {
     <div className={t || ""} data-tip={tip}>
       <dt>{k}</dt>
       <dd>{v}</dd>
-      {sub && <small>{sub}</small>}
+      {sub && <dd className="dd-sub"><small>{sub}</small></dd>}
     </div>
   );
 }

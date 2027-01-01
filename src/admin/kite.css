@@ -14,8 +14,8 @@
 
 /* ------------------------------------------------------------------ 1. flat */
 .adm {
-  --r: 3px;
-  --r-lg: 4px;
+  --r: var(--rd-2);
+  --r-lg: var(--rd-2);
 }
 .adm,
 .adm .tm {
@@ -72,10 +72,10 @@
 
 /* ------------------------------------------------------------------ 2. corners */
 .adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card, .hm-card, .hm-set, .hm-sys__tile, .jp2-tile, .ip-tile, .hm-me, .hm-about, .hm-kundali) {
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .adm :where(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 
 /* ------------------------------------------------------------------ 3. tabs: Kite's orange underline */
@@ -126,7 +126,7 @@
 }
 /* the Journal's retrospective button: one Zerodha blue, not a blue-violet blend */
 .adm .jc-retro-btn {
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--accent);
   color: var(--on-accent);
 }

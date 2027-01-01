@@ -10,7 +10,7 @@
    same theme"). The values are Zerodha Kite's own, read from Kite's published stylesheet (its :root and
    [data-theme=dark] blocks), and Zerodha Console's primary blue (#0059c1, from its stylesheet and the owner's
    screenshot). Fills — chart bars, candles, heat squares, the Buy/Sell colours' family — use Kite's exact colours.
-   Where Kite's own colour is too faint to read as small text (its #9b9b9b grey, #4caf50 green, #df514c red and
+   Where Kite's own colour is too faint to read as small text (its #9e9e9e grey, #4caf50 green, #df514c red and
    #ff5722 orange on white; its #666 grey on black), text uses the nearest darker shade of the same colour, because
    the owner asked on 15 Nov 2026 that every text be readable in both themes (4.5:1 or better). Listed in BRAND.md.
    The public page's theme sits on this same element ([data-theme="tech"], src/styles/site.css), so the private
@@ -20,20 +20,20 @@
   --paper: #ffffff; /* Kite: the page is white */
   --paper-2: #ffffff;
   --surface: #ffffff;
-  --surface-2: #fafafb; /* Kite bg-10: the light grey of a summary band or a table head */
+  --surface-2: #ffffff; /* Kite bg-10: the light grey of a summary band or a table head */
   --ink: #444444; /* Kite text */
   --ink-2: #555555;
   --line: #eeeeee; /* Kite border */
   --line-2: #dddddd;
   --accent: #0059c1; /* Zerodha Console's primary blue (Kite's #4184f3 is too light to read as text) */
-  --accent-soft: #eef4fc;
+  --accent-soft: #edf3fb;
   --on-accent: #ffffff;
   --shadow: none; /* Zerodha is flat: hairlines, not shadows */
   --shadow-lg: 0 6px 24px rgba(0, 0, 0, 0.08);
 }
 .adm {
   /* readable text on every light surface (WCAG AA: 4.5:1 for small text) */
-  --ink-3: #6b6b6b; /* Kite's muted #9b9b9b, darkened to read (on white and on a tinted row) */
+  --ink-3: #6b6b6b; /* Kite's muted #9e9e9e, darkened to read (on white and on a tinted row) */
   --accent-2: #c73a0e; /* Kite's orange #ff5722, darkened to read: the active tab, eyebrows, the focus ring */
   --kite-orange: #ff5722; /* the exact orange, for marks: the active tab's underline */
   --kite-blue: #4184f3; /* the exact Kite blue, for marks */
@@ -45,7 +45,7 @@
   --down: #c53f3a; /* Kite's red #df514c, darkened to read */
   --down-ink: #a8332f;
   --down-candle: #df514c; /* Kite's red, exact: fills */
-  --down-bg: #fdecea;
+  --down-bg: #fcefee;
   --down-line: #f2b8b5;
   --warn: #ff8f00; /* Kite amber */
   --warn-ink: #7a4f00;
@@ -65,14 +65,14 @@
   --ink: #bbbbbb; /* Kite dark text */
   --ink-2: #9e9e9e;
   --ink-3: #8f8f8f; /* Kite's #666, lifted to read */
-  --line: #232325; /* Kite dark border */
+  --line: #242424; /* Kite dark border */
   --line-2: #363636;
   --accent: #4f8cf0; /* Kite dark blue #4987ee, a touch lighter so it reads on #242424 too */
   --accent-2: #dc6a45; /* Kite dark orange #d4603b, likewise */
   --kite-orange: #d4603b;
   --kite-blue: #4987ee;
   --accent-soft: rgba(73, 135, 238, 0.14);
-  --on-accent: #121212; /* Kite dark: text on a coloured fill is near-black */
+  --on-accent: #111111; /* Kite dark: text on a coloured fill is near-black */
   --up: #62a464; /* Kite dark green #5b9a5d, a touch lighter so it reads on a highlighted row */
   --up-ink: #6aaa6c;
   --up-bright: #5b9a5d;
@@ -90,7 +90,7 @@
   --neutral-bar: #242424;
   --c-ema20: #4987ee;
   --c-ema200: #9575cd;
-  --on-solid: #121212;
+  --on-solid: #111111;
   --shadow: none;
   --shadow-lg: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
@@ -143,7 +143,7 @@
   min-height: 38px;
   padding: 0 15px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink-2);
   font-size: var(--t-base);
@@ -242,7 +242,7 @@
   content: "DEMO";
   margin-left: 10px;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--warn);
   color: var(--on-solid);
   font-size: var(--t-tag);
@@ -327,7 +327,7 @@
   min-height: 42px;
   padding: 8px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -342,7 +342,7 @@
   margin: 6px 0 0;
   padding: 4px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   max-height: 260px;
   overflow-y: auto;
@@ -352,7 +352,7 @@
   display: grid;
   text-align: left;
   padding: 7px 9px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   cursor: pointer;
 }
 .wl__results button:hover:not(:disabled) {
@@ -371,7 +371,7 @@
 .an-chip {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
@@ -389,7 +389,7 @@
 .an-pill {
   flex: none;
   padding: 4px 11px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -459,7 +459,7 @@
 .sv__tabs button i {
   min-width: 19px;
   padding: 0 5px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--up);
   color: var(--on-solid);
   font-style: normal;
@@ -679,7 +679,7 @@
   content: "";
   display: block;
   height: 10px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--down-candle), var(--down-line) 35%, var(--neutral-bar) 50%, var(--up-line) 65%, var(--up));
 }
 .score__bar i {
@@ -688,7 +688,7 @@
   width: 4px;
   height: 20px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -749,7 +749,7 @@
 .an-bear {
   margin-top: 16px;
   padding: 12px 16px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   color: var(--warn-ink);
@@ -856,7 +856,7 @@
 .setup__plan {
   margin: 10px 0;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   border: 1px solid var(--up-line);
 }
@@ -934,7 +934,7 @@
   position: relative;
   height: 8px;
   margin: 12px 0 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--down-line), var(--neutral-bar), var(--up-line));
 }
 .range__bar i {
@@ -943,7 +943,7 @@
   width: 4px;
   height: 18px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
 }
 .range__ends {
@@ -1005,7 +1005,7 @@
   margin-top: 16px;
   padding: 12px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
 }
 .an-rules summary {
   cursor: pointer;
@@ -1033,7 +1033,7 @@
   min-height: 38px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -1076,7 +1076,7 @@
   width: 100%;
   height: 160px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
 }
 .bt__line {
@@ -1145,7 +1145,7 @@
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .an-years__bar i.is-up {
   background: var(--up);
@@ -1158,7 +1158,7 @@
   margin-top: 22px;
   padding: 14px 16px;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   font-size: var(--t-mid);
   line-height: 1.6;
@@ -1237,7 +1237,7 @@
 .an__desk .wl__pop > p {
   padding: 8px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .an__desk .wl__results {
@@ -1279,7 +1279,7 @@
   margin-left: 10px;
   padding: 2px 10px;
   border: 1px solid var(--accent);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--accent);
   font-size: var(--t-small);
   font-weight: 600;
@@ -1313,14 +1313,14 @@
 .vd-meter {
   height: 8px;
   margin: 12px 0 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--line-2);
   overflow: hidden;
 }
 .vd-meter span {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--ink-2);
 }
 .vd-dl dt,
@@ -1401,7 +1401,7 @@
   gap: 10px;
   align-items: start;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   border: 1px solid var(--line);
 }
@@ -1453,7 +1453,7 @@
 .vd-side {
   min-width: 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line-2);
   background: var(--paper);
 }
@@ -1503,7 +1503,7 @@
   position: relative;
   height: 10px;
   margin: 14px 0 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--down-line), var(--neutral-bar) 30%, var(--neutral-bar) 70%, var(--up-line));
 }
 .vd-band i {
@@ -1512,7 +1512,7 @@
   width: 4px;
   height: 20px;
   margin-left: -2px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -1544,7 +1544,7 @@
   list-style: disc;
   display: grid;
   gap: 5px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   color: var(--warn-ink);
@@ -1557,7 +1557,7 @@
   max-height: 430px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 @media (min-width: 1280px) {
   .vd-ladder__scroll {
@@ -1604,7 +1604,7 @@
   width: 8px;
   height: 8px;
   margin-right: 8px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--ink-3);
 }
 .vd-ladder .is-resistance th i {
@@ -1679,7 +1679,7 @@
 /* the live call */
 .vd-live {
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   border: 2px solid var(--line-2);
   background: var(--surface-2);
 }
@@ -1731,7 +1731,7 @@
   display: inline-block;
   margin-right: 10px;
   padding: 2px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--ink-2);
   color: var(--on-solid);
   font-size: var(--t-small);
@@ -1787,7 +1787,7 @@
   gap: 10px 14px;
   margin: 12px 0 0;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -1829,13 +1829,13 @@
 .vd-session__bar {
   position: relative;
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--line-2);
 }
 .vd-session__bar span {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--accent);
 }
 .vd-session__bar i {
@@ -1873,7 +1873,7 @@
   margin: 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   overflow: hidden;
 }
 .vd-tiles > div {
@@ -2017,7 +2017,7 @@
 }
 .vd-note--caveat {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   color: var(--warn-ink);
@@ -2060,7 +2060,7 @@
 .sv__ticker .sv__px b {
   padding: 0 6px;
   margin-right: -6px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .sv__tk-call {
   display: grid;
@@ -2077,7 +2077,7 @@
   align-items: center;
   padding: 5px 12px;
   border: 1.5px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -2173,7 +2173,7 @@
   margin-top: 12px;
   padding: 10px 12px 8px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ic__date {
@@ -2306,7 +2306,7 @@
   padding: 0;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .vd-log li {
   display: grid;
@@ -2396,7 +2396,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line-2);
   border-left: 4px solid var(--ink-3);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
 }
 .aip--long {
@@ -2431,7 +2431,7 @@
   margin-top: 10px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .aip__checks summary {
@@ -2454,7 +2454,7 @@
 }
 .ai-list--risk {
   padding: 10px 12px 10px 28px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   color: var(--warn-ink);
@@ -2471,7 +2471,7 @@
   margin-top: 10px;
   padding: 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--f-code);
@@ -2606,7 +2606,7 @@
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--ink-3);
 }
 .mk__bar i.is-up {
@@ -2682,7 +2682,7 @@
   margin-bottom: 14px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
 }
 .scr__status.is-ready {
@@ -2742,7 +2742,7 @@
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -2779,7 +2779,7 @@
   min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -2801,7 +2801,7 @@
   max-height: 70vh;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .scr__table {
   min-width: 720px;
@@ -2838,7 +2838,7 @@
 .vd-early {
   margin-top: 12px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   border: 1px solid var(--warn-line);
   background: var(--warn-bg);
   color: var(--warn-ink);
@@ -2924,7 +2924,7 @@
   margin-top: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ob--off {
@@ -2984,7 +2984,7 @@
   gap: 6px;
   min-height: 24px;
   padding: 2px 8px;
-  border-radius: 5px;
+  border-radius: var(--rd-3);
   font-size: var(--t-small);
   overflow: hidden;
 }
@@ -3032,16 +3032,16 @@
   font-weight: 600;
 }
 .ob__row--bid .ob__p {
-  color: var(--up);
+  color: var(--up-ink); /* on the quantity bar's tint: 4.5:1 or better */
 }
 .ob__row--ask .ob__p {
-  color: var(--down);
+  color: var(--down-ink);
 }
 .ob__bar {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 5px;
+  border-radius: var(--rd-3);
 }
 .ob__row--bid .ob__bar {
   right: 0;
@@ -3091,7 +3091,7 @@
 .ob__alert {
   margin-top: 10px !important;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   border: 1px solid var(--warn-line);
   background: var(--warn-bg);
   color: var(--warn-ink);
@@ -3126,7 +3126,7 @@
   position: relative;
   height: 10px;
   margin-top: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   overflow: hidden;
 }
@@ -3181,7 +3181,7 @@
   display: grid;
   place-items: center;
   border: 1px dashed var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-small);
   color: var(--ink-3);
 }
@@ -3208,7 +3208,7 @@
 .ob__lean {
   margin-top: 12px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line-2);
   background: var(--surface-2);
 }
@@ -3232,7 +3232,7 @@
 }
 .ob__chip {
   padding: 1px 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   border: 1px solid var(--line-2);
   font-size: var(--t-tag);
   font-weight: 600;
@@ -3264,7 +3264,7 @@
 .cp {
   margin: 0 0 10px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line-2);
   background: var(--surface);
 }
@@ -3304,7 +3304,7 @@
   min-height: 28px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface-2, var(--surface));
   color: var(--ink-2);
   font: inherit;
@@ -3328,7 +3328,7 @@
   margin: 8px 0 0 !important;
   padding: 8px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   font-size: var(--t-base);
   line-height: 1.45;
 }
@@ -3365,7 +3365,7 @@
 .cp__box {
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   font-size: var(--t-small);
   line-height: 1.45;
   color: var(--ink-2);
@@ -3415,7 +3415,7 @@
   display: inline-block;
   margin-right: 8px;
   padding: 1px 8px;
-  border-radius: 7px;
+  border-radius: var(--rd-4);
   background: var(--ink-3);
   color: var(--on-solid);
   font-size: var(--t-small);
@@ -3449,7 +3449,7 @@
 .cp__caution {
   margin-top: 8px !important;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   border: 1px solid var(--warn-line);
   background: var(--warn-bg);
   color: var(--warn-ink);
@@ -3691,7 +3691,7 @@
   gap: 2px;
   max-width: 230px;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   border: 1px solid var(--line-2);
   background: var(--surface);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
@@ -3724,7 +3724,7 @@
   width: 14px;
   height: 8px;
   margin-right: 6px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   vertical-align: middle;
 }
 .db-key--price {
@@ -3797,7 +3797,7 @@
   width: 20px;
   height: 20px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-style: normal;
   font-size: var(--t-mid);
   color: var(--ink-2);
@@ -3846,11 +3846,11 @@
 /* rounded at the data end, square where it meets the zero line */
 .db-bar__fill.is-pos {
   background: var(--viz-pos);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
 }
 .db-bar__fill.is-neg {
   background: var(--viz-neg);
-  border-radius: 4px 0 0 4px;
+  border-radius: var(--rd-2) 0 0 var(--rd-2);
 }
 .db-bar__val {
   position: absolute;
@@ -3863,11 +3863,11 @@
 .db-detail > td {
   padding: 4px 10px 16px;
   background: var(--surface-2);
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 var(--rd-5) var(--rd-5);
 }
 .db-detail .db-calls {
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .db-calls :is(th, td) {
   white-space: nowrap;
@@ -3903,7 +3903,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   font-size: var(--t-base);
   line-height: 1.45;
 }
@@ -4063,7 +4063,7 @@
   position: relative;
   padding: 10px 12px 10px 40px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-mid);
   line-height: 1.5;
 }
@@ -4086,7 +4086,7 @@
   margin: 10px 0;
   padding: 10px 12px;
   border-left: 3px solid var(--up);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--up-bg);
   font-size: var(--t-mid);
 }

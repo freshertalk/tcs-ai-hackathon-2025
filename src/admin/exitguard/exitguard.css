@@ -58,7 +58,7 @@
   padding: 10px 14px 0;
   border: 1px solid var(--line-2, var(--line, #ddd));
   border-top: 3px solid var(--accent-2, var(--accent, #c73a0e));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface, #fff);
   color: var(--ink, #444);
   box-shadow: 0 20px 44px -20px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.1);
@@ -127,7 +127,7 @@
 .xg-left {
   padding: 1px 8px;
   border: 1px solid var(--line-2, #ddd);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: var(--ink, #444);
@@ -143,14 +143,14 @@
   height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink-2, #555);
   cursor: pointer;
 }
 .xg-icon:hover {
   border-color: var(--line-2, #ddd);
-  background: var(--surface-2, #fafafb);
+  background: var(--surface-2, #ffffff);
 }
 .xg-icon:focus-visible,
 .xg-chip:focus-visible {
@@ -183,7 +183,7 @@
   margin-left: 2px;
   padding: 1px 6px;
   border: 1px solid var(--line-2, #ddd);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -304,7 +304,7 @@
 .xg-more summary:focus-visible {
   outline: 2px solid var(--accent, #0059c1);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .xg-more > * + * {
   margin-top: 6px;
@@ -333,7 +333,7 @@
 .xg-flag {
   padding: 6px 8px;
   border: 1px solid color-mix(in srgb, var(--warn, #ff8f00) 50%, var(--line, #eee));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--warn, #ff8f00) 10%, var(--surface, #fff));
   color: var(--ink, #444);
   font-size: 12px;
@@ -401,7 +401,7 @@
   min-height: 40px;
   padding: 4px 14px;
   border: 1px solid var(--accent-2, var(--accent, #c73a0e));
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface, #fff);
   color: var(--ink, #444);
   box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.5);
@@ -469,7 +469,7 @@
   align-items: center;
   padding: 2px 10px;
   border: 1px solid var(--line-2, #ddd);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   color: var(--ink-2, #555);
   font-size: 12px;
 }
@@ -506,7 +506,7 @@
   min-height: 36px;
   padding: 4px 8px;
   border: 1px solid var(--line-2, #ddd);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface, #fff);
   color: var(--ink, #444);
   font: inherit;
@@ -567,8 +567,8 @@
 .xgc__stats div {
   padding: 8px 10px;
   border: 1px solid var(--line, #eee);
-  border-radius: 8px;
-  background: var(--surface-2, #fafafb);
+  border-radius: var(--rd-4);
+  background: var(--surface-2, #ffffff);
 }
 .xgc__stats dt {
   color: var(--ink-3, #6b6b6b);

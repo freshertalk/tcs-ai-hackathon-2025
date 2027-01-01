@@ -12,7 +12,7 @@
   max-height: calc(100vh - var(--cg-top, 56px) - 12px);
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.14);
@@ -115,14 +115,14 @@
 .cg-meter__track {
   position: relative;
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--line);
 }
 .cg-meter__track > span {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
 }
 .cg-meter__best {
   background: color-mix(in srgb, var(--up) 28%, transparent);
@@ -166,7 +166,7 @@
   margin: 0;
   padding: 8px 12px;
   border-left: 3px solid var(--cg-tone);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--rd-4) var(--rd-4) 0;
   background: var(--surface-2);
   font-size: var(--t-small);
   font-weight: 600;
@@ -189,7 +189,7 @@
 }
 .cg__past {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-small);
 }
 .cg__past summary {
@@ -230,7 +230,7 @@
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -249,12 +249,12 @@
 .cg .cg__go {
   min-height: 40px;
   border-color: transparent;
-  background: color-mix(in srgb, var(--up-solid, #2e7d32) 92%, #000);
+  background: color-mix(in srgb, var(--up-solid, #2c7f32) 92%, #000);
   color: #fff;
   font-weight: 600;
 }
 .cg .cg__go:hover:not(:disabled) {
-  background: var(--up-solid, #2e7d32);
+  background: var(--up-solid, #2c7f32);
 }
 .cg--red .cg__go {
   background: color-mix(in srgb, var(--down-solid, #b3261e) 92%, #000);
@@ -276,7 +276,7 @@
   min-height: 40px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -336,7 +336,7 @@
   min-height: 30px;
   padding: 3px 12px;
   border: 1px solid color-mix(in srgb, var(--cg-tone) 55%, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -438,7 +438,7 @@
 .adm .gd-empty {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .adm .gd-hero {
@@ -508,7 +508,7 @@
   min-height: 34px;
   padding: 4px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -555,7 +555,7 @@
 .adm .gd-bars i {
   display: block;
   height: 6px;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
 }
 .adm .gd-bars__peak {
   border: 1px solid var(--up);

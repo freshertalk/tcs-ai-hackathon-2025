@@ -141,24 +141,24 @@ export function ChargesBreakdown({ s, parts, manual = [], label = "" }) {
         <div>
           <dt>Realised P&amp;L</dt>
           <dd className={tone(gross)}>{sMoney(gross)}</dd>
-          <small>{trades} trade{trades === 1 ? "" : "s"} closed</small>
+          <dd className="dd-sub"><small>{trades} trade{trades === 1 ? "" : "s"} closed</small></dd>
         </div>
         <div>
           <dt>Charges &amp; taxes</dt>
           <dd>{money(-total)}</dd>
-          <small>{gross > 0 ? `${pct((total / gross) * 100)} of the realised profit` : "on every trade"}</small>
+          <dd className="dd-sub"><small>{gross > 0 ? `${pct((total / gross) * 100)} of the realised profit` : "on every trade"}</small></dd>
         </div>
         <div>
           <dt>Net realised P&amp;L</dt>
           <dd className={tone(net)}>{sMoney(net)}</dd>
-          <small>{other ? "after every charge, with other credits & debits" : "after every charge"}</small>
+          <dd className="dd-sub"><small>{other ? "after every charge, with other credits & debits" : "after every charge"}</small></dd>
         </div>
         <div>
           <dt>Taxes · fees</dt>
           <dd>
             {money(taxes)} <span className="jl-dim">·</span> {money(fees)}
           </dd>
-          <small>STT, GST, stamp duty · brokerage, exchange, SEBI, DP</small>
+          <dd className="dd-sub"><small>STT, GST, stamp duty · brokerage, exchange, SEBI, DP</small></dd>
         </div>
       </dl>
 
@@ -537,7 +537,7 @@ export function MonthCalendar({ calendar = [], trips = [], manual = [], fromDay 
           <span key={w}>{w}</span>
         ))}
       </div>
-      <div key={ym} className={`jl-cal__grid ${dir > 0 ? "is-next" : dir < 0 ? "is-prev" : ""}`} role="grid" aria-label={title}>
+      <div key={ym} className={`jl-cal__grid ${dir > 0 ? "is-next" : dir < 0 ? "is-prev" : ""}`} role="group" aria-label={title}>
         {cells.map((k, i) => {
           if (!k) return <span key={`e${i}`} className="jl-cell is-empty" aria-hidden="true" />;
           const c = byDay.get(k);
@@ -550,7 +550,6 @@ export function MonthCalendar({ calendar = [], trips = [], manual = [], fromDay 
             <button
               key={k}
               type="button"
-              role="gridcell"
               className={`jl-cell ${weekend ? "is-weekend" : ""} ${k === today ? "is-today" : ""} ${net === null ? "" : net > 0 ? "is-gain" : net < 0 ? "is-loss" : "is-flat"} ${open === k ? "is-open" : ""}`}
               onClick={() => setOpen(k)}
               aria-label={label}

@@ -41,7 +41,7 @@ export function PaceCard({ p, today, onPick }) {
           <dt>Spent by day {p.day}</dt>
           <dd>{money(p.spent)}</dd>
           {/* each amount stands in its own element, so "Hide amounts" can star it inside a sentence */}
-          <small>
+          <dd className="dd-sub"><small>
             {p.prevSameDay || p.spent ? (
               gap === 0 ? (
                 "the same as last month by now"
@@ -53,17 +53,17 @@ export function PaceCard({ p, today, onPick }) {
             ) : (
               "nothing entered yet"
             )}
-          </small>
+          </small></dd>
         </div>
         <div>
           <dt>Heading for</dt>
           <dd className="ex-figs__soft">{p.projection === null ? "—" : `about ${money(Math.round(p.projection))}`}</dd>
-          <small>{p.projection === null ? "needs an earlier month to judge by" : `today's total plus the usual rest of ${p.basedOn === 1 ? "last month" : `the last ${p.basedOn} months`}`}</small>
+          <dd className="dd-sub"><small>{p.projection === null ? "needs an earlier month to judge by" : `today's total plus the usual rest of ${p.basedOn === 1 ? "last month" : `the last ${p.basedOn} months`}`}</small></dd>
         </div>
         <div>
           <dt>{monthName(p.prevYm)} in all</dt>
           <dd>{money(p.prevTotal)}</dd>
-          <small>
+          <dd className="dd-sub"><small>
             {p.prevTotal ? (
               p.spent > p.prevTotal ? (
                 <>
@@ -75,7 +75,7 @@ export function PaceCard({ p, today, onPick }) {
             ) : (
               "nothing was entered"
             )}
-          </small>
+          </small></dd>
         </div>
       </dl>
       {p.spent > 0 || p.prevTotal > 0 ? <TrendLine rows={rows} prev={prev} prevLabel={monthName(p.prevYm)} onPick={onPick} upTo={today} height={170} /> : <p className="ex-empty">The two lines appear with the first entries.</p>}

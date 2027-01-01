@@ -184,7 +184,7 @@
   stroke: var(--c);
   stroke-width: 22;
   transition: opacity var(--mo-2) var(--mo-ease), stroke-width var(--mo-2) var(--mo-ease);
-  animation: jl-draw 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: jl-draw 0.7s var(--mo-ease) both;
   cursor: pointer;
 }
 .jl-donut__arc:hover {
@@ -251,7 +251,7 @@
   margin-left: 4px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-3);
   font-size: var(--t-tag);
 }
@@ -274,7 +274,7 @@
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--c);
   vertical-align: middle;
 }
@@ -306,16 +306,16 @@
 }
 .jl-fall__bar {
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: transparent;
 }
 .jl-fall__bar i {
   display: block;
   height: 100%;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--c, var(--accent));
   transform-origin: left center;
-  animation: jl-grow 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: jl-grow 0.6s var(--mo-ease) both;
 }
 .jl-fall__bar i.is-up {
   background: var(--up);
@@ -471,7 +471,7 @@
   min-width: 24px;
   height: 24px;
   padding: 0 4px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-small);
   font-weight: 600;
@@ -483,7 +483,7 @@
 .jl-cell__v {
   align-self: center;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-small);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -503,7 +503,7 @@
 .jl-cell__m {
   padding: 0 6px;
   border: 1px dashed var(--warn-line, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--warn-bg, transparent);
   color: var(--warn-ink, var(--ink-2));
   font-size: var(--t-tag);
@@ -535,7 +535,7 @@
   z-index: 1500;
   display: flex;
   justify-content: flex-end;
-  background: color-mix(in srgb, #05080d 38%, transparent);
+  background: color-mix(in srgb, #05070f 38%, transparent);
   animation: jl-fade var(--mo-2) var(--mo-ease) both;
 }
 .jl-panel {
@@ -569,7 +569,7 @@
     max-height: 88vh;
     border-left: 0;
     border-top: 1px solid var(--line);
-    border-radius: 14px 14px 0 0;
+    border-radius: var(--rd-6) var(--rd-6) 0 0;
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
     animation-name: jl-rise;
   }
@@ -595,7 +595,7 @@
   display: inline-block;
   padding: 1px 8px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
 }

@@ -11,7 +11,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left-width: 3px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .hz--up {
@@ -47,7 +47,7 @@
   gap: 4px;
   padding: 2px 10px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   font-size: var(--t-small);
   font-weight: 700;
@@ -65,7 +65,7 @@
   margin-left: auto;
   padding: 3px 10px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;
@@ -96,7 +96,7 @@
   min-width: 0;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .hz-box small {
@@ -197,7 +197,7 @@
   gap: 5px;
   padding: 2px 9px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   font-size: var(--t-small);
 }
@@ -280,7 +280,7 @@
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .hz-table {
   width: 100%;
@@ -325,7 +325,7 @@
   margin: 0;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   font-size: var(--t-small);
 }
@@ -374,7 +374,7 @@
 /* what the forecaster has learned, folded under the board */
 .hz-lessons {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .hz-lessons > summary {
@@ -412,7 +412,7 @@
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--ink-3);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -479,7 +479,7 @@
   display: inline-block;
   padding: 0 8px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-small);
   font-weight: 700;
   line-height: 1.6;
@@ -513,7 +513,7 @@
   margin: 8px 0 0;
   padding: 6px 10px 6px 26px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);

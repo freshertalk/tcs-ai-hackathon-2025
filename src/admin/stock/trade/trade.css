@@ -49,7 +49,7 @@
 /* ---- the switch bar */
 .tr-switchbar {
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line-2);
   background: var(--surface);
   display: grid;
@@ -118,7 +118,7 @@
   min-height: 40px;
   padding: 6px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -169,7 +169,7 @@
 }
 .tr-note {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   font-size: var(--t-mid);
   color: var(--ink-2);
@@ -198,7 +198,7 @@
   width: min(560px, 100%);
   max-height: calc(100vh - 32px);
   overflow: auto;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
@@ -264,7 +264,7 @@
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: rgba(255, 255, 255, 0.35);
   cursor: pointer;
   position: relative;
@@ -366,7 +366,7 @@
 .tr-tiles > div {
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .tr-tiles dt {
@@ -440,7 +440,7 @@
 .tr-prod {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-tag);
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -458,7 +458,7 @@
 .tr-side-tag {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-tag);
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -555,7 +555,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left-width: 4px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .tr-advice > li.is-exit,
 .tr-advice > li.is-trim {
@@ -589,7 +589,7 @@
 .tr-act {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-tag);
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -618,7 +618,7 @@
 .tr-audit {
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .tr-audit summary {
@@ -767,7 +767,7 @@
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   font-size: var(--t-mid);
   cursor: pointer;
@@ -792,7 +792,7 @@
 }
 .rs-progress__bar {
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   overflow: hidden;
 }
@@ -850,7 +850,7 @@
 .rs-bias {
   display: inline-block;
   padding: 2px 10px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-tag);
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -880,7 +880,7 @@
 }
 .rs-levels span {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-small);
   font-variant-numeric: tabular-nums;
   background: var(--surface-2);
@@ -906,7 +906,7 @@
 }
 .rs-scen li {
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   font-size: var(--t-mid);
 }
@@ -933,7 +933,7 @@
 }
 .rs-plan > div {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   border: 1px solid var(--line);
 }
 .rs-plan dt {
@@ -1011,7 +1011,7 @@
 }
 .rg__lock {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--down);
   color: #fff;
   font-size: var(--t-mid);
@@ -1026,7 +1026,7 @@
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .rg-gauge__top {
@@ -1042,7 +1042,7 @@
 }
 .rg-gauge__bar {
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   overflow: hidden;
 }
@@ -1075,7 +1075,7 @@
   margin-left: 6px;
   padding: 1px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-small);
   font-weight: 600;
   color: var(--ink-2);
@@ -1183,7 +1183,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   font-size: var(--t-tag);
   color: var(--ink-3);
 }
@@ -1196,7 +1196,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   padding: 0;
   border: 1px solid transparent;
   font: inherit;
@@ -1221,7 +1221,7 @@
   min-width: 18px;
   height: 16px;
   padding: 0 3px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   line-height: 1;
 }
 .jr-cal__d.is-up .jr-cal__n,
@@ -1257,7 +1257,7 @@
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   font-size: var(--t-small);
 }
@@ -1281,7 +1281,7 @@
   display: grid;
   gap: 1px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .jr-cal__tip dt {
@@ -1338,7 +1338,7 @@
 .jr-bd__bar i {
   display: block;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
 }
 .jr-bd__bar i.is-up {
   background: var(--up);
@@ -1356,7 +1356,7 @@
   display: inline-block;
   margin: 0 4px 2px 0;
   padding: 1px 7px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--t-tag);
@@ -1370,7 +1370,7 @@
   display: grid;
   gap: 10px;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .jr-tag__m {
@@ -1495,7 +1495,7 @@
 }
 .bh-phases__bar i {
   min-width: 3px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--neutral-bar);
 }
 .bh-phases__bar i.is-uptrend {
@@ -1561,7 +1561,7 @@
 .bh-chip {
   display: inline-block;
   padding: 2px 10px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-small);
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -1588,7 +1588,7 @@
   margin: 0;
   padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .bh-plan.is-bad {
   border-color: var(--down-line);
@@ -1617,7 +1617,7 @@
   gap: 10px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   animation: tr-reveal var(--mo-2) var(--mo-ease) both;
 }
@@ -1664,7 +1664,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .tr-pre dt {
   font-size: var(--t-small);
@@ -1698,7 +1698,7 @@
   padding: 12px 14px;
   border: 1px solid var(--warn-line);
   border-left: 4px solid var(--warn);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   font-size: var(--t-mid);
@@ -1745,7 +1745,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--ink-3);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .dir--up {
@@ -1782,7 +1782,7 @@
   position: relative;
   width: 120px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--neutral-bar);
   overflow: hidden;
 }
@@ -1790,7 +1790,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   background: var(--accent);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .dir__top small,
 .dir__inv,
@@ -1844,7 +1844,7 @@
   width: 100%;
   padding: 4px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: none;
   color: var(--ink);
   font: inherit;
@@ -1906,7 +1906,7 @@
   margin: 0 0 8px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 /* ------------------------------------------- the journal's periods and analytics (JournalPeriods.jsx) */
@@ -1929,7 +1929,7 @@
 .jp-sel select {
   padding: 4px 11px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -1969,7 +1969,7 @@
 .jp-since input {
   padding: 5px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -2124,7 +2124,7 @@
   min-width: 40px;
   height: 30px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   text-align: center;
 }
@@ -2150,7 +2150,7 @@
 }
 .jp-heat td button:hover {
   outline: 2px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .jp-heat td span {
   color: var(--ink-3);
@@ -2216,7 +2216,7 @@
 .jp-gaps {
   padding: 10px 12px;
   border: 1px dashed color-mix(in srgb, var(--down) 45%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .jp-gaps h4 {
   margin-bottom: 4px;
@@ -2242,7 +2242,7 @@
   gap: 4px;
   padding: 22px 16px;
   border: 2px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
   text-align: center;
   cursor: pointer;
@@ -2287,7 +2287,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--ink-3);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .jp-queue li.is-done {
@@ -2320,14 +2320,14 @@
 .jp-bar__p {
   display: block;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   overflow: hidden;
 }
 .jp-bar__p i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #fff));
   transition: width var(--mo-3) var(--mo-ease);
 }
@@ -2364,7 +2364,7 @@
 .jp-heat__v {
   display: inline-block;
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   color: var(--ink);
 }
@@ -2384,7 +2384,7 @@
   max-width: 100%;
   padding: 3px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   flex-wrap: wrap;
 }
@@ -2396,7 +2396,7 @@
   min-height: 34px;
   padding: 0 14px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -2471,7 +2471,7 @@
   min-height: 32px;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -2485,7 +2485,7 @@
 .t10-progress i {
   display: block;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--accent);
   transition: width var(--mo-3) var(--mo-ease);
 }
@@ -2510,7 +2510,7 @@
   min-height: 26px;
   padding: 0 9px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -2524,7 +2524,7 @@
   margin: 0;
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--accent-soft);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -2605,7 +2605,7 @@
 .t10-move.is-new {
   padding: 0 4px;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   color: var(--ink);
 }
 .t10-sector {
@@ -2619,7 +2619,7 @@
   gap: 4px;
   padding: 1px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 700;
   white-space: nowrap;
@@ -2637,7 +2637,7 @@
   display: block;
   width: 72px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--line);
   overflow: hidden;
 }
@@ -2712,7 +2712,7 @@
 .t10-data div {
   padding: 5px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .t10-data dt {
@@ -2749,7 +2749,7 @@
   gap: 1px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .t10-rec__kpis span {

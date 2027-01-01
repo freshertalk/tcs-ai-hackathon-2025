@@ -56,7 +56,7 @@
   min-width: 0;
   padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface-2, var(--surface));
   font-size: var(--t-small);
   line-height: 1.45;
@@ -107,7 +107,7 @@
   gap: 3px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .apx-sc--entry {
@@ -138,7 +138,7 @@
   display: inline-block;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 700;
   line-height: 18px;
@@ -189,7 +189,7 @@
   gap: 4px;
   padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .apx-prop.is-new {
@@ -279,7 +279,7 @@
   gap: 2px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   font-size: var(--t-small);
 }
@@ -316,7 +316,7 @@
   min-height: 38px;
   padding: 6px 10px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink);
   font: inherit;

@@ -23,7 +23,7 @@
   max-width: 100%;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   font-size: var(--t-mid);
   color: var(--ink-2);
@@ -65,7 +65,7 @@
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ais-card h2 {
@@ -104,7 +104,7 @@
   height: 38px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -145,7 +145,7 @@
   gap: 8px 12px;
   padding: 10px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
 }
 .ais-default-name {
@@ -178,7 +178,7 @@
 }
 .ais-rec {
   padding: 2px 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--accent-soft);
   color: var(--ink);
   font-style: normal;
@@ -238,7 +238,7 @@
   min-height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -256,7 +256,7 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--paper);
   color: var(--ink-3);
   font: inherit;
@@ -283,7 +283,7 @@
 }
 .ais-chip small {
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--accent);
   color: var(--on-accent, #fff);
   font-size: var(--t-tag);
@@ -387,7 +387,7 @@
   margin-left: 6px;
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--up) 45%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--up) 10%, var(--surface));
   color: var(--ink);
   font-size: var(--t-tag);
@@ -440,21 +440,21 @@
 .aiu-g--review { background: var(--u6); }
 .aiu-g--learning { background: var(--u7); }
 .aiu-g--kundali { background: var(--u8); }
-.aiu-mark { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: 3px; }
+.aiu-mark { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: var(--rd-2); }
 .aiu small { color: var(--ink-3); font-size: var(--t-small); font-weight: 400; }
 .aiu-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .aiu-head h2 { font-size: var(--t-title); }
 .aiu-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.aiu-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
-.aiu-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-mid); cursor: pointer; }
+.aiu-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: var(--rd-5); background: var(--surface-2); }
+.aiu-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--rd-4); background: none; color: var(--ink-2); font: inherit; font-size: var(--t-mid); cursor: pointer; }
 .aiu-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
-.aiu-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; }
+.aiu-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--rd-5); }
 .aiu-tile { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 14px; }
 .aiu-tile + .aiu-tile { border-left: 1px solid var(--line); }
 .aiu-tile > span:first-child { color: var(--ink-2); font-size: var(--t-small); }
 .aiu-tile > b { color: var(--ink); font-size: var(--t-large); font-weight: 600; line-height: 1.25; }
-.aiu-meter { display: block; height: 5px; margin: 3px 0; border-radius: 3px; background: color-mix(in srgb, var(--u1) 18%, var(--surface)); overflow: hidden; }
-.aiu-meter i { display: block; height: 100%; border-radius: 3px; background: var(--u1); }
+.aiu-meter { display: block; height: 5px; margin: 3px 0; border-radius: var(--rd-2); background: color-mix(in srgb, var(--u1) 18%, var(--surface)); overflow: hidden; }
+.aiu-meter i { display: block; height: 100%; border-radius: var(--rd-2); background: var(--u1); }
 .aiu-meter.is-near i { background: var(--warn-line, #e0a030); }
 .aiu-meter.is-full i { background: var(--down); }
 .aiu-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: var(--t-small); }
@@ -470,17 +470,17 @@
 .aiu-col { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; }
 .aiu-col > span { display: flex; flex-direction: column-reverse; gap: 2px; width: clamp(1px, 76%, 24px); }
 .aiu-col > span i { display: block; }
-.aiu-col > span i:last-child { border-radius: 4px 4px 0 0; }
+.aiu-col > span i:last-child { border-radius: var(--rd-2) var(--rd-2) 0 0; }
 .aiu-col:hover, .aiu-col:focus-visible, .aiu-col.is-on { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .aiu-col.is-off > span { opacity: 0.4; }
-.aiu-tip { position: absolute; z-index: 3; top: 0; display: grid; gap: 2px; min-width: 168px; margin-left: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 16%); color: var(--ink-2); font-size: var(--t-small); pointer-events: none; }
+.aiu-tip { position: absolute; z-index: 3; top: 0; display: grid; gap: 2px; min-width: 168px; margin-left: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--rd-4); background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 16%); color: var(--ink-2); font-size: var(--t-small); pointer-events: none; }
 .aiu-tip.is-left { margin-left: -14px; transform: translateX(-100%); }
 .aiu-tip > b { color: var(--ink); font-size: var(--t-lead); }
 .aiu-tip > span { display: flex; align-items: center; white-space: nowrap; }
 .aiu-tip em { margin-left: auto; padding-left: 14px; color: var(--ink); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .aiu-x { display: flex; margin: 6px 0 0 46px; height: 16px; }
 .aiu-x small { flex: 1 1 0; display: flex; justify-content: center; min-width: 0; white-space: nowrap; overflow: visible; }
-.aiu-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: var(--t-mid); }
+.aiu-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 8px 12px; border-radius: var(--rd-4); background: var(--surface-2); color: var(--ink-2); font-size: var(--t-mid); }
 .aiu-scope > :last-child { margin-left: auto; }
 .aiu-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
 .aiu-box { display: grid; align-content: start; gap: 8px; min-width: 0; }
@@ -490,16 +490,16 @@
 .aiu-rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: var(--t-mid); }
 .aiu-rank__n { color: var(--ink); overflow-wrap: anywhere; }
 .aiu-rank b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.aiu-rank__bar { grid-column: 1 / -1; display: flex; gap: 2px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
-.aiu-rank__bar i:last-child { border-radius: 0 4px 4px 0; }
+.aiu-rank__bar { grid-column: 1 / -1; display: flex; gap: 2px; height: 8px; border-radius: var(--rd-2); background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
+.aiu-rank__bar i:last-child { border-radius: 0 var(--rd-2) var(--rd-2) 0; }
 .aiu-rank small { grid-column: 1 / -1; }
 .aiu-hours { display: flex; align-items: flex-end; gap: 2px; height: 128px; }
 .aiu-hours > span { flex: 1 1 0; display: grid; justify-items: center; min-width: 0; }
-.aiu-hours i { width: min(24px, 90%); border-radius: 4px 4px 0 0; background: var(--u1); }
+.aiu-hours i { width: min(24px, 90%); border-radius: var(--rd-2) var(--rd-2) 0 0; background: var(--u1); }
 .aiu-hours em { color: var(--ink); font-size: var(--t-small); font-style: normal; font-weight: 600; white-space: nowrap; }
 .aiu-hours small { height: 18px; padding-top: 3px; border-top: 1px solid var(--line); width: 100%; display: flex; justify-content: center; white-space: nowrap; }
 .aiu-detail { display: grid; justify-items: start; gap: 8px; }
-.aiu-scroll { width: 100%; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.aiu-scroll { width: 100%; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: var(--rd-4); }
 .aiu-scroll > p { padding: 0 12px 10px; }
 .aiu-table { width: 100%; border-collapse: collapse; font-size: var(--t-mid); font-variant-numeric: tabular-nums; }
 .aiu-table th, .aiu-table td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
@@ -563,7 +563,7 @@
   position: relative;
   width: 60px;
   height: 32px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--ink-3);
   transition: background 0.15s ease;
 }
@@ -594,7 +594,7 @@
 .adm .aim__switch:focus-visible {
   outline: 2px solid var(--focus, var(--ink));
   outline-offset: 3px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 @media (prefers-reduced-motion: reduce) {
   .aim__switch i,
@@ -621,14 +621,14 @@
 }
 .aic-bar {
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--line);
   overflow: hidden;
 }
 .aic-bar i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--up, #16a34a);
 }
 .aic.is-over .aic-bar i {
@@ -650,7 +650,7 @@
   min-height: 38px;
   padding: 4px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: inherit;
   font: inherit;

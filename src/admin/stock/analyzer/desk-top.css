@@ -10,7 +10,7 @@
   position: relative;
   display: block;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: linear-gradient(90deg, color-mix(in srgb, #df514c 45%, var(--surface-2)), var(--surface-2) 45% 55%, color-mix(in srgb, #4caf50 45%, var(--surface-2)));
 }
 .mkv-tide__zero {
@@ -28,7 +28,7 @@
   height: 11px;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  background: #8c96a3;
+  background: #8a94a3;
   transform: translate(-50%, -50%);
 }
 .mkv-tide__dot.is-up {
@@ -45,14 +45,14 @@
   grid-column: 1 / -1;
   height: 3px;
   margin-top: 3px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--surface-2);
 }
 .mkv-move i {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 .mkv-move i.is-up {
   background: #4caf50;
@@ -117,7 +117,7 @@
   margin: 10px 0 4px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   font-size: var(--t-small);
   min-width: 0;
@@ -142,14 +142,14 @@
 .mcv__track {
   position: relative;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .mcv__band {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   opacity: 0.85;
 }
 .mcv__band.is-day {
@@ -209,7 +209,7 @@
 .mcv__key {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 @media (max-width: 520px) {
   .mcv__row {

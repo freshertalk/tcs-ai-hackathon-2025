@@ -108,7 +108,7 @@ export function PnlSummary({ s, unrealised, period = null, other = null }) {
     <div className="zp-fig" data-tip={tip}>
       <dt>{label}</dt>
       <dd className={cls}>{value}</dd>
-      {sub && <small>{sub}</small>}
+      {sub && <dd className="dd-sub"><small>{sub}</small></dd>}
     </div>
   );
   return (

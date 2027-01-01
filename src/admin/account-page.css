@@ -14,7 +14,7 @@
   align-items: center;
   padding: 18px 20px;
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface) 65%);
 }
 .acp-hero .acm-av {
@@ -58,7 +58,7 @@
 .acp-role {
   padding: 1px 10px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
 }
@@ -98,7 +98,7 @@
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .acp-card--wide {

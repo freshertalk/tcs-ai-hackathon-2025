@@ -104,12 +104,12 @@ test("on a wide screen it starts open: each stock is a link to its Desk with its
   render(<Skyline items={ITEMS} hrefOf={hrefOf} />);
   const region = screen.getByRole("region", { name: "This group in 3D" });
   expect(region.textContent).toContain("1 up · 1 down · tallest tower 2.40%");
-  const sbin = screen.getByRole("link", { name: "SBIN: ₹812.40, +1.20% today. Open SBIN on the Desk." });
+  const sbin = screen.getByRole("link", { name: "SBIN +1.20% today, ₹812.40. Open SBIN on the Desk." });
   expect(sbin.getAttribute("href")).toBe("/vdesk/stock-report?s=SBIN");
-  expect(sbin.textContent).toBe("SBIN+1.20%");
+  expect(sbin.textContent).toBe("SBIN +1.20%");
   expect(sbin.querySelector(".mo-sky__chg").className).toContain("is-up");
-  expect(screen.getByRole("link", { name: /INFY: ₹1,510\.00, -2\.40% today/ }).querySelector(".mo-sky__chg").className).toContain("is-down");
-  expect(screen.getByRole("link", { name: /ITC: no price yet/ }).textContent).toBe("ITC—");
+  expect(screen.getByRole("link", { name: /INFY -2\.40% today, ₹1,510\.00/ }).querySelector(".mo-sky__chg").className).toContain("is-down");
+  expect(screen.getByRole("link", { name: /ITC — no price yet/ }).textContent).toBe("ITC —");
   expect(region.querySelector("canvas").getAttribute("aria-label")).toMatch(/Most up: SBIN/);
   expect(region.querySelector(".mo-sky__city").style.getPropertyValue("--mo-row")).toBe(`${ROW_H}px`);
 });
@@ -122,7 +122,7 @@ test("the towers are redrawn only when something a tower shows has changed", () 
   expect(rev()).toBe(first);
   rerender(<Skyline items={ITEMS.map((x) => (x.symbol === "SBIN" ? { ...x, changePct: 1.5 } : x))} hrefOf={hrefOf} />);
   expect(rev()).not.toBe(first);
-  expect(screen.getByRole("link", { name: /SBIN: ₹812\.40, \+1\.50% today/ })).toBeTruthy(); // the text changed in the same render
+  expect(screen.getByRole("link", { name: /SBIN \+1\.50% today, ₹812\.40/ })).toBeTruthy(); // the text changed in the same render
 });
 
 test("the width the canvas reports sets how many towers a street holds", () => {
@@ -155,7 +155,7 @@ test("Hide folds it away and the choice is remembered; a narrow screen starts fo
 test("indices are not links (they have no Desk page of their own) but can still be focused for their figures", () => {
   render(<Skyline items={[{ symbol: "NIFTY MIDCAP 100", changePct: 0.52, last: 61240.5 }]} wide />);
   expect(screen.queryByRole("link")).toBeNull();
-  const cell = screen.getByLabelText("NIFTY MIDCAP 100: ₹61,240.50, +0.52% today");
+  const cell = screen.getByLabelText("NIFTY MIDCAP 100 +0.52% today, ₹61,240.50");
   expect(cell.getAttribute("tabindex")).toBe("0");
 });
 

@@ -67,7 +67,7 @@ html.tai-lock body {
 .tai-skel li {
   height: 30px;
   margin: 6px 4px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: linear-gradient(90deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 40%, var(--line)), var(--surface-2));
   background-size: 200% 100%;
   animation: tai-skel 1.2s linear infinite;
@@ -81,7 +81,7 @@ html.tai-lock body {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   transition: background var(--mo-2) var(--mo-ease);
 }
 .tai-item:hover {
@@ -120,7 +120,7 @@ html.tai-lock body {
   padding: 5px;
   margin-right: 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
@@ -137,7 +137,7 @@ html.tai-lock body {
   margin: 2px 0;
   padding: 6px 8px;
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-mid);
@@ -151,7 +151,7 @@ html.tai-lock body {
   min-width: 150px;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
   animation: tai-pop var(--mo-2) var(--mo-ease);
@@ -162,7 +162,7 @@ html.tai-lock body {
   gap: 8px;
   padding: 7px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink);
   font-size: var(--t-mid);
@@ -206,7 +206,7 @@ html.tai-lock body {
   max-width: min(520px, 60vw);
   padding: 5px 9px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink);
   font-size: var(--t-base);
@@ -238,7 +238,7 @@ html.tai-lock body {
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink-2);
   cursor: pointer;
@@ -335,7 +335,7 @@ html.tai-lock body {
   min-height: 44px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -363,7 +363,7 @@ html.tai-lock body {
   margin: 6px 0 0;
   padding: 6px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--accent);
   font: inherit;
@@ -414,7 +414,7 @@ html.tai-lock body {
   position: absolute;
   inset: -1px;
   z-index: -1;
-  border-radius: 23px;
+  border-radius: var(--rd-8);
   background: var(--accent);
   opacity: 0;
   transition: opacity var(--mo-3) var(--mo-ease);
@@ -432,10 +432,10 @@ html.tai-lock body {
 }
 .tai-comp--big {
   padding: 14px 12px 10px 18px;
-  border-radius: 26px;
+  border-radius: var(--rd-8);
 }
 .tai-comp--big::before {
-  border-radius: 27px;
+  border-radius: var(--rd-8);
 }
 .tai-comp textarea {
   width: 100%;
@@ -525,7 +525,7 @@ html.tai-lock body {
 .tai-q {
   max-width: min(620px, 88%);
   padding: 10px 15px;
-  border-radius: 18px 18px 4px 18px;
+  border-radius: var(--rd-7) var(--rd-7) var(--rd-2) var(--rd-7);
   background: var(--surface-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -541,7 +541,7 @@ html.tai-lock body {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--accent);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-base);
@@ -655,7 +655,7 @@ html.tai-lock body {
   gap: 1px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface-2) 70%, var(--surface)));
   animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
@@ -678,7 +678,7 @@ html.tai-lock body {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
 }
@@ -695,7 +695,7 @@ html.tai-lock body {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   font-size: 1.1rem;
 }
@@ -724,7 +724,7 @@ html.tai-lock body {
 .tai-conf i {
   width: 16px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--line);
 }
 .tai-conf i.is-on {
@@ -741,7 +741,7 @@ html.tai-lock body {
   display: grid;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line);
   border-left: 4px solid var(--ink-3);
   background: var(--surface);
@@ -893,7 +893,7 @@ html.tai-lock body {
   gap: 8px;
   padding: 10px 12px;
   border: 1px dashed var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   color: var(--ink-2);
   font-size: var(--t-mid);
 }
@@ -905,7 +905,7 @@ html.tai-lock body {
 .tai-err {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--down) 12%, transparent);
   color: var(--down);
 }
@@ -982,7 +982,7 @@ h5.md-h {
   margin: 0;
   padding: 6px 14px;
   border-left: 3px solid var(--accent);
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--rd-5) var(--rd-5) 0;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--ink-2);
 }
@@ -995,7 +995,7 @@ h5.md-h {
   margin: 0;
   padding: 12px;
   overflow-x: auto;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   font-size: var(--t-small);
 }
@@ -1008,7 +1008,7 @@ h5.md-h {
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .md-table table {
@@ -1166,7 +1166,7 @@ h5.md-h {
   padding: 6px;
   list-style: none;
   border: 1px solid var(--line-2);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
 }
@@ -1178,7 +1178,7 @@ h5.md-h {
   min-height: 36px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -1208,7 +1208,7 @@ h5.md-h {
   width: min(360px, calc(100vw - 24px));
   padding: 14px;
   border: 1px solid var(--line-2);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
   color: var(--ink);
@@ -1234,7 +1234,7 @@ h5.md-h {
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -1299,7 +1299,7 @@ h5.md-h {
 .tai-comp {
   gap: 6px;
   padding: 12px 12px 10px 16px;
-  border-radius: 26px;
+  border-radius: var(--rd-8);
 }
 .tai-comp textarea,
 .tai-comp textarea:focus,
@@ -1362,7 +1362,7 @@ h5.md-h {
   max-width: 100%;
   padding: 6px 8px 6px 6px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
   animation: tai-rise var(--mo-2) var(--mo-ease) both;
 }
@@ -1370,7 +1370,7 @@ h5.md-h {
   flex: none;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   object-fit: cover;
 }
 .tai-file__ico {
@@ -1379,7 +1379,7 @@ h5.md-h {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: var(--accent);
 }
@@ -1474,7 +1474,7 @@ h5.md-h {
   max-width: 100%;
   padding: 4px 10px 4px 6px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -1521,7 +1521,7 @@ h5.md-h {
 .adm .tai-comp {
   padding: 14px 12px 10px 18px;
   border: 1px solid var(--line-2);
-  border-radius: 24px;
+  border-radius: var(--rd-8);
   background: var(--surface);
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.07);
 }
@@ -1529,7 +1529,7 @@ h5.md-h {
   display: none; /* no animated ring: the card stays calm */
 }
 .adm .tai-comp:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line-2));
+  border-color: var(--accent); /* the card is the field: its edge is the focus mark, 3:1 or better in both themes */
   box-shadow: 0 4px 22px rgba(0, 0, 0, 0.1);
 }
 .adm .tai-comp textarea,

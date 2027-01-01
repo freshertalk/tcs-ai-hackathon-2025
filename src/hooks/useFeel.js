@@ -102,7 +102,7 @@ export function useMagnet(ref) {
       const y = e.clientY - (r.top + r.height / 2);
       if (Math.abs(x) > r.width / 2 + REACH || Math.abs(y) > r.height / 2 + REACH) return rest();
       held = el;
-      el.style.transition = "transform 0.25s cubic-bezier(0.25, 0.1, 0.25, 1)";
+      el.style.transition = "transform 0.25s var(--calm)";
       el.style.transform = `translate(${Math.max(-MOST, Math.min(MOST, x * 0.25)).toFixed(1)}px, ${Math.max(-MOST, Math.min(MOST, y * 0.25)).toFixed(1)}px)`;
       return undefined;
     };
@@ -113,5 +113,18 @@ export function useMagnet(ref) {
       root.removeEventListener("pointerleave", rest);
       rest();
     };
+  }, [ref]);
+}
+
+/** A row of cards that slides sideways (Expertise and Credentials on a phone) is reached with Tab and moved with the arrow keys
+ *  while it slides; where every card fits, it is no stop at all. */
+export function useSlide(ref) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = () => (el.scrollWidth > el.clientWidth + 1 ? el.setAttribute("tabindex", "0") : el.removeAttribute("tabindex"));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
   }, [ref]);
 }

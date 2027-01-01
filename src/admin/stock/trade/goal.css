@@ -18,14 +18,14 @@
   display: inline-block;
   width: 38px;
   height: 5px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   overflow: hidden;
 }
 .dg-pill__bar i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--up);
 }
 .dg-pill--up b {
@@ -135,7 +135,7 @@
   align-items: center;
   min-height: 30px;
   padding: 2px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   border: 1px solid var(--line-2);
   background: var(--surface-2);
   font-size: var(--t-tag);
@@ -169,7 +169,7 @@
 }
 .dg__nums div {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .dg__nums dt {
@@ -198,7 +198,7 @@
 .dg__pos li {
   padding: 8px 10px;
   border: 1px solid var(--warn-line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--warn-bg);
   font-size: var(--t-small);
   color: var(--ink);
@@ -222,7 +222,7 @@
   gap: 8px;
   padding: 6px 8px;
   border-left: 3px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -277,7 +277,7 @@
 .dg-bar__track {
   position: relative;
   height: 12px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--down-bg), var(--surface-2) 33%, var(--surface-2) 66%, var(--up-bg));
   border: 1px solid var(--line);
 }
@@ -288,7 +288,7 @@
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
 }
 .dg-bar__fill.is-up {
   background: var(--up);
@@ -330,7 +330,7 @@
   gap: 4px;
   padding: 4px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   font-size: var(--t-small);
   color: var(--ink-2);

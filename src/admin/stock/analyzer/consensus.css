@@ -11,7 +11,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left-width: 3px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .cs--up {
@@ -42,7 +42,7 @@
 .cs-lead {
   padding: 2px 10px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -71,7 +71,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .cs-tile__top {
@@ -110,7 +110,7 @@
   position: relative;
   height: 10px;
   margin: 4px 0 2px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -118,7 +118,7 @@
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .cs-band__now,
@@ -164,7 +164,7 @@
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .cs-parts span {
   color: var(--ink-3);
@@ -192,7 +192,7 @@
   display: inline-block;
   padding: 0 8px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-3);
   font-size: var(--t-tag, var(--t-small));
   font-weight: 700;
@@ -257,7 +257,7 @@
   margin: 0;
   padding: 6px 10px;
   border: 1px solid var(--warn-line, var(--line));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn-bg, transparent);
   color: var(--warn-ink, var(--ink));
   font-size: var(--t-small);

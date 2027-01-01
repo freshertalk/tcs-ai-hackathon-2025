@@ -63,7 +63,7 @@
   right: 0;
   padding: 1px 7px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-tag);
@@ -115,7 +115,7 @@
 .adm .hm.hm--kite .fs-brief .rv-ai {
   margin: 0;
   padding: 18px 20px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .adm .hm.hm--kite .fs-brief .rv-cols {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
@@ -146,7 +146,7 @@
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--side);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--side) 5%, var(--surface));
 }
 .adm .hm.hm--kite .fs-pick.is-long {
@@ -164,7 +164,7 @@
 .adm .hm.hm--kite .fs-pick__side {
   padding: 0 7px;
   border: 1px solid color-mix(in srgb, var(--side) 55%, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--side) 16%, var(--surface));
   color: var(--ink);
   font-size: var(--t-tag);
@@ -197,13 +197,13 @@
   content: "";
   grid-area: 1 / 1;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
 }
 .adm .hm.hm--kite .fs-pick__score i {
   grid-area: 1 / 1;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--side);
 }
 .adm .hm.hm--kite .fs-pick__plan {
@@ -298,7 +298,7 @@
   gap: 12px;
   padding: 16px 18px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 @media (min-width: 760px) {
@@ -362,7 +362,7 @@
   position: relative;
   height: 8px;
   margin: 4px 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, color-mix(in srgb, var(--up-bright) 35%, var(--surface)), var(--surface-2), color-mix(in srgb, var(--down-candle) 35%, var(--surface)));
 }
 .adm .hm.hm--kite .fs-walls__line i {
@@ -441,7 +441,7 @@
 .adm .hm.hm--kite .fs-an__notes li {
   padding: 7px 10px;
   border-left: 3px solid var(--kite-orange, #ff5722);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -471,7 +471,7 @@
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-bottom: 3px solid #b0b7c0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-size: var(--t-small);
 }
 .adm .hm.hm--kite .fs-an__radar li.is-bullish {
@@ -535,7 +535,7 @@
 }
 .fs-heat__tile {
   --t: var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: color-mix(in srgb, var(--t) var(--k, 6%), var(--surface, transparent));
   border: 1px solid color-mix(in srgb, var(--t) 40%, transparent);
 }
@@ -649,7 +649,7 @@
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -671,7 +671,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .adm .hm.hm--kite .fs-ten__row.is-up {

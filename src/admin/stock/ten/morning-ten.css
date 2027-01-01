@@ -31,7 +31,7 @@
 .mt-warn {
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -73,7 +73,7 @@
 .mt-stage {
   padding: 4px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink);
   font-size: var(--t-small);
   font-weight: 600;
@@ -87,7 +87,7 @@
   min-height: 34px;
   padding: 5px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -125,7 +125,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-top: 3px solid var(--t, var(--line-2));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .mt-tiles small {
@@ -209,7 +209,7 @@
   gap: 4px 8px;
   padding: 4px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   color: var(--ink-2);
   font-size: var(--t-small);
 }
@@ -247,7 +247,7 @@
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .mt-card.is-up {
@@ -311,7 +311,7 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .mt-move__fig {
@@ -343,13 +343,13 @@
   position: relative;
   display: block;
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--neutral-bar);
 }
 .mt-meter i {
   display: block;
   height: 100%;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: #387ed1;
 }
 /* the tick: its usual range */
@@ -376,7 +376,7 @@
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   /* the tone is on the words inside, not on the box */
   color: var(--ink-2);
 }
@@ -408,7 +408,7 @@
   display: inline-block;
   padding: 0 7px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
@@ -438,7 +438,7 @@
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 8px 10px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .mt-reads {
@@ -539,7 +539,7 @@
   font-weight: 600;
 }
 .mt-levels li.is-now {
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   color: var(--ink);
   font-weight: 600;
@@ -574,7 +574,7 @@
   gap: 4px 10px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-small);
 }
 .mt-res b {
@@ -652,7 +652,7 @@
   gap: 4px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .mt-bench li > div {
   display: flex;

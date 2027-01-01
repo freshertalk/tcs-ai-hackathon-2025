@@ -55,33 +55,33 @@ export default function GreenDays() {
             <div>
               <dt>Turned red</dt>
               <dd className="is-down">{s.red}</dd>
-              <small>
+              <dd className="dd-sub"><small>
                 {share(s.red)} of green days · <span className="gd-money">{signed(s.redDays.atPeaks)}</span> became <span className="gd-money">{signed(s.redDays.ended)}</span>
-              </small>
+              </small></dd>
             </div>
             <div>
               <dt>Gave back over half</dt>
               <dd>{s.half}</dd>
-              <small>{share(s.half)} of green days</small>
+              <dd className="dd-sub"><small>{share(s.half)} of green days</small></dd>
             </div>
             <div>
               <dt>Kept</dt>
               <dd className="is-up">{s.kept}</dd>
-              <small>
+              <dd className="dd-sub"><small>
                 {share(s.kept)} · {s.keptStreak} in a row now
-              </small>
+              </small></dd>
             </div>
             <div>
               <dt>Usual best time</dt>
               <dd>{s.usualPeakClock || "—"}</dd>
-              <small>on the days you gave it back</small>
+              <dd className="dd-sub"><small>on the days you gave it back</small></dd>
             </div>
             <div>
               <dt>Trades after the best</dt>
               <dd className={toneOf(s.afterBest.net)}>{signed(s.afterBest.net)}</dd>
-              <small>
+              <dd className="dd-sub"><small>
                 {s.afterBest.trades} trades on {s.afterBest.days} of those days
-              </small>
+              </small></dd>
             </div>
           </dl>
           {data.whatIf.length > 0 && (

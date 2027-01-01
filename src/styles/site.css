@@ -20,7 +20,7 @@
   /* type */
   --f-tech: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --f-serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --f-body: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-hi: "Martel", "Nirmala UI", serif;
   --f-hi-body: "Tiro Devanagari Hindi", "Nirmala UI", serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -259,7 +259,7 @@ h4 {
   left: 12px;
   top: -60px;
   z-index: 20000;
-  padding: 10px 16px;
+  padding: 13px 16px;
   border-radius: 10px;
   background: var(--accent);
   color: var(--on-accent);

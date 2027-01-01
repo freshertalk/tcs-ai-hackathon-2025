@@ -12,8 +12,8 @@
   --dp-ink: #1d2733;
   --dp-ink2: #46515d;
   --dp-ink3: #5b6672;
-  --dp-line: #e3e7ec;
-  --dp-soft: #f6f8fa;
+  --dp-line: #e6e9ee;
+  --dp-soft: #f5f5f7;
   --dp-up: #1f7a34;
   --dp-down: #c0302a;
   box-sizing: border-box;
@@ -166,7 +166,7 @@
   margin: 0 3px 3px 0;
   padding: 1px 6px;
   border: 1px solid #f0c9a8;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: #fdf3ea;
   color: #8a3d00;
   font-size: 9px;
@@ -188,7 +188,7 @@
   padding: 0 5px;
   line-height: 1.45;
   border-left: 3px solid #b0b7c0;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--dp-soft);
   color: var(--dp-ink);
   font-size: 9px;
@@ -211,7 +211,7 @@
   display: inline-block;
   min-width: 34px;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: #fdf3ea;
   color: #8a3d00;
   font-weight: 600;
@@ -228,7 +228,7 @@
 /* an open day's trades */
 .dp-detail > td {
   padding: 4px 6px 10px 18px !important;
-  background: #fbfcfd;
+  background: #ffffff;
 }
 .dp-inner {
   width: 100%;
@@ -237,7 +237,7 @@
 }
 .dp-inner th {
   padding: 4px 5px;
-  border-bottom: 1px solid #d5dbe2;
+  border-bottom: 1px solid #d5dae1;
   color: var(--dp-ink3);
   font-size: 8.5px;
   font-weight: 700;

@@ -39,7 +39,7 @@
   min-height: 24px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;

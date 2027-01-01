@@ -18,7 +18,7 @@
 .adm[data-desk="dark"] :is(.rv-ins, .rv-ai) {
   --rv-b: #4a8ae0;
   --rv-c: #e06400;
-  --rv-none: #5d6570;
+  --rv-none: #5b6672;
   --rv-purple: #a259c9;
 }
 :is(.rv-ins, .rv-ai) * {
@@ -45,7 +45,7 @@
 .rv-warn {
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -90,7 +90,7 @@
   gap: 10px 18px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .rv-ins .rv-tile > h4:not(.rv-ins__sub) {
@@ -158,7 +158,7 @@
 .rv-legend i {
   width: 11px;
   height: 11px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .rv-legend b {
   padding-left: 8px;
@@ -239,7 +239,7 @@ button.rv-bars__k:hover {
 .rv-bars__track {
   position: relative;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .rv-bars__track i {
@@ -247,7 +247,7 @@ button.rv-bars__k:hover {
   top: 0;
   bottom: 0;
   left: 0;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--c, var(--rv-b));
 }
 .rv-bars.is-signed .rv-bars__track::after {
@@ -316,7 +316,7 @@ button.rv-bars__k:hover {
   bottom: 0;
   left: 0;
   right: 0;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
 }
 .rv-hist .is-down2 {
   background: #d2332d;
@@ -342,7 +342,7 @@ button.rv-bars__k:hover {
 }
 .rv-pill {
   padding: 2px 10px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   font-weight: 600;
 }
@@ -374,7 +374,7 @@ button.rv-bars__k:hover {
   min-height: 32px;
   padding: 3px 28px 3px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background-color: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -384,7 +384,7 @@ button.rv-bars__k:hover {
   min-height: 32px;
   padding: 4px 16px;
   border: 1px solid var(--accent);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
@@ -422,7 +422,7 @@ button.rv-bars__k:hover {
 .rv-cards li {
   padding: 8px 10px;
   border-left: 4px solid var(--cc);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, var(--cc) 7%, var(--surface));
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -493,7 +493,7 @@ button.rv-bars__k:hover {
   gap: 2px;
   padding: 8px 10px;
   border-left: 4px solid var(--rv-none);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);

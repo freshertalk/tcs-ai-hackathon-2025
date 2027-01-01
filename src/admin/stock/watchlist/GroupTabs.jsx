@@ -95,13 +95,13 @@ export default function GroupTabs({ groups, selected, max, onSelect, onArrange, 
           className="wb-pick__btn"
           aria-haspopup="listbox"
           aria-expanded={open}
-          aria-label={`Watchlist group: ${current ? current.name : "none"}. ${groups.length} groups; press to choose another or change their order`}
+          aria-label={`Group ${current ? current.name : "—"} ${current && current.kind === "own" && current.count ? `${current.count} ` : ""}${groups.length} groups: press to choose another or change their order`}
           onClick={() => setOpen((o) => !o)}
         >
-          <span className="wb-pick__label">Group</span>
+          <span className="wb-pick__label">Group</span>{" "}
           {current && current.active && <i aria-hidden="true" />}
-          <b>{current ? current.name : "—"}</b>
-          {current && current.kind === "own" && <small>{current.count || ""}</small>}
+          <b>{current ? current.name : "—"}</b>{" "}
+          {current && current.kind === "own" && <small>{current.count || ""}</small>}{" "}
           <span className="wb-pick__of">{groups.length} groups</span>
           <span className="wb-pick__caret" aria-hidden="true">
             ▾

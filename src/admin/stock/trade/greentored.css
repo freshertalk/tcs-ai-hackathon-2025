@@ -2,7 +2,7 @@
 .g2r {
   --g-up: var(--up, #1a7f4b);
   --g-down: var(--down, #c62828);
-  --g-line: var(--line, #ccc);
+  --g-line: var(--line, #c9c9c9);
   --g-soft: var(--ink-3, #555);
   display: grid;
   gap: 14px;
@@ -59,7 +59,7 @@
 .g2r-tiles > div {
   padding: 10px 12px;
   border: 1px solid var(--g-line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .g2r-tiles dt {
   color: var(--g-soft);
@@ -136,12 +136,12 @@
 }
 .g2r-swing .is-up {
   left: calc(50% + 1px);
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--g-up);
 }
 .g2r-swing .is-down {
   right: calc(50% + 1px);
-  border-radius: 3px 0 0 3px;
+  border-radius: var(--rd-2) 0 0 var(--rd-2);
   background: var(--g-down);
 }
 .g2r-more > td {
@@ -175,7 +175,7 @@
 .g2r-bars i b {
   display: block;
   height: 10px;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--g-down);
 }
 .g2r-bars i .is-up {
@@ -251,10 +251,10 @@ html.jr-printing .jr-print-root .g2r-sheet {
 }
 .jr-printing .g2r-sheet > * + * { margin-top: 8px; }
 .jr-printing .g2r-sheet :is(td, dd, b).is-up {
-  color: #14693d;
+  color: #1c6b41;
 }
 .jr-printing .g2r-sheet :is(td, dd, b).is-down {
-  color: #a81f1f;
+  color: #a8241f;
 }
 .jr-printing .g2r-sheet :is(.g2r-tiles, .g2r-grid section, .g2r-days > tbody > tr:first-child) {
   break-inside: avoid;

@@ -4,7 +4,7 @@
   margin: 8px 0 0;
   padding: 10px 12px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   scroll-margin-top: 70px;
 }
@@ -61,7 +61,7 @@
   min-height: 28px;
   padding: 2px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -172,7 +172,7 @@
   flex: none;
   width: 32px;
   height: 18px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--ink-3) 60%, transparent);
   transition: background 0.15s ease;
 }
@@ -204,7 +204,7 @@
 .adm .ctl-switch:focus-visible {
   outline: 2px solid var(--focus, var(--ink));
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .adm .ctl-amount {
   display: flex;
@@ -217,7 +217,7 @@
   min-height: 32px;
   padding: 2px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: inherit;
   font: inherit;
@@ -233,11 +233,11 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin-left: 6px;
+  width: 24px; /* WCAG 2.5.8: 24 px to press; the circle drawn in it is 16 and takes 16 of the line */
+  height: 24px;
+  margin: -4px -4px -4px 2px;
   padding: 0;
-  border: 1px solid var(--ink-3);
+  border: 0;
   border-radius: 50%;
   background: none;
   color: var(--ink-2);
@@ -245,15 +245,25 @@
   vertical-align: 1px;
   cursor: help;
 }
+.adm .ctl-i::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--ink-3);
+  border-radius: 50%;
+}
 .adm .ctl-i::after {
   content: "";
   position: absolute;
-  inset: -9px;
+  inset: -5px;
 }
 .adm .ctl-i:hover,
 .adm .ctl-i[aria-expanded="true"] {
-  border-color: var(--ink);
   color: var(--ink);
+}
+.adm .ctl-i:hover::before,
+.adm .ctl-i[aria-expanded="true"]::before {
+  border-color: var(--ink);
 }
 .adm .ctl-i:focus-visible {
   outline: 2px solid var(--focus, var(--ink));
@@ -268,7 +278,7 @@
   box-sizing: border-box;
   padding: 12px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
   color: var(--ink);
@@ -299,7 +309,7 @@
   margin-top: 3px;
   padding: 2px 6px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;

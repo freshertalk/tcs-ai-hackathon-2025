@@ -91,7 +91,7 @@
 .tm .an.dk .sv__fc:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 
 /* ---- the rail's jumps: one row that stays at the top of the panel */
@@ -108,7 +108,7 @@
   min-height: 22px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;
@@ -202,7 +202,7 @@
   /* the chart: its two bars are slim; the plot's height is set from the room the screen has left */
   .tm .an.dk .sv--cockpit .sv__chart {
     padding: 8px 10px 10px;
-    border-radius: 14px;
+    border-radius: var(--rd-6);
   }
   .tm .an.dk .sv--cockpit .sv__chart .sv__chartbar {
     margin-bottom: 4px;

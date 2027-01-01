@@ -266,27 +266,27 @@ function Tiles({ s }) {
         <dd>
           {s.red} <small>of {s.green}</small>
         </dd>
-        <small>{s.green ? Math.round((s.red / s.green) * 100) : 0}% of the days you were in profit</small>
+        <dd className="dd-sub"><small>{s.green ? Math.round((s.red / s.green) * 100) : 0}% of the days you were in profit</small></dd>
       </div>
       <div>
         <dt>At their best</dt>
         <dd className="is-up">{signed(s.atBest)}</dd>
-        <small>{s.red === 1 ? "that day" : `all ${s.red} days together`}</small>
+        <dd className="dd-sub"><small>{s.red === 1 ? "that day" : `all ${s.red} days together`}</small></dd>
       </div>
       <div>
         <dt>Ended at</dt>
         <dd className="is-down">{signed(s.ended)}</dd>
-        <small>after {rs(s.charges)} of charges</small>
+        <dd className="dd-sub"><small>after {rs(s.charges)} of charges</small></dd>
       </div>
       <div>
         <dt>Given back</dt>
         <dd>{rs(s.gaveBack)}</dd>
-        <small>{s.red ? rs(s.gaveBack / s.red) : rs(0)} a day</small>
+        <dd className="dd-sub"><small>{s.red ? rs(s.gaveBack / s.red) : rs(0)} a day</small></dd>
       </div>
       <div>
         <dt>Trades</dt>
         <dd>{s.trades}</dd>
-        <small>{s.after.trades} closed after the best</small>
+        <dd className="dd-sub"><small>{s.after.trades} closed after the best</small></dd>
       </div>
     </dl>
   );

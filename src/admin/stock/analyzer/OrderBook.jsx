@@ -233,22 +233,22 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
             <div className={`is-${toneOf(flow.imbalancePct, 9)}`}>
               <dt>Near the price</dt>
               <dd>{signedPct(flow.imbalancePct)}</dd>
-              <small>bids against offers, nearest levels weigh most</small>
+              <dd className="dd-sub"><small>bids against offers, nearest levels weigh most</small></dd>
             </div>
             <div className={`is-${toneOf(flow.imbalanceTotalPct, 9)}`}>
               <dt>Whole book</dt>
               <dd>{signedPct(flow.imbalanceTotalPct)}</dd>
-              <small>every pending buy against every pending sell</small>
+              <dd className="dd-sub"><small>every pending buy against every pending sell</small></dd>
             </div>
             <div className={`is-${toneOf(flow.delta30)}`}>
               <dt>Traded · 30 s</dt>
               <dd>{signedQty(flow.delta30)}</dd>
-              <small>bought at the offer minus sold at the bid</small>
+              <dd className="dd-sub"><small>bought at the offer minus sold at the bid</small></dd>
             </div>
             <div className={`is-${toneOf(flow.delta60)}`}>
               <dt>Traded · 60 s</dt>
               <dd>{signedQty(flow.delta60)}</dd>
-              <small>of {compact(flow.volume60)} shares</small>
+              <dd className="dd-sub"><small>of {compact(flow.volume60)} shares</small></dd>
             </div>
             <div className={`is-${toneOf(flow.delta300)}`}>
               <dt>Traded · 5 min</dt>
@@ -259,7 +259,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
               <dd>
                 {isNum(flow.avgBid) ? num(flow.avgBid, 0) : "—"} · {isNum(flow.avgAsk) ? num(flow.avgAsk, 0) : "—"}
               </dd>
-              <small>shares per bid · per offer</small>
+              <dd className="dd-sub"><small>shares per bid · per offer</small></dd>
             </div>
           </dl>
 

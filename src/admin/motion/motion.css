@@ -12,7 +12,7 @@
 .adm .mo-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
 .adm .mo-key > span { display: inline-flex; align-items: center; gap: 6px; }
 .adm .mo-key > .mo-key__note { display: block; flex: 1 1 100%; color: var(--ink-3); }
-.adm .mo-key__sw { flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--ink-3); }
+.adm .mo-key__sw { flex: none; width: 10px; height: 10px; border-radius: var(--rd-1); background: var(--ink-3); }
 .adm .mo-key__sw.is-up { background: var(--up-bright); }
 .adm .mo-key__sw.is-down { background: var(--down-candle); }
 .adm .mo-key__sw.is-day { background: var(--kite-blue); opacity: 0.4; }
@@ -27,7 +27,7 @@
 .adm .mo-rail--plan { margin: 12px 0 4px; }
 .adm .mo-rail__track { position: relative; height: 22px; padding: 0 9px; overflow: hidden; }
 .adm .mo-rail__in { position: relative; height: 100%; }
-.adm .mo-rail__in::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--line-2); }
+.adm .mo-rail__in::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: var(--rd-1); background: var(--line-2); }
 .adm .mo-rail__day,
 .adm .mo-rail__zone,
 .adm .mo-rail__trail { position: absolute; left: 0; top: 9px; width: 100%; height: 4px; transform-origin: 0 50%; }
@@ -69,7 +69,7 @@
 .adm .mo-day .is-down { color: var(--down); }
 
 /* ---- the group as a skyline (Watchlist) */
-.adm .mo-sky { margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.adm .mo-sky { margin: 10px 0 12px; border: 1px solid var(--line); border-radius: var(--rd-3); background: var(--surface); }
 .adm .mo-sky__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; }
 .adm .mo-sky__head h4 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .adm .mo-sky__sum { flex: 1 1 auto; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
@@ -77,11 +77,11 @@
 .adm .mo-sky__chg.is-up { color: var(--up); }
 .adm .mo-sky__sum .is-down,
 .adm .mo-sky__chg.is-down { color: var(--down); }
-.adm .mo-sky__fold { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.adm .mo-sky__fold { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2); border-radius: var(--rd-3); background: transparent; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .adm .mo-sky__city { position: relative; border-top: 1px solid var(--line); }
 .adm .mo-sky__canvas { position: absolute; inset: 0; height: 100%; pointer-events: none; }
 .adm .mo-sky__grid { position: relative; display: grid; grid-template-columns: repeat(var(--mo-cols, 4), minmax(0, 1fr)); grid-auto-rows: var(--mo-row, 128px); margin: 0; padding: 0; list-style: none; }
-.adm .mo-sky__cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; padding: 0 2px 5px; border-radius: 4px; font-size: 12px; line-height: 1.2; text-align: center; text-decoration: none; color: var(--ink-2); }
+.adm .mo-sky__cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; padding: 0 2px 5px; border-radius: var(--rd-2); font-size: 12px; line-height: 1.2; text-align: center; text-decoration: none; color: var(--ink-2); }
 .adm .mo-sky__cell:hover { outline: 1px solid var(--line-2); outline-offset: -1px; }
 .adm .mo-sky__cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .adm .mo-sky__sym { max-width: 100%; overflow-wrap: anywhere; }

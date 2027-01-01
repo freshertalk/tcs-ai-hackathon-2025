@@ -8,7 +8,7 @@
   margin-top: 12px;
   padding: 14px;
   border: 1px solid color-mix(in srgb, #e8b84a 38%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background:
     radial-gradient(90% 120% at 0% 0%, rgba(232, 184, 74, 0.14), transparent 60%),
     var(--surface);
@@ -74,7 +74,7 @@
 .mdr__verse {
   margin: 0;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, #d9a93a 10%, transparent);
   text-align: center;
   line-height: 1.6;
@@ -125,7 +125,7 @@
   min-height: 38px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
@@ -155,7 +155,7 @@
 }
 .mdr-bar {
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -172,7 +172,7 @@
   margin-top: 12px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .ntf__head {
@@ -196,7 +196,7 @@
 .ntf__chip {
   flex: none;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   border: 1px solid var(--line);
   font-size: var(--t-tag);
   color: var(--ink-3);
@@ -227,7 +227,7 @@
   min-height: 38px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
@@ -242,7 +242,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, #d9a93a 40%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, #d9a93a 8%, transparent);
   font-size: var(--t-small);
   line-height: 1.55;
@@ -256,7 +256,7 @@
   margin-top: 12px;
   padding: 14px;
   border: 1px solid color-mix(in srgb, #25d366 35%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .wa__switches {
@@ -267,7 +267,7 @@
 .wa__preview {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, #25d366 8%, var(--surface-2));
   white-space: pre-wrap;
   font-family: inherit;
@@ -306,7 +306,7 @@
   padding: 14px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--up, #2ebd85);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .hlth.is-warn {
@@ -360,7 +360,7 @@
   gap: 8px;
   align-items: start;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
 }
 .hlth__dot {
@@ -379,7 +379,7 @@
 }
 .hlth__row.is-warn .hlth__dot {
   background: var(--warn, #e0a030);
-  color: #1a1005;
+  color: #1a0f03;
 }
 .hlth__row.is-error .hlth__dot {
   background: var(--down, #e5484d);
@@ -423,7 +423,7 @@
   min-height: 34px;
   padding: 2px 10px 2px 4px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -442,7 +442,7 @@
   position: relative;
   width: 38px;
   height: 22px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   transition: background-color var(--mo-2) var(--mo-ease);
 }
@@ -481,7 +481,7 @@
   display: none;
   width: 100%;
   max-width: 640px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   overflow: hidden;
   background: #000;
 }
@@ -530,7 +530,7 @@
   display: grid;
   gap: 2px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink);
@@ -562,7 +562,7 @@
   align-items: center;
   gap: 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .mdr-row.is-on {

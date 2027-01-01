@@ -54,7 +54,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) repeat(5, minmax(0, 1fr));
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   box-shadow: inset 3px 0 0 var(--accent);
 }
@@ -149,7 +149,7 @@
   display: block;
   height: 5px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -158,7 +158,7 @@
   top: 0;
   bottom: 0;
   left: 0;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--accent);
 }
 .lo-bar.is-good i {
@@ -170,7 +170,7 @@
   padding: 12px 18px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--down);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .lo-attn h3 {
@@ -185,7 +185,7 @@
   min-width: 20px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-small);
   font-weight: 400;
@@ -255,7 +255,7 @@
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -270,7 +270,7 @@
   margin: 0;
   padding: 16px 20px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .lo-card .wk-sec {
@@ -395,7 +395,7 @@
   padding: 4px 8px;
   border: 1px solid transparent;
   border-bottom-color: var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -435,7 +435,7 @@
     margin: 0 0 10px;
     padding: 12px 14px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--rd-3);
   }
   .lo-table th,
   .lo-table td,
@@ -488,7 +488,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .lo-strip > div {
@@ -645,7 +645,7 @@
   min-height: 40px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -676,7 +676,7 @@
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   color: var(--ink-2);
   font-size: var(--t-small);
 }
@@ -703,7 +703,7 @@
   gap: 8px;
   padding: 14px 20px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .lo-saved dl {
   display: grid;
@@ -807,7 +807,7 @@
   gap: 2px;
   height: 8px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .lo-split__bar i {
   flex-basis: 0;
@@ -838,7 +838,7 @@
   content: "";
   width: 9px;
   height: 9px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--accent);
 }
 .lo-split__keys em.is-i::before {
@@ -850,7 +850,7 @@
   max-width: 100%;
   padding: 2px 9px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   color: var(--ink-2);
   font-size: var(--t-small);
   overflow-wrap: break-word;
@@ -882,7 +882,7 @@
   justify-items: center;
   padding: 26px 14px;
   border: 1.5px dashed var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   text-align: center;
   cursor: pointer;
 }
@@ -928,7 +928,7 @@
   align-items: flex-end;
   padding: 12px 14px;
   border: 1px solid var(--warn-line, var(--line-2));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .lo-need p {
   flex-basis: 100%;
@@ -945,7 +945,7 @@
   padding: 9px 14px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   color: var(--ink-2);
   font-size: var(--t-small);
 }
@@ -958,7 +958,7 @@
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .lo-found header {
   display: flex;
@@ -989,7 +989,7 @@
 .lo-checks li {
   padding: 3px 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font-size: var(--t-small);
 }
 .lo .lo-checks li.is-ok {
@@ -1102,7 +1102,7 @@
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -1418,7 +1418,7 @@
   height: calc(100vh - 190px);
   min-height: 320px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .lo-view__img {
   max-width: 100%;
@@ -1462,7 +1462,7 @@
   min-height: 40px;
   padding: 9px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -1490,7 +1490,7 @@
   margin: 0;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   list-style: none;
 }
 .lo-files > li {
@@ -1565,7 +1565,7 @@
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--warn-line, var(--line-2));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .lo-summaries {
   display: grid;

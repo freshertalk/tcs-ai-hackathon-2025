@@ -54,7 +54,7 @@
   width: min(300px, calc(100vw - 24px));
   padding: 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line-2));
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 96px);
   color: var(--ink);
   box-shadow: 0 22px 50px -20px rgba(0, 0, 0, 0.5), 0 4px 12px -6px rgba(0, 0, 0, 0.22);
@@ -101,7 +101,7 @@
   margin-top: 4px;
   padding: 1px 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
 }
@@ -117,7 +117,7 @@
   min-height: 40px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -149,7 +149,7 @@
 .acm__item--out {
   margin-top: 4px;
   border-top: 1px solid var(--line);
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 var(--rd-5) var(--rd-5);
   color: var(--down);
 }
 .acm__item--out svg {

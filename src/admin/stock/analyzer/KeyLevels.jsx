@@ -85,7 +85,7 @@ function Gauge({ k, v, note, tone = "", tip }) {
     <div className="kl__g" data-tip={tip}>
       <dt>{k}</dt>
       <dd className={tone ? `is-${tone}` : ""}>{v}</dd>
-      {note ? <small>{note}</small> : null}
+      {note ? <dd className="dd-sub"><small>{note}</small></dd> : null}
     </div>
   );
 }

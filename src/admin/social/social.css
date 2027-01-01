@@ -8,7 +8,7 @@
   --soc-news: #b23a0b;
   --soc-reddit: #b33000;
   --soc-yt: #b80000;
-  --soc-g: #1557b0;
+  --soc-g: #1f5bb5;
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -67,7 +67,7 @@
   align-items: stretch;
   min-width: 0;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   overflow: hidden;
 }
@@ -196,7 +196,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   overflow: hidden;
 }
 .soc-seg button {
@@ -223,7 +223,7 @@
   min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -252,7 +252,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   min-width: 0;
 }
@@ -326,7 +326,7 @@
 .soc-kind {
   display: inline-block;
   padding: 0 7px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   border: 1px solid currentColor;
   font-size: var(--t-tag);
   font-weight: 700;
@@ -355,7 +355,7 @@
   gap: 4px;
   min-height: 22px;
   padding: 0 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   border: 1px solid var(--line-2);
   background: transparent;
   color: var(--ink-2);
@@ -429,7 +429,7 @@ button.soc-chip {
   gap: 8px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   min-width: 0;
 }
@@ -476,7 +476,7 @@ button.soc-chip {
   display: inline-block;
   margin-right: 4px;
   padding: 0 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-tag);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -547,7 +547,7 @@ button.soc-chip {
 .soc-gauge {
   position: relative;
   height: 10px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: linear-gradient(90deg, var(--down) 0%, var(--neutral-bar) 50%, var(--up) 100%);
 }
 .soc-gauge i {
@@ -624,7 +624,7 @@ button.soc-chip {
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink-2);
   font: inherit;
@@ -687,7 +687,7 @@ button.soc-chip {
   width: 32px;
   height: 32px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink-2);
   font-size: 20px;
@@ -705,7 +705,7 @@ button.soc-chip {
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
 }
 .soc-srcs li.is-off {
@@ -742,7 +742,7 @@ button.soc-chip {
 .soc-switch > span[aria-hidden] {
   position: absolute;
   inset: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   transition: background var(--mo-2) var(--mo-ease);
 }
@@ -804,7 +804,7 @@ button.soc-chip {
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -834,7 +834,7 @@ button.soc-chip {
   min-height: 30px;
   padding: 0 10px;
   border: 1px dashed var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -858,7 +858,7 @@ button.soc-chip {
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-small);
   color: var(--ink-3);
   cursor: pointer;
@@ -896,7 +896,7 @@ button.soc-chip {
 .soc-note {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   font-size: var(--t-small);
@@ -935,7 +935,7 @@ button.soc-chip {
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--paper);
   color: var(--ink);
   font: inherit;

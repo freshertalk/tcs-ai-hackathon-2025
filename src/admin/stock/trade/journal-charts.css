@@ -57,7 +57,7 @@
   min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
   animation: jc-in var(--mo-3) var(--mo-ease) both;
 }
@@ -86,7 +86,7 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   font-size: 15px;
 }
@@ -138,7 +138,7 @@
   align-items: center;
   gap: 18px 28px;
   padding: 22px 26px;
-  border-radius: 20px;
+  border-radius: var(--rd-7);
   border: 1px solid var(--line);
   background:
     radial-gradient(600px 220px at 0% 0%, color-mix(in srgb, var(--up) 16%, transparent), transparent 70%),
@@ -210,7 +210,7 @@
   min-height: 76px;
   padding: 14px 18px 14px 14px;
   border: 0;
-  border-radius: 18px;
+  border-radius: var(--rd-7);
   background: linear-gradient(120deg, #1f5bb5 0%, #4b3fb8 100%);
   color: #fff;
   font: inherit;
@@ -237,7 +237,7 @@
   place-items: center;
   width: 46px;
   height: 46px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
@@ -338,7 +338,7 @@
   display: grid;
   gap: 14px;
   padding: 20px 22px;
-  border-radius: 20px;
+  border-radius: var(--rd-7);
   border: 1px solid var(--line);
   border-top: 4px solid var(--accent);
   background: var(--surface);
@@ -385,7 +385,7 @@
   align-content: start;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
   border-left: 4px solid var(--ink-3);
 }
@@ -433,7 +433,7 @@
 .jc-retro__old select {
   padding: 5px 10px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -531,14 +531,14 @@
 }
 .jc-parts__bar {
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   overflow: hidden;
 }
 .jc-parts__bar i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
 }
 .jc-parts__bar i.is-good {
   background: var(--good);
@@ -687,7 +687,7 @@
   align-items: center;
   gap: 8px;
   padding: 3px 6px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .jc-legend li.is-hi {
   background: var(--surface-2);
@@ -703,7 +703,7 @@
 .jc-sw {
   width: 12px;
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .jc-plain {
   display: grid;
@@ -735,7 +735,7 @@
   gap: 4px;
   height: 100%;
   min-width: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--rd-4) var(--rd-4) 0 0;
 }
 .jc-col.is-hi {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
@@ -747,7 +747,7 @@
 }
 .jc-col__bar {
   width: min(48px, 70%);
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
   background: var(--c1);
 }
 .jc-col__bar.is-up {

@@ -21,7 +21,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .xp-next.is-near {
@@ -53,7 +53,7 @@
   margin-top: 10px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   color: var(--ink-2);
   font-size: var(--t-small);
   line-height: 1.5;
@@ -74,7 +74,7 @@
   margin-top: 10px;
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn-bg);
   font-size: var(--t-small);
 }
@@ -103,7 +103,7 @@
   min-height: 30px;
   padding: 3px 11px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -180,7 +180,7 @@
   justify-self: start;
   padding: 1px 7px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-size: var(--t-tag);
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -209,7 +209,7 @@
 .xp-pill {
   padding: 2px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
   font-style: normal;

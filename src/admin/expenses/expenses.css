@@ -102,7 +102,7 @@
   gap: 10px 14px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--rd-7);
   background: var(--surface);
 }
 .ex-chips {
@@ -116,7 +116,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
 }
 .ex-step b {
   min-width: 9.5em;
@@ -159,7 +159,7 @@
   min-height: 38px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -194,7 +194,7 @@
   gap: 12px;
   min-width: 0;
   padding: clamp(14px, 1.6vw, 20px);
-  border-radius: 20px;
+  border-radius: var(--rd-7);
 }
 .ex-card__head h2 {
   margin: 0;
@@ -227,7 +227,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .ex-legend {
   display: flex;
@@ -250,7 +250,7 @@
   display: flex;
   gap: 2px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   overflow: hidden;
 }
 .ex-seg i {
@@ -283,7 +283,7 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--rd-3) var(--rd-3) 0 0;
   background: none;
   color: inherit;
   font: inherit;
@@ -304,7 +304,7 @@
   width: 100%;
 }
 .ex-col__bar i.is-top {
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
 }
 .ex-col.is-on .ex-col__bar {
   filter: brightness(1.12);
@@ -340,7 +340,7 @@
   max-width: 260px;
   padding: 10px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.45);
   color: var(--ink-2);
@@ -369,7 +369,7 @@
   flex: none;
   width: 12px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
 }
 
 /* ------------------------------------------------------------------ the form */
@@ -539,7 +539,7 @@
    ========================================================================== */
 .ex .ex-card {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   box-shadow: none;
 }
@@ -581,7 +581,7 @@
 .ex-tabs {
   display: inline-flex;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   overflow: hidden;
 }
 .ex-tabs button {
@@ -612,7 +612,7 @@
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   overflow: hidden;
 }
@@ -665,7 +665,7 @@
   align-items: center;
   gap: 3px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -920,7 +920,7 @@ i.ex-gl {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -969,7 +969,7 @@ i.ex-gl {
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -999,13 +999,13 @@ button.ex-rank__row:focus-visible {
 .ex-rank__bar {
   display: block;
   height: 10px;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--surface-2);
 }
 .ex-rank__bar i {
   display: block;
   height: 100%;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--accent);
 }
 .ex-rank b {
@@ -1058,7 +1058,7 @@ button.ex-rank__row:focus-visible {
   justify-content: flex-end;
   min-width: 0;
   height: 100%;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--rd-3) var(--rd-3) 0 0;
   outline: none;
 }
 .ex-colset__c.is-on {
@@ -1070,7 +1070,7 @@ button.ex-rank__row:focus-visible {
 .ex-colset__c i {
   display: block;
   width: min(24px, 70%);
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
   background: var(--accent);
 }
 .ex-colset__v {

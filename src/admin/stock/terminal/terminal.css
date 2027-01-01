@@ -20,7 +20,7 @@
   --tm-dock: min(290px, 34vh);
 }
 .adm[data-desk="dark"] .tm {
-  --paper: #0a0e13;
+  --paper: #0b0f14;
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -93,7 +93,7 @@
   height: 18px;
   padding: 0 4px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font: inherit;
   font-size: var(--t-tag);
   color: var(--ink-3);
@@ -116,7 +116,7 @@
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;
@@ -252,7 +252,7 @@
   width: 32px;
   height: 32px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;
@@ -370,7 +370,7 @@
 .tm-dock__sw {
   margin-left: auto;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
   font-weight: 600;
 }
@@ -548,7 +548,7 @@
 .tm .tr-tiles > div,
 .tm .rg-gauge,
 .tm .bh-stats > div {
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .tm .tr-tiles dd {
   font-size: var(--t-title);
@@ -562,7 +562,7 @@
   margin-top: 10px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
   background-size: 200% 100%;
   animation: tm-shimmer 1.4s linear infinite;
@@ -582,7 +582,7 @@
   }
 }
 .tm .adm-alert {
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-mid);
 }
 .tm .vd-note {
@@ -603,7 +603,7 @@
   height: 32px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface-2);
   color: var(--ink-3);
   font: inherit;
@@ -633,7 +633,7 @@
   height: 18px;
   padding: 0 5px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   font: inherit;
   font-size: var(--t-tag);
   color: var(--ink-3);
@@ -652,7 +652,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
@@ -669,7 +669,7 @@
   height: 48px;
   padding: 0 8px 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--paper);
   color: var(--ink-3);
   transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
@@ -710,7 +710,7 @@
   place-items: center;
   height: 28px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink-3);
   font: inherit;
@@ -756,7 +756,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   font-size: var(--t-base);
   cursor: pointer;
 }
@@ -827,9 +827,9 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--warn);
-  color: #1a1300;
+  color: #1b1200;
   font-size: var(--t-tag);
   font-weight: 600;
   line-height: 16px;
@@ -847,7 +847,7 @@
   padding: 14px;
   overflow-y: auto;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
@@ -872,7 +872,7 @@
   height: 34px;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -922,7 +922,7 @@
   width: 24px;
   height: 24px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: none;
   color: var(--ink-3);
   font-size: var(--t-lead);
@@ -1051,7 +1051,7 @@
 }
 .tm ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--line-2);
   background-clip: content-box;
 }
@@ -1095,7 +1095,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   justify-self: start;
 }
@@ -1103,7 +1103,7 @@
   min-height: 30px;
   padding: 2px 12px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -1134,7 +1134,7 @@
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--rd-5) var(--rd-5) 0;
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -1158,7 +1158,7 @@
 .shr-f__sym {
   padding: 0 6px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .shr-f p {
@@ -1181,7 +1181,7 @@
 .shr-tag {
   padding: 0 6px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-style: normal;
   font-size: var(--t-tag);
   color: var(--ink-3);
@@ -1247,14 +1247,14 @@
   display: block;
   width: 110px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--line);
   overflow: hidden;
 }
 .shr-bar i {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 4px 0 0 4px;
+  border-radius: var(--rd-2) 0 0 var(--rd-2);
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .shr-bar em {

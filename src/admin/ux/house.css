@@ -13,11 +13,11 @@
   --paper: #f5f5f7;
   --paper-2: #f5f5f7;
   --surface: #ffffff;
-  --surface-2: #f8f8f9;
-  --ink: #2b2b2f;
+  --surface-2: #f5f5f7;
+  --ink: #2a2a2c;
   --ink-2: #4c4c52;
   --ink-3: #66666c;
-  --line: #e6e6ea;
+  --line: #e6e9ee;
   --line-2: #d6d6db;
   --accent-2: #7c4d12;
   --house-gold: #c39a5e;
@@ -26,11 +26,11 @@
   background: var(--paper);
 }
 .adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x)[data-desk="dark"] {
-  --paper: #131315;
-  --paper-2: #131315;
-  --surface: #1b1b1e;
+  --paper: #111111;
+  --paper-2: #111111;
+  --surface: #17181c;
   --surface-2: #252529;
-  --ink: #e4e4e7;
+  --ink: #e5e5e5;
   --ink-2: #bdbdc2;
   --ink-3: #a0a0a6;
   --line: #2c2c31;
@@ -41,7 +41,7 @@
 }
 .adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x):is(:not([data-accent]), [data-accent="blue"]) {
   --accent: #7a2032;
-  --accent-soft: #f8eeee;
+  --accent-soft: #fcefee;
   --on-accent: #ffffff;
 }
 .adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x):is(:not([data-accent]), [data-accent="blue"])[data-desk="dark"] {
@@ -52,8 +52,8 @@
 
 /* ================================================================== the home page */
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house {
-  --hs-r: 18px;
-  --hs-r-sm: 12px;
+  --hs-r: var(--rd-7);
+  --hs-r-sm: var(--rd-6);
   --hs-gap: 14px;
   --hs-shadow: var(--house-sh);
   --hs-shadow-up: var(--house-up);
@@ -82,11 +82,11 @@
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-cta {
   min-height: 40px;
   padding: 4px 16px 4px 8px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
 }
 .adm .hm.hm--house .hm-top .acm-av,
 .adm .adm-head .acm-av {
-  background: linear-gradient(140deg, #8f2c3f, #561423);
+  background: linear-gradient(140deg, #8f2f42, #561423);
   color: #fff;
 }
 .adm .hm.hm--house .hm-cta__txt i {
@@ -99,17 +99,17 @@
   border-right-color: var(--line);
   border-bottom-color: var(--line);
   border-left-width: 4px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   box-shadow: var(--house-sh);
 }
 .adm .hm.hm--kite.hm--soft.hm--house > .pj {
   margin-top: 10px;
   padding: 4px;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
 }
 .adm .hm.hm--kite.hm--soft.hm--house > .pj button {
   min-height: 34px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
 }
 .adm .hm.hm--kite.hm--soft.hm--house > .pj button.is-on {
   background: var(--accent-soft);
@@ -130,7 +130,7 @@
 .adm .hm.hm--house .ns__ico {
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
 }
 /* the closing auction's hours are said on "Closes"; the days off and the calendar's check share a line */
 .adm .hm.hm--house .ns__count small {
@@ -161,10 +161,10 @@
   letter-spacing: -0.005em;
 }
 .adm .hm.hm--kite.hm--house :is(.fs-an__card, .fs-idx > ul, .fs-box .fs-box) {
-  border-radius: 14px;
+  border-radius: var(--rd-6);
 }
 .adm .hm.hm--kite.hm--house .idt-panel > :is(section, div) {
-  border-radius: 14px;
+  border-radius: var(--rd-6);
 }
 .adm .hm.hm--kite.hm--house .fs-an__grid {
   grid-auto-flow: dense;
@@ -176,11 +176,11 @@
 .adm .hm.hm--house .td__day {
   aspect-ratio: auto;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .adm .hm.hm--house .td :is(.td__ranges button, .td__custom, .td__print, .td__go, .td__fy select) {
   min-height: 34px;
-  border-radius: 9px;
+  border-radius: var(--rd-5);
 }
 .adm .hm.hm--house .td__print {
   width: 36px;
@@ -242,7 +242,6 @@
 }
 @media (max-width: 639.98px) {
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house {
-    --hs-r: 16px;
     --hs-gap: 10px;
   }
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
@@ -384,21 +383,21 @@
   --paper: #f5f5f7;
   --paper-2: #f5f5f7;
   --ink: #35353a;
-  --ink-2: #505056;
+  --ink-2: #4c4c52;
   --ink-3: #66666c;
-  --line: #e8e8ec;
-  --line-2: #d8d8dd;
+  --line: #e6e9ee;
+  --line-2: #d6d6db;
   --card-sh: 0 1px 2px rgba(20, 20, 30, 0.04);
 }
 .adm:has(.tm)[data-desk="dark"] {
-  --paper: #111113;
-  --paper-2: #111113;
-  --surface: #19191c;
-  --surface-2: #232327;
-  --ink: #d2d2d7;
+  --paper: #111111;
+  --paper-2: #111111;
+  --surface: #17181c;
+  --surface-2: #252529;
+  --ink: #d6d6db;
   --ink-2: #b0b0b6;
   --ink-3: #96969d;
-  --line: #29292d;
+  --line: #2a2a2c;
   --line-2: #3a3a40;
   --card-sh: none;
 }
@@ -408,10 +407,10 @@
 
 /* ---- cards: one corner, one hairline, one faint shadow */
 .adm .tm .tm-page[data-view] {
-  --kp-r: 10px;
+  --kp-r: var(--rd-5);
 }
 .adm .tm .tm-page[data-view]:not([data-view="analyzer"]) :is(.an-card, .ta-card, .zp-card, .sr-card, .eng-card, .apx-card, .ix-card, .tzc):not(.wk-head) {
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   box-shadow: var(--card-sh);
 }
 
@@ -431,7 +430,7 @@
 }
 .adm.adm .wk-bar {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   box-shadow: var(--card-sh, var(--house-sh, none));
 }
@@ -570,7 +569,7 @@
   letter-spacing: -0.01em;
 }
 .adm:has(.adm-head) .adm-card {
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   box-shadow: var(--house-sh, none);
 }
 
@@ -597,7 +596,7 @@
 /* the Journal's own head and command bar in the same frame */
 .adm.adm .tm .tm-page[data-view="journal"] .jr-cmd {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
   box-shadow: var(--card-sh);
 }
@@ -858,7 +857,7 @@
   padding: 7px 12px 7px 14px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: 13px;
@@ -925,7 +924,7 @@
   display: inline-block;
   padding: 0 7px;
   border: 1px solid;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
   font-weight: 600;

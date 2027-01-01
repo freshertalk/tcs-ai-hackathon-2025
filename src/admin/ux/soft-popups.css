@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ dialog cards */
 .adm .vd-box {
-  border-radius: 18px;
+  border-radius: var(--rd-7);
   border-color: color-mix(in srgb, var(--vd-tone) 28%, var(--line-2));
   background: linear-gradient(180deg, color-mix(in srgb, var(--vd-tone) 9%, var(--surface)), var(--surface) 140px);
   box-shadow:
@@ -43,7 +43,7 @@
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--vd-tone) 7%, transparent);
 }
 .adm :is(.tr-ticket, .tr-dialog) {
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line-2));
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 120px);
   box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.55), 0 6px 16px -8px rgba(0, 0, 0, 0.28);
@@ -59,18 +59,18 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--down) 9%, var(--surface)), var(--surface) 120px);
 }
 .adm :is(.vp-sheet, .jl-panel) {
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.55), 0 6px 16px -8px rgba(0, 0, 0, 0.28);
 }
 @media (max-width: 640px) {
   .adm .vp-sheet {
-    border-radius: 18px 18px 0 0;
+    border-radius: var(--rd-7) var(--rd-7) 0 0;
   }
 }
 
 /* ------------------------------------------------------------------ menus and small pop-ups */
 .adm :is(.tm-menu, .dp-pop, .wl__pop, .kc__menu, .tai-menu) {
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border-color: color-mix(in srgb, var(--accent) 18%, var(--line-2));
   box-shadow: 0 18px 44px -18px rgba(0, 0, 0, 0.45), 0 4px 12px -6px rgba(0, 0, 0, 0.22);
   animation: soft-drop var(--mo-3) var(--soft-spring) both;
@@ -80,7 +80,7 @@
 /* ------------------------------------------------------------------ the AI ask: accent-washed. It sits at the top (ux.css section 8); the
    bottom offsets it once had here pinned it to both edges on terminal pages and stretched it. */
 .adm .aiask {
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface) 70%);
   box-shadow: 0 22px 50px -22px color-mix(in srgb, var(--accent) 45%, rgba(0, 0, 0, 0.55)), 0 4px 12px -6px rgba(0, 0, 0, 0.25);
@@ -93,7 +93,7 @@
 
 /* ------------------------------------------------------------------ the help bubble */
 .adm .adm-tip {
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   box-shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.45), 0 3px 10px -4px rgba(0, 0, 0, 0.2);
   transition: opacity var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--soft-spring);
   transform: translateY(2px);

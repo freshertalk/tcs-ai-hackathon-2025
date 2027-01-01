@@ -290,7 +290,7 @@ export default function ExitInsights({ from, to, only = "", label }) {
           <div key={t}>
             <dt>{t}</dt>
             <dd className={c || ""}>{v}</dd>
-            <small>{s}</small>
+            <dd className="dd-sub"><small>{s}</small></dd>
           </div>
         ))}
       </dl>

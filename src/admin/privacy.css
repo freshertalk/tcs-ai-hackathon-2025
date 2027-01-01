@@ -48,7 +48,7 @@
   min-height: 34px;
   padding: 4px 8px 4px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -85,7 +85,7 @@
   width: 30px;
   height: 18px;
   margin-left: auto;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--line-2);
   transition: background var(--mo-2) var(--mo-ease);
 }

@@ -116,9 +116,8 @@ const Cell = ({ c, r }) => (
 function StockLine({ r, onOpen, res }) {
   return (
     <li>
-      <button type="button" className="mb-ln" onClick={() => onOpen && onOpen(r.symbol)} aria-label={`${r.symbol}, ${num(r.last, 2)}, ${pctText(r.changePct)}. Open on the desk`}>
-        <b className="mb-ln__s">{r.symbol}</b>
-        <b className="mb-ln__p">{num(r.last, 2)}</b>
+      <button type="button" className="mb-ln" onClick={() => onOpen && onOpen(r.symbol)} data-tip="Open on the desk">
+        <b className="mb-ln__s">{r.symbol}</b> <b className="mb-ln__p">{num(r.last, 2)}</b>{" "}
         <span className={`mb-chip mb-pct ${tone(r.changePct)}`}>{pctText(r.changePct)}</span>
         <small className="mb-ln__w">
           <span>

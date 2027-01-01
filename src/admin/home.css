@@ -39,7 +39,7 @@
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--surface-2) 80%, transparent);
   color: var(--ink);
   font: inherit;
@@ -80,7 +80,7 @@
 .hm-card {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
 }
 
@@ -106,7 +106,7 @@
   height: 36px;
   padding: 0 34px 0 12px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
@@ -123,7 +123,7 @@
   transform: translateY(-50%);
   padding: 0 6px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 5px;
+  border-radius: var(--rd-3);
   color: var(--ink-3);
   font: inherit;
   font-size: var(--t-small);
@@ -155,7 +155,7 @@
 .hm-grp h3 i {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--g);
 }
 .hm-grp h3 small {
@@ -175,7 +175,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
   color: inherit;
   text-decoration: none;
@@ -196,7 +196,7 @@
   flex: none;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--g) 16%, transparent);
   color: var(--g);
 }
@@ -250,7 +250,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: inherit;
   text-decoration: none;
@@ -264,7 +264,7 @@
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink-2);
 }
@@ -292,7 +292,7 @@
   flex: none;
   padding: 1px 9px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-3);
   font-size: var(--t-small);
   font-weight: 600;
@@ -320,7 +320,7 @@
   min-width: 0;
   border: 1px solid var(--line);
   border-top: 3px solid var(--s);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .hm-sys__tile.is-ok {
@@ -343,7 +343,7 @@
   width: 100%;
   height: 100%;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: none;
   color: inherit;
   font: inherit;
@@ -362,7 +362,7 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--s) 16%, transparent);
   color: var(--s);
 }
@@ -435,7 +435,7 @@
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
 }
 .auto__head {
@@ -480,7 +480,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--s);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .auto__row.is-ok {
@@ -656,7 +656,7 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--lc) 14%, var(--surface));
   color: var(--ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lc) 45%, transparent);
@@ -736,7 +736,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--accent);
 }
 .hm-learn__ownmark svg {
@@ -825,7 +825,7 @@
   align-items: center;
   padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   font-size: var(--t-small);
 }
@@ -863,7 +863,7 @@
   max-width: 150px;
   padding: 4px 6px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -900,7 +900,7 @@
   gap: 6px 10px;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   font-size: var(--t-small);
   color: var(--ink-2);
@@ -943,7 +943,7 @@
   gap: 4px;
   padding: 16px;
   border: 1px solid color-mix(in srgb, var(--hm-gold) 38%, var(--line));
-  border-radius: 18px;
+  border-radius: var(--rd-7);
   overflow: hidden;
   background:
     radial-gradient(420px 200px at 100% -10%, color-mix(in srgb, var(--hm-saffron) 22%, transparent), transparent 64%),
@@ -976,7 +976,7 @@
   margin: 2px 0 8px;
   padding: 1px 9px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-small);
   font-weight: 600;
@@ -995,7 +995,7 @@
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
 }
 .hm-about h2 {
@@ -1013,7 +1013,7 @@
   align-items: center;
   padding: 12px;
   border: 1px solid color-mix(in srgb, var(--hm-gold) 45%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background:
     radial-gradient(260px 120px at 100% 0%, color-mix(in srgb, var(--hm-gold) 18%, transparent), transparent 70%),
     color-mix(in srgb, var(--accent) 6%, var(--surface));
@@ -1089,7 +1089,7 @@
   gap: 2px;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
 }
 .hm .pj--side[hidden] {
@@ -1102,7 +1102,7 @@
   padding: 0 12px;
   border: 0;
   border-left: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -1151,7 +1151,7 @@
     width: auto;
     min-height: 30px;
     border: 1px solid var(--line);
-    border-radius: 99px;
+    border-radius: var(--rd-full);
   }
   .hm .pj--side button.is-on {
     border-color: var(--accent);
@@ -1181,7 +1181,7 @@
 .cz-state {
   padding: 1px 9px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-3);
   font-size: var(--t-small);
   font-weight: 600;
@@ -1199,7 +1199,7 @@
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
 }
 .cz-box h3 {
@@ -1248,7 +1248,7 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .cz-seg button {
@@ -1256,7 +1256,7 @@
   min-height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--rd-4);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -1329,7 +1329,7 @@
   gap: 8px;
   padding: 3px 6px 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
 }
 .cz-list li.is-off .cz-check {
@@ -1345,7 +1345,7 @@
   height: 24px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink-2);
   font: inherit;
@@ -1362,7 +1362,7 @@
   min-height: 32px;
   padding: 4px 8px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -1387,7 +1387,7 @@
 .za code {
   padding: 1px 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink);
   font-size: 0.92em;
@@ -1410,7 +1410,7 @@
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--s);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .za-list li.is-ok {
@@ -1462,7 +1462,7 @@
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
 }
 .za-steps {
@@ -1573,7 +1573,7 @@
   align-items: center;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-size: var(--t-small);
 }
 .mnt__list > li > span,

@@ -10,7 +10,7 @@
   gap: 0;
   margin: 0 0 4px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: linear-gradient(var(--surface), var(--surface)), var(--paper, #fff);
   box-shadow: 0 10px 22px -16px rgba(0, 0, 0, 0.65);
   transition: top var(--mo-3) var(--mo-ease);
@@ -139,7 +139,7 @@ button.jr-chip--warn {
 }
 .jr-tabs button small {
   padding: 0 6px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-3);
   font-size: var(--t-tag);
@@ -158,7 +158,7 @@ button.jr-chip--warn {
   right: 10px;
   bottom: 0;
   height: 3px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
   background: var(--accent);
 }
 
@@ -180,7 +180,7 @@ button.jr-chip--warn {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .jp2-tile dt {
@@ -229,7 +229,7 @@ button.jr-chip--warn {
   min-width: 0;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -252,7 +252,7 @@ button.jr-chip--warn {
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -286,7 +286,7 @@ button.jr-chip--warn {
   gap: 8px;
   padding: 18px 20px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-small);
@@ -444,7 +444,7 @@ button.jr-chip--warn {
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;

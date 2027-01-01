@@ -75,7 +75,7 @@
   right: 10px;
   bottom: -1px;
   height: 3px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
   background: var(--accent);
   transform-origin: center;
   animation: lk-bar var(--mo-3) var(--mo-ease);
@@ -102,7 +102,7 @@
   right: 10px;
   bottom: -2px;
   height: 3px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--rd-2) var(--rd-2) 0 0;
   background: var(--accent);
   transform-origin: center;
   animation: lk-bar var(--mo-3) var(--mo-ease);
@@ -136,7 +136,7 @@
   margin: 0;
   padding: 4px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 3px; /* Kite's corners, as the Journal's chips wear them in this theme (kite.css) */
+  border-radius: var(--rd-2); /* Kite's corners, as the Journal's chips wear them in this theme (kite.css) */
   background: var(--surface);
   box-shadow: none;
   color: var(--ink-2);

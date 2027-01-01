@@ -93,7 +93,7 @@
   border-color: var(--line);
 }
 .adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card) {
-  border-radius: 16px;
+  border-radius: var(--rd-7);
 }
 
 /* ------------------------------------------------------------------ 4. type */
@@ -107,7 +107,7 @@
   width: 3px;
   height: 0.9em;
   margin-right: 9px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent-2, var(--accent)) 80%, transparent));
   vertical-align: -0.08em;
 }
@@ -152,7 +152,7 @@
 }
 .adm ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: color-mix(in srgb, var(--ink) 22%, transparent);
   background-clip: padding-box;
 }

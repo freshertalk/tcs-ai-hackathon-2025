@@ -176,22 +176,22 @@ function WhatIf({ data }) {
           <div>
             <dt>Interest saved</dt>
             <dd className="is-up">{rupees(Math.max(0, now.interest - then.interest), false)}</dd>
-            <span>
+            <dd className="dd-sub"><span>
               {rupees(now.interest, false)} → {rupees(then.interest, false)}
-            </span>
+            </span></dd>
           </div>
           <div>
             <dt>Months left</dt>
             <dd>{then.months}</dd>
-            <span>
+            <dd className="dd-sub"><span>
               instead of {now.months}
               {now.months > then.months ? ` (${now.months - then.months} sooner)` : ""}
-            </span>
+            </span></dd>
           </div>
           <div>
             <dt>EMI after</dt>
             <dd>{rupees(then.emi)}</dd>
-            <span>{h(mode === "tenure" && n(extra) > 0 ? `plus ${rupees(n(extra), false)} extra each month` : `now ${rupees(l.emiAmount)}`)}</span>
+            <dd className="dd-sub"><span>{h(mode === "tenure" && n(extra) > 0 ? `plus ${rupees(n(extra), false)} extra each month` : `now ${rupees(l.emiAmount)}`)}</span></dd>
           </div>
         </dl>
       ) : (

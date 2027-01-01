@@ -85,7 +85,7 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .bya--warn {
@@ -191,7 +191,7 @@
   gap: 6px 12px;
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .dkf__bar h3 {
@@ -212,7 +212,7 @@
   min-height: 32px;
   padding: 4px 12px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
@@ -301,7 +301,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-2, var(--line));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .tp--A,
@@ -328,7 +328,7 @@
   width: 34px;
   height: 34px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
   color: var(--ink);
   font-size: 18px;
@@ -429,7 +429,7 @@
 .tp__note {
   padding: 5px 8px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
 }
 .tp__note.is-block,
@@ -567,7 +567,7 @@
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--warn-line, var(--warn));
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   color: var(--ink);
   font-size: 13px;
@@ -693,7 +693,7 @@
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .pc p,
@@ -746,7 +746,7 @@
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-top: 3px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
 }
 .pc__side--buy.is-on {
   border-top-color: var(--up);
@@ -916,7 +916,7 @@
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .kl__g dt {

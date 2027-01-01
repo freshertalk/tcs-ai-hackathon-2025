@@ -1,3 +1,18 @@
+/* The corners of the private area, one scale (Phase 1 of the design plan, 1 Jan 2027; there were 23 different values).
+   Every stylesheet takes its corners from here. Type: --t-* below. Motion: --mo-* in ux/flow.css. Spacing: --sx-* in
+   ux/space.css. Colours: analyzer.css, light and dark. */
+:root {
+  --rd-1: 2px; /* a mark, a bar */
+  --rd-2: 4px; /* a tag, a small button */
+  --rd-3: 6px;
+  --rd-4: 8px; /* a field, a button */
+  --rd-5: 10px;
+  --rd-6: 12px; /* a card */
+  --rd-7: 16px; /* a dialog */
+  --rd-8: 24px; /* a sheet, the composer */
+  --rd-full: 999px;
+}
+
 /* ==========================================================================
    Private area (/me). Uses the site's colour tokens
    (data-theme="tech") but its own class names, all prefixed adm-.
@@ -78,7 +93,7 @@
   font-family: var(--f-code);
   font-size: 0.9em;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--accent-soft);
   color: var(--accent);
   overflow-wrap: anywhere;
@@ -92,6 +107,12 @@
   max-width: min(1520px, 100%);
   margin-inline: auto;
   padding-inline: clamp(12px, 2.4vw, 28px);
+}
+/* the note under a figure in a <dl>: a <dd> of its own for a screen reader, no box of its own on the page */
+.adm dd.dd-sub {
+  display: contents !important;
+  color: inherit !important;
+  font: inherit !important;
 }
 .adm-sr {
   position: absolute;
@@ -289,7 +310,7 @@
   min-height: 46px;
   padding: 10px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -324,25 +345,25 @@
 .adm-alert {
   margin-top: 14px;
   padding: 11px 14px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   font-size: var(--t-base);
   border: 1px solid;
   text-align: left;
 }
 .adm-alert--error {
-  background: #fdecea;
+  background: #fcefee;
   border-color: #f0b8b1;
   color: #8a2418;
 }
 .adm-alert--ok {
-  background: #e8f6ee;
+  background: #eef7ef;
   border-color: #a9d9bc;
   color: #1c5a37;
 }
 .adm-alert--info {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
 }
 .adm-card .adm-alert:first-child {
   margin-top: 0;
@@ -356,7 +377,7 @@
   margin-top: 10px;
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
 }
 .adm-copy code {
@@ -516,13 +537,13 @@
   display: inline-flex;
   padding: 3px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--paper);
 }
 .sr-seg button {
   min-height: 34px;
   padding: 0 14px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-size: var(--t-mid);
   color: var(--ink-2);
 }
@@ -534,7 +555,7 @@
   min-height: 40px;
   padding: 0 14px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -601,7 +622,7 @@
   height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--t-tag);
@@ -684,7 +705,7 @@
   gap: 6px 18px;
   margin-bottom: 6px;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--paper);
   font-size: var(--t-mid);
   color: var(--ink-2);
@@ -744,7 +765,7 @@
 }
 .hc__pill {
   padding: 3px 9px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font-style: normal;
   font-size: var(--t-tag);
   font-weight: 600;
@@ -770,7 +791,7 @@
   opacity: 0.6;
 }
 .hc__row.is-next {
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: linear-gradient(90deg, var(--accent-soft), transparent);
 }
 .hc__foot {
@@ -818,7 +839,7 @@
   gap: 8px 12px;
   margin-bottom: 10px;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   border: 1px solid var(--line);
   background: var(--paper);
   font-size: var(--t-mid);
@@ -842,7 +863,7 @@
   text-underline-offset: 2px;
 }
 .hc__source--ok {
-  background: #eef8f2;
+  background: #eef7ef;
   border-color: #b9dfc9;
 }
 .hc__source--ok > i {
@@ -850,7 +871,7 @@
   box-shadow: 0 0 0 3px rgba(47, 163, 107, 0.2);
 }
 .hc__source--warn {
-  background: #fff6e3;
+  background: #fff4e0;
   border-color: #efd9a0;
   color: #5d4300;
 }
@@ -875,9 +896,9 @@
   top: 0;
   max-width: min(320px, calc(100vw - 16px));
   padding: 8px 11px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: #101620;
-  color: #f4f6f9;
+  color: #f5f5f7;
   font-family: var(--f-ui);
   font-size: var(--t-mid);
   font-weight: 400;
@@ -910,7 +931,7 @@
 }
 /* on the dark desk the bubble is the light thing */
 .adm[data-desk="dark"] .adm-tip {
-  background: #e8edf3;
+  background: #e6e9ee;
   color: #0b0f14;
 }
 /* labels the glossary explains: a help cursor, and a dotted underline while pointed at */
@@ -944,7 +965,7 @@
   min-height: 32px;
   padding: 0 14px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-mid);
@@ -964,7 +985,7 @@
 .adm-foot__tips {
   padding: 4px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   font: inherit;
   color: var(--ink-2);
   cursor: pointer;
@@ -1017,7 +1038,7 @@
   min-height: 26px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--surface);
   color: var(--ink-2);
   font-size: var(--t-small);

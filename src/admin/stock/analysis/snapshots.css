@@ -4,7 +4,7 @@
   width: fit-content;
   padding: 1px 8px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -154,7 +154,7 @@
   justify-self: start;
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
@@ -220,7 +220,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-left-width: 4px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -298,7 +298,7 @@
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--down-line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--down-bg);
   color: var(--down-ink);
   font-size: var(--t-small);
@@ -311,7 +311,7 @@
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;

@@ -241,7 +241,7 @@ export function FigureBand({ items = [], label = "Key figures" }) {
           <div key={f.label} className={`wk-fig ${toneClass(f.tone)}`.trim()} data-tip={f.tip}>
             <dt>{f.label}</dt>
             <dd>{f.value === undefined || f.value === null || f.value === "" ? "—" : f.value}</dd>
-            {f.sub ? <small>{f.sub}</small> : null}
+            {f.sub ? <dd className="dd-sub"><small>{f.sub}</small></dd> : null}
           </div>
         ))}
       </dl>

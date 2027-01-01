@@ -206,10 +206,10 @@ export default function Skyline({ items: all = [], hrefOf = null, wide = false, 
           <ul className="mo-sky__grid">
             {items.map((x) => {
               const tone = !isNum(x.changePct) || x.changePct === 0 ? "flat" : x.changePct > 0 ? "up" : "down";
-              const say = `${x.symbol}: ${isNum(x.last) ? `${inr(x.last)}, ` : ""}${isNum(x.changePct) ? `${pct(x.changePct)} today` : "no price yet"}`;
+              const say = `${x.symbol} ${isNum(x.changePct) ? `${pct(x.changePct)} today` : "— no price yet"}${isNum(x.last) ? `, ${inr(x.last)}` : ""}`;
               const inside = (
                 <>
-                  <span className="mo-sky__sym">{x.symbol}</span>
+                  <span className="mo-sky__sym">{x.symbol}</span>{" "}
                   <b className={`mo-sky__chg is-${tone}`}>{isNum(x.changePct) ? pct(x.changePct) : "—"}</b>
                 </>
               );

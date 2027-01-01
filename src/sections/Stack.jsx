@@ -1,8 +1,9 @@
 // src/sections/Stack.jsx
 // What he works with, in four columns. Content lives in SKILLS and SKILL_GROUPS (src/data/profile.js).
-import React from "react";
+import React, { useRef } from "react";
 import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
+import { useSlide } from "../hooks/useFeel";
 import { SKILLS, SKILL_GROUPS } from "../data/profile";
 
 const ICON = {
@@ -13,13 +14,15 @@ const ICON = {
 };
 
 export default function Stack() {
+  const row = useRef(null);
+  useSlide(row);
   return (
     <section className="band band--stone" id="stack">
       <div className="shell">
         <Head title="Expertise">
           Taking enterprise software into production without breaking the core. Everything listed here has been used on delivered work.
         </Head>
-        <div className="skills">
+        <div className="skills" ref={row} role="group" aria-label="Expertise, by field">
           {SKILL_GROUPS.map((g) => (
             <div className="tile" key={g.key} data-rise="">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

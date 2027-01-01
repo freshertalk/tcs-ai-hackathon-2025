@@ -28,7 +28,7 @@
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -43,7 +43,7 @@
 }
 .rbt-flights > li {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .rbt-flights > li > button {
@@ -177,7 +177,7 @@
 }
 .rbt-bar {
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: var(--neutral-bar);
   overflow: hidden;
 }

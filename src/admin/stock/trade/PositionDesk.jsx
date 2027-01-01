@@ -292,7 +292,7 @@ function Ladder({ p, ltp, stop, target, unread }) {
     <div className={`is-${kind}`}>
       <dt>{label}</dt>
       <dd>{level ? num(level) : "—"}</dd>
-      <small>{note}</small>
+      <dd className="dd-sub"><small>{note}</small></dd>
     </div>
   );
   const away = (v) => {

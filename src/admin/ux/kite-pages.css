@@ -16,7 +16,7 @@
   background: var(--surface);
 }
 .adm .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="record"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"], [data-view="learning"], [data-view="engine"], [data-view="document"]) {
-  --kp-r: 6px;
+  --kp-r: var(--rd-3);
   --kp-pad: 20px;
   --kp-gap: 16px;
 }

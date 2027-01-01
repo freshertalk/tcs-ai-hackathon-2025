@@ -27,7 +27,7 @@
   gap: 10px;
   padding: 18px 16px 16px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background:
     radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
     var(--surface);
@@ -80,7 +80,7 @@
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface-2, var(--surface));
   color: var(--ink);
   font: inherit;
@@ -132,7 +132,7 @@
   gap: 12px;
   padding: 12px 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--surface);
   font-size: var(--t-small);
 }
@@ -183,7 +183,7 @@
   gap: 4px;
   align-items: baseline;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   color: var(--ink-2);
   text-decoration: none;
   line-height: 1.3;
@@ -219,7 +219,7 @@
   min-width: 0;
   padding: 16px 16px 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: var(--surface);
   scroll-margin-top: calc(var(--tm-top, 56px) + var(--wk-bar-h, 0px) + 10px);
 }
@@ -242,7 +242,7 @@
   min-width: 38px;
   height: 38px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
   font-weight: 700;
@@ -273,7 +273,7 @@
   margin: 0;
   padding: 10px 14px;
   border-left: 3px solid var(--accent);
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--rd-5) var(--rd-5) 0;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--ink-2);
   font-size: var(--t-mid);
@@ -307,7 +307,7 @@
 }
 .doc code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--rd-3);
   background: var(--surface-2, rgba(127, 127, 127, 0.14));
   font-family: var(--f-code, ui-monospace, monospace);
   font-size: 0.92em;
@@ -318,7 +318,7 @@
 }
 .doc mark {
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: color-mix(in srgb, #f0b429 55%, transparent);
   color: inherit;
 }
@@ -333,7 +333,7 @@
   gap: 2px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2, transparent);
 }
 .doc-dl dt {
@@ -355,7 +355,7 @@
   margin: 0;
   padding: 10px 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--ink-2);
 }
@@ -368,7 +368,7 @@
 .doc-table {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
 }
 .doc-table table {
   width: 100%;
@@ -423,7 +423,7 @@
   .doc-table tr {
     margin-bottom: 8px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--rd-5);
     overflow: hidden;
   }
   .doc-table tbody tr:nth-child(even) td {
@@ -455,7 +455,7 @@
   padding: 12px 14px 14px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--accent);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface-2, transparent);
 }
 .doc-logic header {
@@ -515,7 +515,7 @@
   margin: 0;
   padding: 14px 16px;
   border: 1px dashed var(--line);
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   text-align: justify;
   hyphens: manual;
   line-height: 1.6;
@@ -561,7 +561,7 @@
   .doc-hero,
   .doc > .wk-head {
     break-inside: auto;
-    border-color: #999;
+    border-color: #9e9e9e;
     background: #fff;
   }
   .doc,

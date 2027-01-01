@@ -8,7 +8,7 @@
   flex: none;
   padding: 2px 13px 3px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-family: var(--f-hi, serif);
   font-size: 0.92rem;
@@ -193,7 +193,7 @@
   min-width: 2.5em;
   height: 2.5em;
   padding-inline: 6px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 62%, #05070f));
   box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 48%, #05070f);
   color: var(--on-accent, #fff);
@@ -216,7 +216,7 @@
   justify-items: start;
   padding: 8px 12px 10px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: color-mix(in srgb, var(--paper) 55%, var(--surface));
   transition: transform var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
@@ -263,7 +263,7 @@
   width: 2.25em;
   padding: 3px 0 2px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
-  border-radius: 9px;
+  border-radius: var(--rd-5);
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--accent) 9%, var(--surface)));
   box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 34%, var(--line)), 0 10px 14px -10px color-mix(in srgb, #000 70%, transparent);
   transform: rotateX(14deg);
@@ -346,7 +346,7 @@
   place-items: center;
   width: 2.7em;
   height: 2.7em;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #05070f));
   box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 46%, #05070f), 0 14px 18px -14px color-mix(in srgb, #000 80%, transparent);
   color: var(--on-accent, #fff);
@@ -369,7 +369,7 @@
 .nj-rows__n {
   width: 2em;
   height: 2em;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, #05070f);
   font-size: 1rem;
 }
@@ -398,7 +398,7 @@
   width: min(100%, 300px);
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--rd-7);
   background: color-mix(in srgb, var(--paper) 70%, var(--surface));
   box-shadow: 0 30px 34px -26px color-mix(in srgb, #000 80%, transparent);
   transform: rotateX(34deg) rotateZ(-5deg);
@@ -409,7 +409,7 @@
   place-items: center;
   aspect-ratio: 1;
   border: 1px dashed var(--line-2);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   color: var(--ink-3);
 }
 .nj .nj-cell b {
@@ -443,7 +443,7 @@
   padding: 6px 4px 7px;
   border: 1px solid var(--line);
   border-bottom: 3px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: color-mix(in srgb, var(--paper) 55%, var(--surface));
   line-height: 1.5;
   text-align: center;
@@ -497,7 +497,7 @@
 .nj-option__rank {
   width: 1.9em;
   height: 1.9em;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, #05070f);
   font-size: 0.95rem;
 }

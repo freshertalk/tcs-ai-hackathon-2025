@@ -16,7 +16,7 @@
   min-height: 44px;
   padding: 10px 12px 8px 14px;
   border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -87,7 +87,7 @@
 .dp-card {
   width: 328px;
   padding: 0 0 8px;
-  border-radius: 16px;
+  border-radius: var(--rd-7);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--ink);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 10px 30px rgba(0, 0, 0, 0.28);
@@ -133,7 +133,7 @@
   gap: 2px;
   padding: 8px 8px 8px 10px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -305,7 +305,7 @@
 .dp-years button {
   height: 36px;
   border: 1px solid transparent;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -335,7 +335,7 @@
 .dp-text {
   padding: 10px 12px;
   border: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   background: transparent;
   color: var(--accent);
   font: inherit;
@@ -360,7 +360,7 @@
 .dp-time__sel select {
   padding: 2px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -437,7 +437,7 @@
     max-height: calc(100vh - 16px);
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
-    border-radius: 24px 24px 0 0;
+    border-radius: var(--rd-8) var(--rd-8) 0 0;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
     animation: dp-up var(--mo-2) var(--mo-ease);
   }

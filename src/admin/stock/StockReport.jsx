@@ -352,6 +352,7 @@ function Terminal() {
         />
       )}
       <main className="tm-work" id="tm-main">
+        <h1 className="adm-sr">{(allowedViews.find((v) => v.id === view) || { label: "Terminal" }).label}</h1>
         {/* one failing workspace never blanks the terminal: the top bar and the others stay usable */}
         <ErrorBoundary key={view} title={(allowedViews.find((v) => v.id === view) || {}).label}>
         {/* (6 Dec 2026) the workspace's script may still be on its way: the usual loading line meanwhile */}

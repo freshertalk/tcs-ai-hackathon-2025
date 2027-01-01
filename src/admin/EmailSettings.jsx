@@ -224,7 +224,7 @@ export default function EmailSettings() {
         {!trail && <Loading />}
         {trail && !trail.length && <p className="adm-small">Nothing recorded yet.</p>}
         {trail && trail.length > 0 && (
-          <div className="sg-scroll">
+          <div className="sg-scroll" role="region" aria-label="Recent sign-in activity" tabIndex={0}>
             <table className="sg-audit">
               <thead>
                 <tr>

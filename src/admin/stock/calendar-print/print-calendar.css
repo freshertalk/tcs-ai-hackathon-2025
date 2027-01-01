@@ -12,7 +12,7 @@
   --pc-ink2: #46515d;
   --pc-ink3: #5b6672;
   --pc-line: #e6e9ee;
-  --pc-soft: #f7f8fa;
+  --pc-soft: #f5f5f7;
   --pc-hol: #d2332d;
   --pc-spl: #2e9e3a;
   --pc-mon: #8e44ad;
@@ -25,7 +25,7 @@
   --pc-gold: #8f5d10;
   --acc: #a0263a;
   --acc-d: #8b1e2f;
-  --acc-w: #fbecee;
+  --acc-w: #fcefee;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -133,8 +133,8 @@
 }
 .pc-hd__own small {
   padding: 2px 10px;
-  border-radius: 99px;
-  background: #fbecee;
+  border-radius: var(--rd-full);
+  background: #fcefee;
   color: var(--pc-ruby);
   font-size: 10.5px;
   font-weight: 600;
@@ -151,7 +151,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 14px;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--w, var(--pc-soft));
 }
 .pc-kpis li > i {
@@ -217,7 +217,7 @@
 .pc-wd {
   display: block;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--acc-w);
   color: var(--acc-d);
   font-size: 10.5px;
@@ -240,7 +240,7 @@
   padding: 5px 7px;
   overflow: hidden;
   border: 1px solid var(--pc-line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: #fff;
 }
 .pc-day.is-out {
@@ -253,7 +253,7 @@
 }
 .pc-day.is-holday {
   border-color: #f2c4c1;
-  background: linear-gradient(160deg, #fdeceb, #fff 85%);
+  background: linear-gradient(160deg, #fcefee, #fff 85%);
 }
 .pc-day.is-today {
   border: 2px solid var(--pc-gold);
@@ -301,8 +301,8 @@
   align-items: baseline;
   gap: 5px;
   padding: 1px 6px 1px 5px;
-  border-radius: 6px;
-  background: var(--cb, #f1f3f6);
+  border-radius: var(--rd-3);
+  background: var(--cb, #f5f5f7);
   color: var(--pc-ink);
   font-size: 9.5px;
   font-weight: 600;
@@ -327,7 +327,7 @@
 }
 .pc-page .is-spl {
   --c: var(--pc-spl);
-  --cb: #e3f3e5;
+  --cb: #e8f5e9;
 }
 .pc-page .is-mon {
   --c: var(--pc-mon);
@@ -335,7 +335,7 @@
 }
 .pc-page .is-wk {
   --c: var(--pc-wk);
-  --cb: #e7effa;
+  --cb: #e9edf7;
 }
 .pc-page .is-res {
   --c: var(--pc-res);
@@ -395,7 +395,7 @@
   min-height: 0;
   padding: 12px 14px;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   background: var(--acc-w);
 }
 .pc-side h3 {
@@ -562,7 +562,7 @@
   padding: 0 0 7px;
   overflow: hidden;
   border: 1px solid #e6e9ee;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: #fff;
   color: #1d2733;
   font: inherit;
@@ -574,7 +574,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 5px 9px;
-  background: var(--acc-w, #f7f8fa);
+  background: var(--acc-w, #f5f5f7);
 }
 .pc-mini__h b {
   color: var(--acc-d, #8b1e2f);
@@ -714,7 +714,7 @@
 .pcx-note {
   padding: 8px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -849,7 +849,7 @@
 }
 .pcx .is-pre,
 .pcx .is-end {
-  --c: #8a94a0;
+  --c: #8a94a3;
 }
 .pcx-year {
   display: grid;
@@ -1000,13 +1000,13 @@ body > div[style*="visibility: hidden"] > img {
   gap: 0;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
 }
 .pcx-scopes button {
   min-height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink-2);
   transition: background-color 0.18s ease, color 0.18s ease;
@@ -1021,28 +1021,28 @@ body > div[style*="visibility: hidden"] > img {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .pcx-btn {
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 .pcx-btn:not(.is-primary):hover:not(:disabled) {
   border-color: var(--accent);
 }
 .pcx-pick select {
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 .pcx-scale {
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   box-shadow: 0 6px 24px rgba(16, 24, 40, 0.08);
 }
 .pcx-note {
-  border-radius: 8px;
+  border-radius: var(--rd-4);
 }
 /* the year view: cards with their month's colour band */
 .pcx-year__grid {
   gap: 12px;
 }
 .pcx-year .pc-mini {
-  border-radius: 14px;
+  border-radius: var(--rd-6);
   transition: border-color 0.18s ease, transform 0.18s ease;
 }
 .pcx-year .pc-mini:hover {
@@ -1075,7 +1075,7 @@ body > div[style*="visibility: hidden"] > img {
   align-items: start;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface);
 }
 .pcx-agenda li.is-today {
@@ -1087,7 +1087,7 @@ body > div[style*="visibility: hidden"] > img {
 }
 .pcx-agenda em {
   border-left: 0;
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   padding: 2px 10px;
 }
 .pcx-agenda em::before {
@@ -1133,7 +1133,7 @@ body > div[style*="visibility: hidden"] > img {
   padding: 12px 16px;
   border: 1px solid var(--line);
   border-left: 4px solid #2e9e3a;
-  border-radius: 12px;
+  border-radius: var(--rd-6);
   background: var(--surface-2);
 }
 .pcx-ready__dot {
@@ -1171,7 +1171,7 @@ body > div[style*="visibility: hidden"] > img {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #8a94a0;
+  background: #8a94a3;
   transform: translateY(-1px);
 }
 .pcx-src.is-nse > span {

@@ -41,7 +41,7 @@ export function NaamShell({ at, title, children }) {
     <div className="kd nj" lang="hi">
       <header className="kd-top">
         <div className="kd-wrap kd-top__row">
-          <Link to={adminPath()} className="kd-back">
+          <Link to={adminPath()} className="kd-back" aria-label="मेरा क्षेत्र">
             <span aria-hidden="true">←</span> <span className="kd-back__t">मेरा क्षेत्र</span>
           </Link>
           <span className="kd-top__title">

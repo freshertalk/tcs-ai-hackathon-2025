@@ -18,8 +18,8 @@
 }
 
 .adm .tm .an.dk4 {
-  --dk-r: 6px;
-  --dk-r-sm: 4px;
+  --dk-r: var(--rd-3);
+  --dk-r-sm: var(--rd-2);
   --dk-shadow: none;
   --dk-shadow-hi: none;
   --dk4-pad: 20px;
@@ -384,11 +384,11 @@
   letter-spacing: 0;
 }
 .adm .tm .an.dk4 button.dg-link {
-  min-height: 0;
+  min-height: 24px;
   margin: 0;
   padding: 2px 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: none;
   box-shadow: none;
   color: var(--accent);
@@ -479,7 +479,7 @@
   flex: 1 1 20px;
   min-width: 20px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--line-2);
 }
 .adm .tm .an.dk4 .dg-range__bar i {
@@ -671,7 +671,7 @@
     padding-bottom: 4px;
   }
   .adm .tm .an.dk4 .sv__chart .kc__bar .kc__ivbtns button {
-    min-width: 0;
+    min-width: 24px;
   }
   .adm .tm .an.dk4 .sv__chart .kc__bar > select.kc__sel {
     max-width: 96px;
@@ -847,7 +847,7 @@
   gap: 0;
   padding: 0 4px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .wk-tabs.dkp-bar button {

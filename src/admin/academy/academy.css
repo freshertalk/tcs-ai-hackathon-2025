@@ -51,7 +51,7 @@
   display: inline-block;
   padding: 0 7px;
   border: 1px solid var(--warn-line);
-  border-radius: 999px;
+  border-radius: var(--rd-full);
   background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
@@ -86,7 +86,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -107,7 +107,7 @@
   margin: 10px 0;
   padding: 10px 12px;
   border: 1px dashed var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   color: var(--ink-2);
 }
 
@@ -124,7 +124,7 @@
   padding: 4px 10px 8px;
   overflow-y: auto;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
@@ -278,7 +278,7 @@
   max-width: 100%;
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--line-2);
 }
 .acd-meter i {
@@ -417,7 +417,7 @@
   min-height: 32px;
   padding: 5px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -492,7 +492,7 @@
   margin: 12px 0;
   padding: 10px 14px;
   border-left: 3px solid var(--accent);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--rd-2) var(--rd-2) 0;
   background: var(--surface-2);
 }
 .acd-example p {
@@ -501,14 +501,14 @@
 }
 .acd-takeaway {
   padding: 8px 12px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--accent-soft);
 }
 .adm .acd .acd-check {
   margin: 8px 0;
   padding: 6px 10px;
   border: 1px solid var(--warn-line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--warn-bg);
   font-size: var(--t-mid);
 }
@@ -519,7 +519,7 @@
   margin: 0 0 16px;
   padding: 12px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .adm .acd .acd-official h4 {
@@ -562,7 +562,7 @@
   padding: 4px 14px 8px;
   border: 1px solid var(--line);
   border-top-width: 3px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .acd-side.is-bull {
   border-top-color: var(--up-bright, var(--up));
@@ -635,7 +635,7 @@
   .adm .acd .acd-tbl tr {
     margin-bottom: 10px;
     border: 1px solid var(--line-2);
-    border-radius: 4px;
+    border-radius: var(--rd-2);
   }
   .adm .acd .acd-tbl td {
     border: 0;
@@ -662,7 +662,7 @@
   .adm .acd :is(.acd-tbl--5, .acd-tbl--6) tr {
     margin-bottom: 10px;
     border: 1px solid var(--line-2);
-    border-radius: 4px;
+    border-radius: var(--rd-2);
   }
   .adm .acd :is(.acd-tbl--5, .acd-tbl--6) td {
     border: 0;
@@ -688,7 +688,7 @@
   margin: 0;
   padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
 }
 .acd-fig--wide {
   grid-column: 1 / -1;
@@ -828,7 +828,7 @@
 .acd-reveal__body {
   padding: 8px 14px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
 }
 .acd-self {
@@ -957,7 +957,7 @@
   margin-top: 6px;
   padding: 9px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   cursor: pointer;
 }
 .acd-opt input {
@@ -1062,7 +1062,7 @@
   min-height: 34px;
   padding: 3px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -1091,7 +1091,7 @@
   height: 100%;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;

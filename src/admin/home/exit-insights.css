@@ -31,7 +31,7 @@
 .adm .xi-tiles > div {
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface);
 }
 .adm .xi-tiles {
@@ -114,14 +114,14 @@
   position: relative;
   grid-column: 1 / -1;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .adm .xi-bars__track i {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
 }
 .adm .xi-bars__track i.is-up {
   background: var(--up);
@@ -168,7 +168,7 @@
 .adm .xi-pill {
   padding: 1px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 99px;
+  border-radius: var(--rd-full);
   color: var(--ink-2);
   font-size: var(--t-tag);
   overflow-wrap: anywhere;
@@ -192,7 +192,7 @@
   min-height: 34px;
   padding: 3px 10px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;

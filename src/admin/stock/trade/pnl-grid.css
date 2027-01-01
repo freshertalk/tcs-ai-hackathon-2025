@@ -10,7 +10,7 @@
   --pg-gap: 3px;
   --pg-mgap: 12px;
   --pg-cell: 13px;
-  --pg-empty: #ebebeb;
+  --pg-empty: #eeeeee;
   --pg-up-1: #c8e6c9;
   --pg-up-2: #8fd197;
   --pg-up-3: #5cbf65;
@@ -133,7 +133,7 @@
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--rd-1);
   background: var(--pg-empty);
   cursor: pointer;
   transition: transform var(--mo-1) var(--mo-ease), box-shadow var(--mo-1) var(--mo-ease);
@@ -214,7 +214,7 @@ button.pg__cell:focus-visible {
   max-width: 220px;
   padding: 8px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
   color: var(--ink);
@@ -348,7 +348,7 @@ button.pg__cell:focus-visible {
   gap: 10px 16px;
   margin: 14px 0;
   padding: 14px 16px;
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface-2);
 }
 .pg__dfigs div {

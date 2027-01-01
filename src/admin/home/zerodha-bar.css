@@ -8,7 +8,7 @@
   padding: 8px 12px;
   border: 1px solid var(--line-2);
   border-left: 3px solid var(--ink-3);
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface);
 }
 .adm .zb.is-on {

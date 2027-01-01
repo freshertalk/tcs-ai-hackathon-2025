@@ -67,7 +67,7 @@ function Tile({ k, v, sub, t }) {
     <div className={t ? `is-${t}` : ""}>
       <dt>{k}</dt>
       <dd>{v}</dd>
-      {sub && <small>{sub}</small>}
+      {sub && <dd className="dd-sub"><small>{sub}</small></dd>}
     </div>
   );
 }

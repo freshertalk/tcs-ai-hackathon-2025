@@ -42,7 +42,7 @@
   min-height: 32px;
   padding: 3px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -62,7 +62,7 @@
 .adm .rd-fy select {
   min-height: 32px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -220,7 +220,7 @@
   margin: 0 0 2px 4px;
   padding: 0 6px;
   border: 1px solid var(--line-2);
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   color: var(--ink-2);
   font-size: var(--t-tag);
   font-style: normal;
@@ -241,7 +241,7 @@
   grid-column: 1;
   grid-row: 1;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--ink-3);
 }
 .adm .rd-kept::before {
@@ -249,7 +249,7 @@
   grid-column: 1;
   grid-row: 1;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--line-2);
 }
 .adm .rd-kept.is-good i {
@@ -336,7 +336,7 @@
     gap: 8px 10px;
     padding: 10px 12px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--rd-3);
     background: var(--surface);
   }
   .adm .rd-table > tbody > tr.rd-detail {
@@ -377,7 +377,7 @@
     gap: 6px 10px;
     padding: 8px 10px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--rd-3);
   }
 }
 @media (max-width: 479.98px) {
@@ -395,7 +395,7 @@
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   background: var(--surface-2);
 }
 .adm .rd-remind p {
@@ -424,7 +424,7 @@
   min-height: 32px;
   padding: 3px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -467,7 +467,7 @@
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--down);
-  border-radius: 6px;
+  border-radius: var(--rd-3);
   font-size: 0.9375rem;
 }
 .adm .rd-cost b {
@@ -490,7 +490,7 @@
     gap: 8px 10px;
     padding: 10px 12px;
     border: 2px solid var(--line-2);
-    border-radius: 6px;
+    border-radius: var(--rd-3);
     background: var(--surface-2);
   }
   .adm .rd-table tfoot :is(th, td) {
@@ -511,7 +511,7 @@
   padding: 8px 12px;
   border: 1px solid var(--line-2);
   border-left: 3px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
 }
 .adm .rd-replay p {
@@ -531,7 +531,7 @@
   min-height: 32px;
   padding: 3px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--rd-2);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -551,7 +551,7 @@
 .adm .rd-replay__bar {
   flex: 1 1 160px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--line);
   overflow: hidden;
 }
@@ -574,7 +574,7 @@
   gap: 0;
   margin: 0 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--rd-4);
   background: var(--surface);
   overflow: hidden;
 }
@@ -628,14 +628,14 @@
   position: relative;
   height: 5px;
   margin-top: 4px;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--line-2);
   overflow: hidden;
 }
 .adm .rd .rd-strip dd.rd-strip__bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--rd-2);
   background: var(--ink-3);
 }
 .adm .rd .rd-strip dd.rd-strip__bar.is-good i {
@@ -681,7 +681,7 @@
 @media (min-width: 900px) {
   .adm .rd .rd-card {
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--rd-4);
     background: var(--surface);
     overflow: hidden;
   }
@@ -751,7 +751,7 @@
   display: inline-block;
   margin: 3px 0 1px;
   padding: 0 7px;
-  border-radius: 10px;
+  border-radius: var(--rd-5);
   background: var(--surface-2);
   color: var(--ink);
   font-size: var(--t-small);
