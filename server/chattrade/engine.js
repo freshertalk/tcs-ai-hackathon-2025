@@ -23,6 +23,7 @@ const crypto = require("node:crypto");
 const { upTo2 } = require("../figures");
 const { InstrumentMaster } = require("./master");
 const { clockFor } = require("./clock");
+const { sessionFor, clockOf } = require("../market/session");
 const V = require("./validate");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const { runTurn, TurnError } = require("./agent");
@@ -87,6 +88,8 @@ const stopsOf = (/** @type {Leg} */ leg) => (leg.stop ? [leg.stop, ...(leg.stop.
 /** How many of the shares that filled have had their stop dealt with. */
 const stopsFor = (/** @type {Leg} */ leg) => (leg.stop ? (Number.isFinite(leg.stop.for) ? Number(leg.stop.for) : leg.stop.orderId ? Number(leg.stop.quantity) || Number(leg.filled) || 0 : 0) : 0);
 /** After these no further stop is sent for the same entry: an answer is still out, or somebody else looks after the position. */
+/** Intraday in stocks, on either exchange: what Zerodha's square-off closes. @template {{ exchange?: string, product?: string }} T @param {T[]} list @returns {T[]} */
+const cashMis = (list) => (list || []).filter((x) => x && (x.exchange === "NSE" || x.exchange === "BSE") && x.product === "MIS");
 const noMoreStops = (/** @type {Stop} */ s) => Boolean(s.uncertain || ["kill", "eod", "guardian"].includes(String(s.skipped)));
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -169,6 +172,7 @@ class ChatTrade {
     /** @type {(() => void) | null} */ this._unsub = null;
     /** An open position without its stop (app.js: a critical alert). @type {((t: { cardId: string, symbol: string, simulated: boolean, text: string }) => void) | null} */
     this.onTrouble = null;
+    if (trading) trading.ownSquareOff = (_symbol, zerodhaMin) => this._ownSquareOff(zerodhaMin);
     this._recovering = false;
     this._recoveredOnce = false;
     try {
@@ -1962,7 +1966,7 @@ class ChatTrade {
     };
     if (this._locked()) return skip("kill", `${leg.symbol}: the stop-loss was NOT placed: the kill switch was pressed, and it closes positions rather than protecting them. Check the position.`);
     const eod = this._st.eod;
-    if (eod && eod.day === this._day() && eod.squared) return skip("eod", `${leg.symbol}: the stop-loss was NOT placed: today's square-off here has already run. Check the position.`);
+    if (eod && eod.day === this._day() && eod.squared && (card.simulated || this._ownTimeCame(leg.symbol))) return skip("eod", `${leg.symbol}: the stop-loss was NOT placed: today's square-off here has already run. Check the position.`);
     if (!card.simulated && this._rgLive()) return skip("guardian", `${leg.symbol}: the stop-loss was left to the Risk Guardian (Live), which places its own; a second stop could fire after the first and open a reverse position.`);
     const book = this._book(mode);
     let held = null;
@@ -2157,8 +2161,11 @@ class ChatTrade {
   /* ================================================================================================ kill switch, end of day */
 
   /** Cancels waiting NSE intraday orders and closes NSE intraday positions on Zerodha. */
-  async _flattenLive(/** @type {string} */ by, /** @type {{ guardianToo: boolean, unmanagedGuardian?: boolean, why: string }} */ { guardianToo, unmanagedGuardian = false, why }) {
+  async _flattenLive(/** @type {string} */ by, /** @type {{ guardianToo: boolean, unmanagedGuardian?: boolean, why: string, due?: ((symbol: string) => boolean) | null }} */ { guardianToo, unmanagedGuardian = false, why, due = null }) {
     const t = this.trading;
+    // 1 Jan 2027: the end-of-day square-off takes the stocks whose own time has come (`due`), on BSE as on NSE; the kill switch takes all of NSE's
+    const positionsOf = (/** @type {import("../types/trading").Position[]} */ net) => (due ? cashMis(net).filter((p) => Number(p.quantity) !== 0 && due(p.symbol)) : /** @type {import("../types/trading").Position[]} */ (V.misPositions(net)));
+    const waitingOf = (/** @type {Waiting[]} */ list) => (due ? cashMis(list).filter((o) => V.PENDING.has(String(o.status)) && !o.parentId && due(o.symbol)) : V.pendingMis(list));
     const ref = (/** @type {string} */ k) => `ctx${id8()}${k}`.slice(0, 40);
     /** @type {Map<string, Result>} */ const done = new Map(); // "cancel:id" / "exit:SYMBOL" / "read" → what became of it, the newest word last
     const note = (/** @type {string} */ key, /** @type {Result} */ x) => done.set(key, x);
@@ -2185,35 +2192,35 @@ class ChatTrade {
       const [or, pr] = await Promise.allSettled([t.orders(), t.positions()]);
       if (or.status === "rejected") note("read", { kind: "read", ok: false, error: or.reason && or.reason.message ? or.reason.message : String(or.reason) });
       else done.delete("read");
-      const pending = or.status === "fulfilled" ? V.pendingMis(or.value).filter(mine) : [];
-      const open = pr.status === "fulfilled" ? V.misPositions(pr.value.net) : null;
+      const pending = or.status === "fulfilled" ? waitingOf(or.value).filter(mine) : [];
+      const open = pr.status === "fulfilled" ? positionsOf(pr.value.net) : null;
       if (pr.status !== "fulfilled") note("positions", { kind: "read", ok: false, error: pr.reason && pr.reason.message ? pr.reason.message : String(pr.reason) });
       else done.delete("positions");
-      const guards = (/** @type {Waiting} */ o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (open || []).some((p) => p.symbol === o.symbol && o.side === (p.quantity > 0 ? "SELL" : "BUY"));
+      const guards = (/** @type {Waiting} */ o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (open || []).some((p) => p.symbol === o.symbol && p.exchange === o.exchange && o.side === (p.quantity > 0 ? "SELL" : "BUY"));
       if (open) for (const o of pending.filter((x) => !guards(x))) await cancel(o);
       // an order cancelled a moment ago may have filled first: what is open is read again
       let net = open;
-      if (open && pending.length) net = V.misPositions((await t.positions().catch(() => ({ net: open }))).net);
+      if (open && pending.length) net = positionsOf((await t.positions().catch(() => ({ net: open }))).net);
       /** @type {Set<string>} */ const kept = new Set(); // stocks still open: their stop stays
       for (const p of net || []) {
-        const key = `exit:${p.symbol}`;
+        const key = `exit:${p.exchange}:${p.symbol}`;
         try {
-          const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: V.EXCHANGE, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", tag: "CTEOD" }, by);
+          const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: p.exchange, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", tag: "CTEOD" }, by);
           note(key, { kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), orderId: r.orderId, ok: true });
         } catch (err) {
           if (err && err.code === "no_position") {
             if (done.has(key)) note(key, { kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), ok: true, note: err.message }); // the one before did go
             continue;
           }
-          kept.add(p.symbol);
+          kept.add(`${p.exchange}:${p.symbol}`);
           note(key, { kind: "exit", symbol: p.symbol, ok: false, error: err.message });
         }
       }
       // a position tried before and not open now is closed: its exit went after all, or its stop fired
-      if (net) for (const [key, x] of done) if (x.kind === "exit" && !x.ok && !net.some((p) => p.symbol === x.symbol)) note(key, { kind: "exit", symbol: x.symbol, ok: true, note: "closed by now" });
+      if (net) for (const [key, x] of done) if (x.kind === "exit" && !x.ok && !net.some((p) => key === `exit:${p.exchange}:${p.symbol}`)) note(key, { kind: "exit", symbol: x.symbol, ok: true, note: "closed by now" });
       // the stops of what is closed now, if any still rest
       if (net && pending.some(guards)) {
-        const left = V.pendingMis(await t.orders().catch(() => [])).filter((o) => mine(o) && !kept.has(o.symbol) && pending.some((x) => x.id === o.id && guards(x)));
+        const left = waitingOf(await t.orders().catch(() => [])).filter((o) => mine(o) && !kept.has(`${o.exchange}:${o.symbol}`) && pending.some((x) => x.id === o.id && guards(x)));
         for (const o of left) await cancel(o);
       }
       if (![...done.values()].some((x) => !x.ok)) break;
@@ -2222,7 +2229,7 @@ class ChatTrade {
     // 6 Dec 2026 (the in-depth review): a chat order that reached the book while this ran (a stop placed after a fill, a press
     // that was already on its way) is cancelled too, so nothing of chat's is left to fire after everything was closed
     try {
-      const late = V.pendingMis(await t.orders()).filter((o) => !tried.has(String(o.id)) && /^CT[0-9A-F]{8}$/.test(String(o.tag || "")));
+      const late = waitingOf(await t.orders()).filter((o) => !tried.has(String(o.id)) && /^CT[0-9A-F]{8}$/.test(String(o.tag || "")));
       for (const o of late) {
         try {
           await t.cancel(o.variety || "regular", o.id, { clientRef: ref("l") }, by);
@@ -2322,7 +2329,7 @@ class ChatTrade {
       /** @type {Out2} */ const out = { live: [], paper: [], pending: 0 };
       if (mode === "live") {
         try {
-          out.live = V.misPositions((await this.trading.positions()).net);
+          out.live = cashMis((await this.trading.positions()).net).filter((p) => Number(p.quantity) !== 0);
           out.pending = V.pendingMis(await this.trading.orders()).length;
         } catch (_) {
           /* unknown: said as nothing open */
@@ -2338,57 +2345,155 @@ class ChatTrade {
         this._saveChat(chat);
       }
     };
+    const row = (/** @type {{ symbol: string, quantity: number }} */ p) => `${p.symbol} ${p.quantity > 0 ? "long" : "short"} ${Math.abs(p.quantity)}`;
     let acted = null;
     if (now >= c.warn.at && now < c.zerodhaSquareOff.at && !eod.warned) {
       eod.warned = true;
       this._save();
       const o = await open();
-      const list = [...o.live.map((p) => `${p.symbol} ${p.quantity > 0 ? "long" : "short"} ${Math.abs(p.quantity)}`), ...o.paper.map((p) => `${p.symbol} ${p.quantity > 0 ? "long" : "short"} ${Math.abs(p.quantity)} (simulated)`)];
+      const list = [...o.live.map(row), ...o.paper.map((p) => `${row(p)} (simulated)`)];
       if (list.length || o.pending) {
         const how = !s.autoSquareOff ? `Square-off here is switched off: Zerodha squares off at ${c.zerodhaSquareOff.clock}.` : rgLive ? "The Risk Guardian (Live) squares these off itself." : eod.skipped ? `Skipped today: Zerodha squares off at ${c.zerodhaSquareOff.clock}.` : `At ${c.ourSquareOff.clock} they are squared off here and waiting orders cancelled (press "Skip today" to leave it to Zerodha at ${c.zerodhaSquareOff.clock}).`;
         say(`End of day: open intraday positions ${list.join(", ") || "none"}${o.pending ? `; ${o.pending} waiting orders` : ""}. ${how}`);
         acted = "warned";
       }
+      await this._eodNotice(o.live, { mode, rgLive, auto: s.autoSquareOff && !eod.skipped });
       this._audit("eod_warn", { open: list, pending: o.pending }, "");
+    }
+    // From the first stock's own time here to the last one's at Zerodha. Each stock goes `squareOffMin` minutes before ITS square-off at
+    // Zerodha (trading.squareOffMinOf; the owner, 1 Jan 2027), and until that minute everything still open is tried again at every
+    // look: one try at 3:20 left a position whose exit was refused, or one filled a minute later, to Zerodha and its charge.
+    const lastAt = Math.max(c.zerodhaSquareOff.at, this._squareOffPoint(c.zerodhaSquareOff, sessionFor(day, { cas: false }).squareOffMin));
+    if (now < c.ourSquareOff.at || now >= lastAt) {
+      this._save();
+      if (acted) this.publish();
+      return acted;
+    }
+    const first = !eod.done;
+    if (!s.autoSquareOff || eod.skipped) {
+      if (first) this._audit("eod_left", { why: !s.autoSquareOff ? "switched off" : "skipped today" }, "");
+      eod.done = true;
+      this._save();
+      return acted;
     }
     // 6 Dec 2026 (the in-depth review): the square-off is an AUTOMATIC order, so it goes only from the server that holds the
     // trading lease (two servers on one account would each close the same positions: the second sell opens a short)
-    const due = now >= c.ourSquareOff.at && now < c.zerodhaSquareOff.at && !eod.done;
-    const leaseHeld = !due || !(s.autoSquareOff && !eod.skipped && mode === "live" && !rgLive) || !this.lease || this.lease.held();
-    if (due && !leaseHeld) {
+    if (mode === "live" && !rgLive && this.lease && !this.lease.held()) {
       if (!eod.otherSaid) {
         eod.otherSaid = true;
         this._save();
-        const why = this.lease && typeof this.lease.why === "function" ? this.lease.why() : "";
+        const why = typeof this.lease.why === "function" ? this.lease.why() : "";
         this._audit("eod_standby", { why }, "");
         this.log.warn(`[chattrade] the square-off is left to the other server holding the trading lease. ${why}`);
         say(`Square-off at ${c.ourSquareOff.clock}: another DrishtiAI server is running on this account and holds the right to send automatic orders, so this one does not square off (it would close the same positions twice). ${why} Check Kite.`);
         acted = "standby";
+        this.publish();
       }
-    } else if (now >= c.ourSquareOff.at && now < c.zerodhaSquareOff.at && !eod.done) {
-      eod.done = true;
-      this._save();
-      if (!s.autoSquareOff || eod.skipped) {
-        this._audit("eod_left", { why: !s.autoSquareOff ? "switched off" : "skipped today" }, "");
-      } else {
-        /** @type {{ live: Result[], paper: Result[] }} */ const results = { live: [], paper: [] };
-        eod.squared = true; // a stop still owed after a fill is not placed after this
-        this._save();
-        if (mode === "live" && !rgLive) results.live = await this._flattenLive("chattrade-eod", { guardianToo: false, unmanagedGuardian: true, why: "the end-of-day square-off" });
-        results.paper = await this.paper.flatten("CTEOD").catch((err) => [{ kind: "paper", ok: false, error: err.message }]);
-        const failed = [...results.live, ...results.paper].filter((r) => !r.ok);
-        const closed = results.live.filter((r) => r.ok && r.kind === "exit").length;
-        const simClosed = results.paper.filter((r) => r.ok && r.kind === "exit").length;
-        if (closed || simClosed || failed.length || (mode === "live" && rgLive)) {
-          say(`Square-off at ${c.ourSquareOff.clock}: ${mode === "live" ? (rgLive ? "left to the Risk Guardian (Live)" : `${closed} positions closed, ${results.live.filter((r) => r.ok && r.kind === "cancel").length} orders cancelled on Zerodha`) : "nothing on Zerodha (the Trading switch is OFF)"}; ${simClosed} simulated positions closed.${failed.length ? ` NOT done: ${failed.map((r) => `${r.symbol || r.kind} (${r.error})`).join("; ")}. Check Kite now.` : ""}`);
-        }
-        this._audit("eod_square_off", { results, rgLive }, "");
-        acted = "squared";
-      }
+      return acted;
     }
+    /** @type {{ live: Result[], paper: Result[] }} */ const results = { live: [], paper: [] };
+    eod.done = true;
+    eod.squared = true; // a stop still owed after a fill is not placed after this
+    this._save();
+    if (mode === "live" && !rgLive) results.live = await this._closeDue(c, s, first);
+    if (first) results.paper = await this.paper.flatten("CTEOD").catch((err) => [{ kind: "paper", ok: false, error: err.message }]);
+    const failed = [...results.live, ...results.paper].filter((r) => !r.ok);
+    const gone = results.live.filter((r) => r.ok && r.kind === "exit");
+    const closed = gone.length;
+    const simClosed = results.paper.filter((r) => r.ok && r.kind === "exit").length;
+    const trouble = failed.map((r) => `${r.symbol || r.kind} (${r.error})`).join("; ");
+    const news = trouble !== (eod.trouble || ""); // the same refusal is not said again at every look
+    if (closed || simClosed || (failed.length && news) || (first && mode === "live" && rgLive)) {
+      say(`Square-off at ${first ? c.ourSquareOff.clock : c.nowClock}: ${mode === "live" ? (rgLive ? "left to the Risk Guardian (Live)" : `${closed} positions closed, ${results.live.filter((r) => r.ok && r.kind === "cancel").length} orders cancelled on Zerodha`) : "nothing on Zerodha (the Trading switch is OFF)"}; ${simClosed} simulated positions closed.${failed.length ? ` NOT done: ${trouble}. It is tried again until Zerodha's own square-off. Check Kite now.` : ""}`);
+    }
+    // the chat is seen only by who has it open: what was closed, and what could not be, is also told on every page
+    if (closed) this._tell({ level: "warn", title: `Closed before Zerodha's square-off: ${gone.map((r) => r.symbol).join(", ")}`, text: `${closed === 1 ? "This intraday position was" : "These intraday positions were"} still open at ${c.nowClock}, so this server sent the exit at the market price.` });
+    const liveFailed = results.live.filter((r) => !r.ok);
+    if (liveFailed.length && news) this._tell({ level: "danger", title: "An intraday position may still be open", text: `${liveFailed.map((r) => `${r.symbol || r.kind}: ${r.error}`).join("; ").slice(0, 260)}. It is tried again until Zerodha's own square-off. Check Kite now.` });
+    eod.trouble = trouble;
+    if (first || results.live.length) this._audit("eod_square_off", { results, rgLive }, "");
+    if (first || closed || (failed.length && news)) acted = "squared";
     this._save();
     if (acted) this.publish();
     return acted;
+  }
+
+  /** Another stock's square-off minute, as a moment of the same day. */
+  _squareOffPoint(/** @type {{ min: number, at: number }} */ from, /** @type {number} */ min) {
+    return from.at + (min - from.min) * 60000;
+  }
+
+  /** Whether this server closes one stock's open position now: from some minutes before Zerodha's own time for it, until that time. */
+  _dueNow(/** @type {string} */ symbol, /** @type {ReturnType<ChatTrade["clock"]>} */ c, /** @type {number} */ lead) {
+    let min = c.zerodhaSquareOff.min; // the earliest of the day when the stock's own is not known: early is safe
+    try {
+      if (typeof this.trading.squareOffMinOf === "function") min = this.trading.squareOffMinOf(symbol);
+    } catch (_) {
+      /* the earliest stands */
+    }
+    const at = this._squareOffPoint(c.zerodhaSquareOff, min);
+    const now = this.now();
+    return now >= at - lead * 60000 && now < at;
+  }
+
+  /** Whether one stock's own time here has come: until then a fill in it still gets its stop, also when another stock has gone already. */
+  _ownTimeCame(/** @type {string} */ symbol) {
+    const c = this.clock();
+    let min = c.zerodhaSquareOff.min;
+    try {
+      if (typeof this.trading.squareOffMinOf === "function") min = this.trading.squareOffMinOf(symbol);
+    } catch (_) {
+      /* the earliest stands */
+    }
+    return this.now() >= this._squareOffPoint(c.zerodhaSquareOff, min) - this.settings().squareOffMin * 60000;
+  }
+
+  /** What is due now is cancelled and closed. With nothing due nothing is sent, and nothing is written down. */
+  async _closeDue(/** @type {ReturnType<ChatTrade["clock"]>} */ c, /** @type {ReturnType<ChatTrade["settings"]>} */ s, /** @type {boolean} */ first) {
+    const due = (/** @type {string} */ symbol) => this._dueNow(symbol, c, s.squareOffMin);
+    if (!first) {
+      const [p, o] = await Promise.allSettled([this.trading.positions(), this.trading.orders()]);
+      const open = p.status === "fulfilled" ? cashMis(p.value.net).some((x) => Number(x.quantity) !== 0 && due(x.symbol)) : true;
+      const waits = o.status === "fulfilled" ? cashMis(o.value).some((x) => V.PENDING.has(String(x.status)) && !x.parentId && due(x.symbol)) : true;
+      if (!open && !waits) return [];
+    }
+    return this._flattenLive("chattrade-eod", { guardianToo: false, unmanagedGuardian: true, why: "the end-of-day square-off", due });
+  }
+
+  /** Ten minutes before the end: what is open, and who closes it. Also when nobody here will: the Trading switch is OFF. */
+  async _eodNotice(/** @type {{ symbol: string, quantity: number }[]} */ live, /** @type {{ mode: string, rgLive: boolean, auto: boolean }} */ { mode, rgLive, auto }) {
+    let list = live;
+    try {
+      if (mode !== "live" && this.trading.status().connected) list = cashMis((await this.trading.positions()).net).filter((p) => Number(p.quantity) !== 0);
+    } catch (_) {
+      /* unknown: nothing is said */
+    }
+    if (!list.length) return;
+    const c = this.clock();
+    const lead = this.settings().squareOffMin;
+    const clocks = list.slice(0, 8).map((p) => {
+      const z = typeof this.trading.squareOffMinOf === "function" ? this.trading.squareOffMinOf(p.symbol) : c.zerodhaSquareOff.min;
+      return { symbol: p.symbol, here: clockOf(z - lead), zerodha: clockOf(z) };
+    });
+    const names = list.slice(0, 8).map((p) => p.symbol).join(", ");
+    if (mode === "live" && (auto || rgLive)) this._tell({ level: "warn", title: `Still open: ${names}`, text: `Close ${list.length === 1 ? "it" : "them"} yourself now for your own price. ${clocks.map((x) => `${x.symbol}: ${rgLive ? "the Risk Guardian closes it" : `this server closes it at ${x.here}`} (Zerodha at ${x.zerodha})`).join("; ")}.` });
+    else this._tell({ level: "danger", title: `Still open: ${names}`, text: `${mode === "live" ? "The square-off here is off for today" : "The Trading switch is OFF"}, so this server will NOT close ${list.length === 1 ? "it" : "them"}. Zerodha does at ${clocks[0].zerodha}, and charges for each order. Close ${list.length === 1 ? "it" : "them"} in Kite${mode === "live" ? "" : ", or turn the switch ON"}.` });
+  }
+
+  _tell(/** @type {{ level: string, title: string, text: string }} */ n) {
+    try {
+      if (typeof this.trading.notice === "function") this.trading.notice(n);
+    } catch (_) {
+      /* telling never stops the square-off */
+    }
+  }
+
+  /** For the trading service: from which minute a stock's open position is closed here today, or null when it is not. */
+  _ownSquareOff(/** @type {number} */ zerodhaMin) {
+    const s = this.settings();
+    if (this._rgLive()) return zerodhaMin - s.squareOffMin;
+    const eod = this._st.eod && this._st.eod.day === this._day() ? this._st.eod : null;
+    return s.autoSquareOff && !(eod && eod.skipped) ? zerodhaMin - s.squareOffMin : null;
   }
 
   /* ================================================================================================ learning */

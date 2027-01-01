@@ -819,6 +819,7 @@ test("31 Dec 2026: the stop named with an entry is remembered when the shield do
 test("31 Dec 2026: an intraday entry from the broker's square-off time is refused; a way out and a delivery buy are not", async (t) => {
   const s = await desk(t);
   await s.place({ quantity: 10 }); // 10:30 AM: an ordinary entry
+  s.made.chatTrade.skipSquareOff("x"); // the day is left to Zerodha: with the square-off here, entries stop at ITS time (square-off-per-stock.test.js)
   s.clock.t = Date.parse("2026-12-07T15:24:00+05:30");
   await s.place({ quantity: 5 });
   assert.equal(s.qty(), 15, "a minute before, it still goes");

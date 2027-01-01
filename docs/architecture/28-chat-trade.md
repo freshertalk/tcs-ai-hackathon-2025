@@ -136,6 +136,19 @@ is cancelled and every open NSE MIS position is closed with a market order, so Z
 never runs. The owner asked for this in their brief; it is a setting that can be switched off. If the Risk Guardian is Live
 its own square-off does this job and the chat only reports, so two exits are never sent for one position.
 
+Since 1 January 2027 (the owner: a position forgotten at the end of the day is closed here before that stock's own time):
+
+- The Trading switch's schedule goes OFF at 3:25 PM, not 3:15, so the square-off here can run.
+- Each stock is closed `squareOffMin` minutes before **its own** square-off time at Zerodha (`trading.squareOffMinOf`). Kite's API
+  does not give that time: it comes from `market/session.js` and the F&O list. Since 7 December 2026 it is 3:25 PM for every stock;
+  from August to then a stock with futures went at 3:12 PM. Should it differ by stock again, one line in that table is enough.
+- Until Zerodha's minute it looks again every 15 seconds: an exit that was refused, or a position opened after 3:20 (in Kite, say),
+  is closed then. The same refusal is said once. From Zerodha's minute nothing is sent.
+- BSE intraday positions are closed too. Delivery (CNC) is never touched.
+- From that time a new intraday entry in the stock is refused, with the reason; an exit never is.
+- Ten minutes before the end, and when something was closed or could not be, every page says so (a critical alert).
+- With the switch turned OFF by hand nothing is sent; the alert says that this server will not close it.
+
 ## 8. Safety on real money
 
 - **Orders come only from the owner's typed message** in this chat (`POST /api/admin/chattrade/message`). Nothing else in

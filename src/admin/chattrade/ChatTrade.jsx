@@ -623,7 +623,7 @@ function Settings({ st, onSaved }) {
       {num("warnMin", "Warning (minutes before)", { min: 2, max: 60 })}
       {num("squareOffMin", "Square-off here (minutes before)", { min: 1, max: 30 })}
       <p className="ct-dim">
-        Today: entries until {st.clock && st.clock.entryCutoff ? st.clock.entryCutoff.clock : "—"}, warning {st.eod ? st.eod.warnAt : "—"}, square-off here {st.eod ? st.eod.squareOffAt : "—"}, Zerodha's own {st.clock && st.clock.zerodhaSquareOff ? st.clock.zerodhaSquareOff.clock : "—"}.
+        Today: entries until {st.clock && st.clock.entryCutoff ? st.clock.entryCutoff.clock : "—"}, warning {st.eod ? st.eod.warnAt : "—"}, square-off here from {st.eod ? st.eod.squareOffAt : "—"}, Zerodha's own {st.clock && st.clock.zerodhaSquareOff ? st.clock.zerodhaSquareOff.clock : "—"}.
       </p>
     </section>
   );
@@ -910,7 +910,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       ) : null}
       {st && st.eod && st.eod.auto && clock && clock.tradingDay && !st.eod.done && !st.eod.skipped && (clock.phase === "exits_only" || st.eod.warned) ? (
         <p className="ct-banner is-warn">
-          Open intraday positions are squared off here at {st.eod.squareOffAt}
+          Open intraday positions are squared off here from {st.eod.squareOffAt}
           {st.guardian === "live" ? " (the Risk Guardian, Live, does it itself)" : ""}.{" "}
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={skip}>
             Skip today

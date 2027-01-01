@@ -509,7 +509,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
           </h3>
           <small>
             {p.exchange} · <span className={`tr-prod tr-prod--${p.product}`}>{p.product}</span>
-            {squareOff ? ` · squared off ${squareOff.clock}` : ""}
+            {squareOff ? (squareOff.ours ? ` · closed here ${squareOff.ours}, Zerodha ${squareOff.clock}` : ` · squared off ${squareOff.clock}`) : ""}
           </small>
           <span className="pd-pos__qty">
             {qtyText(p.quantity)} @ {num(p.average)}

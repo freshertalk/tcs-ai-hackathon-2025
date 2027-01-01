@@ -21,7 +21,7 @@
 
 const path = require("path");
 const crypto = require("crypto");
-const { sessionFor } = require("../market/session");
+const { sessionFor, clockOf } = require("../market/session");
 const { FileDocs } = require("../docs");
 const { KiteError } = require("../market/kite");
 const { KiteBroker } = require("./broker");
@@ -168,6 +168,8 @@ class TradingService {
     /** @type {((lock: Lock) => unknown) | null} */ this.onShield = null;
     /** @type {((e: import("./discipline").EventT) => unknown) | null} */ this.onDiscipline = null;
     /** @type {((n: Notice) => unknown) | null} */ this.onNotice = null;
+    /** From which minute this server closes a stock's open intraday position itself (chattrade/engine.js); null: it does not today. @type {((symbol: string, zerodhaMin: number) => number | null) | null} */
+    this.ownSquareOff = null;
     /** @type {((o: Sent) => unknown) | null} */ this.onSent = null;
     /** @type {((symbol: string, side: string) => number | string | null | undefined) | null} */ this.planStop = null;
     /** @type {(() => boolean) | null} */ this.guardianLive = null;
@@ -1304,9 +1306,16 @@ class TradingService {
       mis.map((p) => {
         const cas = this._fno ? this._fno.has(p.symbol) : true;
         const s = sessionFor(today, { cas });
-        return [p.symbol, { clock: s.squareOffClock, min: s.squareOffMin, cas, note: `Zerodha squares off intraday (MIS) positions in ${p.symbol} automatically at ${s.squareOffClock}, and charges for each order it has to close itself. Be flat before that.${s.unconfirmed ? ` ${s.unconfirmed}` : ""}` }];
+        const own = this.ownSquareOff ? this.ownSquareOff(p.symbol, s.squareOffMin) : null;
+        return [p.symbol, { clock: s.squareOffClock, min: s.squareOffMin, cas, ...(own === null ? {} : { ours: clockOf(own) }), note: `Zerodha squares off intraday (MIS) positions in ${p.symbol} automatically at ${s.squareOffClock}, and charges for each order it has to close itself. ${own === null ? "Be flat before that." : `If it is still open at ${clockOf(own)}, this server closes it, with the Trading switch ON.`}${s.unconfirmed ? ` ${s.unconfirmed}` : ""}` }];
       })
     );
+  }
+
+  /** The minute of today at which Zerodha squares off one stock, as the positions page shows it. */
+  squareOffMinOf(/** @type {string} */ symbol) {
+    const one = /** @type {Position} */ (/** @type {unknown} */ ({ symbol, exchange: "NSE", product: "MIS", quantity: 1 }));
+    return this._squareOffs([one])[symbol].min;
   }
 
   /* --------------------------------------------------------------- journal */
@@ -2179,6 +2188,11 @@ class TradingService {
     const d = new Date(this.now() + 5.5 * 3600000);
     const m = d.getUTCHours() * 60 + d.getUTCMinutes();
     const s = sessionFor(d.toISOString().slice(0, 10), { cas: this._fno ? this._fno.has(order.symbol) : false });
+    // 1 Jan 2027: the switch stays on until Zerodha's own time now, and this server closes what is open some minutes before it
+    const own = this.ownSquareOff ? this.ownSquareOff(order.symbol, s.squareOffMin) : null;
+    if (own !== null && m >= own && m < s.squareOffMin) {
+      throw new TradingError(`Nothing was sent: this server closes open intraday (MIS) positions in ${order.symbol} from ${clockOf(own)}, before Zerodha does at ${s.squareOffClock}, so a new intraday entry now would be closed again at once.`, "square_off", 423);
+    }
     if (m >= s.squareOffMin && m < s.closeMin) {
       throw new TradingError(`Nothing was sent: Zerodha squares off intraday (MIS) positions in ${order.symbol} from ${s.squareOffClock}, so a new intraday entry now would be closed again at once, at a charge for the order.`, "square_off", 423);
     }
