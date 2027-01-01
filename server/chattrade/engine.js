@@ -32,6 +32,7 @@ const { PaperBook } = require("./paper");
 const { VERSION, CONTROL_TOOLS } = require("./tools");
 const C = require("./controls"); // 11 Dec 2026: the desk's controls asked for in chat (the Trading switch, trailing, alerts, the watchlist, the goal)
 const { INTERNAL, OWN_STOP } = require("../trading/service");
+const { CircuitGuard } = require("./circuit"); // 1 Jan 2027: open intraday positions are closed before a circuit limit
 const shots = require("./shots"); // 28 Dec 2026: the sniper's press (entry + stop), its timed withdrawal, half, trail, close
 
 const STATE = "chattrade/settings.json";
@@ -173,6 +174,36 @@ class ChatTrade {
     /** An open position without its stop (app.js: a critical alert). @type {((t: { cardId: string, symbol: string, simulated: boolean, text: string }) => void) | null} */
     this.onTrouble = null;
     if (trading) trading.ownSquareOff = (_symbol, zerodhaMin) => this._ownSquareOff(zerodhaMin);
+    this.circuit = new CircuitGuard({
+      now,
+      log,
+      market,
+      trading,
+      paper: this.paper,
+      lease,
+      settings: () => this.settings(),
+      clock: () => this.clock(),
+      mode: () => this.mode(),
+      beforeSquareOff: (symbol, c) => now() < this._squareOffPoint(c.zerodhaSquareOff, this._squareOffMin(symbol, c.zerodhaSquareOff.min)),
+      isPending: (o) => V.PENDING.has(String(o.status)) && !o.parentId,
+      inAccount: (fn) => this._withAccount(fn, { waitMs: 5000 }),
+      // with the Risk Guardian Live its own waiting orders are left to it; the exit withdraws a stop of its own like any other
+      closeNear: ({ due, how }) => this._flattenLive("chattrade-circuit", { guardianToo: false, unmanagedGuardian: !this._rgLive(), why: "near a circuit limit", due, how, tag: "CTCIRC" }),
+      closePaper: (symbol) => this.paper.exit({ symbol, tag: "CTCIRC" }),
+      tell: (n) => this._tell(n),
+      sayAll: (text) => {
+        const chat = this._latestChat("");
+        if (chat) {
+          this._say(chat, "server", text, { eod: true });
+          this._saveChat(chat);
+        }
+        this.publish();
+      },
+    });
+    if (trading) {
+      trading.circuitBars = (o) => this.circuit.bars(o);
+      trading.circuitView = () => this.circuit.view();
+    }
     this._recovering = false;
     this._recoveredOnce = false;
     try {
@@ -208,6 +239,7 @@ class ChatTrade {
       if (this.paper.hasWaiting()) await this.paper.tick();
     });
     every(15000, () => this.eodTick());
+    every(3000, () => this.circuit.tick()); // the open intraday positions against the day's circuit limits
     // 6 Dec 2026 (the in-depth review): cards left half-sent by a restart, answers lost on the way, fills the stream missed and
     // stops still owed are looked after here (soon after the start, then every 15 s)
     every(15000, () => this.recover());
@@ -316,6 +348,9 @@ class ChatTrade {
     bool("etfs");
     bool("fastConfirm");
     bool("autoSquareOff");
+    bool("circuitGuard");
+    num("circuitExitPct", 0.5, 3);
+    pick("circuitSides", ["both", "trap"]);
     num("fastMax", 0, 500000);
     num("largeValue", 10000, 50000000);
     num("largeTimesUsual", 2, 50);
@@ -1849,6 +1884,7 @@ class ChatTrade {
   /** An order changed (Zerodha's stream, the paper book, or a read of the book). */
   _onUpdate(/** @type {Shape2} */ u, /** @type {string} */ source) {
     if (!u || !u.id) return;
+    this.circuit.soon(); // a position may have opened: its circuit limits are looked at on the next turn
     const hits = this._legsByOrder.get(String(u.id));
     if (!hits) return;
     for (const { cardId, n } of hits) {
@@ -2161,11 +2197,11 @@ class ChatTrade {
   /* ================================================================================================ kill switch, end of day */
 
   /** Cancels waiting NSE intraday orders and closes NSE intraday positions on Zerodha. */
-  async _flattenLive(/** @type {string} */ by, /** @type {{ guardianToo: boolean, unmanagedGuardian?: boolean, why: string, due?: ((symbol: string) => boolean) | null }} */ { guardianToo, unmanagedGuardian = false, why, due = null }) {
+  async _flattenLive(/** @type {string} */ by, /** @type {{ guardianToo: boolean, unmanagedGuardian?: boolean, why: string, due?: ((symbol: string, exchange: string) => boolean) | null, how?: ((p: { exchange: string, symbol: string }) => { type: string, price?: number }) | null, tag?: string }} */ { guardianToo, unmanagedGuardian = false, why, due = null, how = null, tag = "CTEOD" }) {
     const t = this.trading;
     // 1 Jan 2027: the end-of-day square-off takes the stocks whose own time has come (`due`), on BSE as on NSE; the kill switch takes all of NSE's
-    const positionsOf = (/** @type {import("../types/trading").Position[]} */ net) => (due ? cashMis(net).filter((p) => Number(p.quantity) !== 0 && due(p.symbol)) : /** @type {import("../types/trading").Position[]} */ (V.misPositions(net)));
-    const waitingOf = (/** @type {Waiting[]} */ list) => (due ? cashMis(list).filter((o) => V.PENDING.has(String(o.status)) && !o.parentId && due(o.symbol)) : V.pendingMis(list));
+    const positionsOf = (/** @type {import("../types/trading").Position[]} */ net) => (due ? cashMis(net).filter((p) => Number(p.quantity) !== 0 && due(p.symbol, p.exchange)) : /** @type {import("../types/trading").Position[]} */ (V.misPositions(net)));
+    const waitingOf = (/** @type {Waiting[]} */ list) => (due ? cashMis(list).filter((o) => V.PENDING.has(String(o.status)) && !o.parentId && due(o.symbol, o.exchange)) : V.pendingMis(list));
     const ref = (/** @type {string} */ k) => `ctx${id8()}${k}`.slice(0, 40);
     /** @type {Map<string, Result>} */ const done = new Map(); // "cancel:id" / "exit:SYMBOL" / "read" → what became of it, the newest word last
     const note = (/** @type {string} */ key, /** @type {Result} */ x) => done.set(key, x);
@@ -2205,7 +2241,7 @@ class ChatTrade {
       for (const p of net || []) {
         const key = `exit:${p.exchange}:${p.symbol}`;
         try {
-          const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: p.exchange, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", tag: "CTEOD" }, by);
+          const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: p.exchange, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", ...(how ? how(p) : {}), tag }, by);
           note(key, { kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), orderId: r.orderId, ok: true });
         } catch (err) {
           if (err && err.code === "no_position") {
@@ -2423,15 +2459,18 @@ class ChatTrade {
     return from.at + (min - from.min) * 60000;
   }
 
+  /** One stock's square-off minute at Zerodha; the earliest of the day when its own is not known: early is safe. */
+  _squareOffMin(/** @type {string} */ symbol, /** @type {number} */ earliest) {
+    try {
+      return typeof this.trading.squareOffMinOf === "function" ? this.trading.squareOffMinOf(symbol) : earliest;
+    } catch (_) {
+      return earliest;
+    }
+  }
+
   /** Whether this server closes one stock's open position now: from some minutes before Zerodha's own time for it, until that time. */
   _dueNow(/** @type {string} */ symbol, /** @type {ReturnType<ChatTrade["clock"]>} */ c, /** @type {number} */ lead) {
-    let min = c.zerodhaSquareOff.min; // the earliest of the day when the stock's own is not known: early is safe
-    try {
-      if (typeof this.trading.squareOffMinOf === "function") min = this.trading.squareOffMinOf(symbol);
-    } catch (_) {
-      /* the earliest stands */
-    }
-    const at = this._squareOffPoint(c.zerodhaSquareOff, min);
+    const at = this._squareOffPoint(c.zerodhaSquareOff, this._squareOffMin(symbol, c.zerodhaSquareOff.min));
     const now = this.now();
     return now >= at - lead * 60000 && now < at;
   }
@@ -2439,13 +2478,7 @@ class ChatTrade {
   /** Whether one stock's own time here has come: until then a fill in it still gets its stop, also when another stock has gone already. */
   _ownTimeCame(/** @type {string} */ symbol) {
     const c = this.clock();
-    let min = c.zerodhaSquareOff.min;
-    try {
-      if (typeof this.trading.squareOffMinOf === "function") min = this.trading.squareOffMinOf(symbol);
-    } catch (_) {
-      /* the earliest stands */
-    }
-    return this.now() >= this._squareOffPoint(c.zerodhaSquareOff, min) - this.settings().squareOffMin * 60000;
+    return this.now() >= this._squareOffPoint(c.zerodhaSquareOff, this._squareOffMin(symbol, c.zerodhaSquareOff.min)) - this.settings().squareOffMin * 60000;
   }
 
   /** What is due now is cancelled and closed. With nothing due nothing is sent, and nothing is written down. */

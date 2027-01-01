@@ -27,7 +27,7 @@ const status = (over = {}) => ({
   guardian: "off",
   clock,
   locked: null,
-  settings: { provider: "auto", model: "", effort: "medium", entryType: "MARKET", exitType: "MARKET", etfs: false, fastConfirm: true, fastMax: 25000, largeValue: 200000, cardSeconds: 60, autoSquareOff: true, entryCutoffMin: 15, warnMin: 10, squareOffMin: 5, paperCapital: 500000, modelTimeoutSec: 30 },
+  settings: { provider: "auto", model: "", effort: "medium", entryType: "MARKET", exitType: "MARKET", etfs: false, fastConfirm: true, fastMax: 25000, largeValue: 200000, cardSeconds: 60, autoSquareOff: true, circuitGuard: true, circuitExitPct: 1.5, circuitSides: "both", entryCutoffMin: 15, warnMin: 10, squareOffMin: 5, paperCapital: 500000, modelTimeoutSec: 30 },
   model: { ready: true, provider: "anthropic", providerName: "Anthropic", model: "claude-opus-5-5", down: false, lastError: "" },
   eod: { warned: false, done: false, skipped: false, auto: true, warnAt: "15:15", squareOffAt: "15:20" },
   aliases: [],

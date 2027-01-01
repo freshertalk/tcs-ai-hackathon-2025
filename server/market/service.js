@@ -924,6 +924,12 @@ class MarketService {
     return { quotes, live: true, streaming: streamed, at: oldest || new Date(now).toISOString() };
   }
 
+  /** Zerodha's own quotes read now, by exchange ("NSE:SBIN", "BSE:SBIN"): no kept answer, no streamed price. For the circuit guard. */
+  async freshQuotes(/** @type {string[]} */ keys) {
+    /** @type {QuotesOut} */ const out = keys.length && this.mode() === "kite" ? await this._call((k) => k.quotes(keys.slice(0, 100))) : {};
+    return out;
+  }
+
   /* ------------------------------------------------------------ live stream */
 
   /** Keep the live stream's session in step with the Kite session. */

@@ -3254,6 +3254,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const today = daypicks.calls().filter((c) => c.date === new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10));
     return nearIdeas(/** @type {Parameters<typeof nearIdeas>[0]} */ (/** @type {unknown} */ ({ bench: bench.view().rows || [], sides: { long: rec.longs, short: rec.shorts }, calls: today, rows: [...scanner.rows.values()], now: opts.now ? opts.now() : Date.now(), bar: barOf })));
   };
+  if (chatTrade.circuit) chatTrade.circuit.onAct = (/** @type {string} */ what) => metrics.inc("circuit.guard", 1, { what }); // counts only, for the live report
   if (chatTrade.master && typeof chatTrade.master.barred === "function") {
     notIntraday = (/** @type {string} */ symbol) => chatTrade.master.barred(symbol);
     /** @type {Barred} */ (setup).barOf = barOf;

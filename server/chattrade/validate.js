@@ -36,6 +36,10 @@ const DEFAULT_SETTINGS = {
   warnMin: 10,
   squareOffMin: 5,
   autoSquareOff: true,
+  // 1 Jan 2027 (circuit.js): open intraday positions are closed this many percent before a circuit limit; "trap": only before the one that locks them in
+  circuitGuard: true,
+  circuitExitPct: 1.5,
+  circuitSides: "both",
   paperCapital: 500000,
   cardSeconds: 60,
   modelTimeoutSec: 30,

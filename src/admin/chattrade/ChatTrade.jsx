@@ -617,6 +617,10 @@ function Settings({ st, onSaved }) {
       {num("largeValue", "Large order warning above (₹)", { min: 10000, max: 50000000, step: 10000 })}
       {num("cardSeconds", "A card lasts (seconds)", { min: 20, max: 300 })}
       {num("paperCapital", "Paper account (₹)", { min: 10000, max: 100000000, step: 10000 })}
+      <h4>Circuit limits</h4>
+      {flag("circuitGuard", "Close an open intraday position before a circuit limit")}
+      {num("circuitExitPct", "How far before the limit (%)", { min: 0.5, max: 3, step: 0.1 })}
+      {pick("circuitSides", "Which limit (trap = only the one that locks the position in)", ["both", "trap"])}
       <h4>End of day</h4>
       {flag("autoSquareOff", "Square off here before Zerodha does")}
       {num("entryCutoffMin", "New entries stop (minutes before Zerodha's square-off)", { min: 5, max: 120 })}

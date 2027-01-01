@@ -321,7 +321,10 @@ function Ladder({ p, ltp, stop, target, unread }) {
 /** The stock's own day: where the price is between the low and the high, against VWAP, with the waiting orders. */
 const onPhone = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && Boolean((window.matchMedia("(max-width: 640px)") || {}).matches);
 
-function Tape({ ltp, q }) {
+/** Where this server closes an intraday position before a circuit limit (chattrade/circuit.js), in words; "" when it does not. */
+const closesAt = (c) => (c && (isNum(c.closesDown) || isNum(c.closesUp)) ? ` · closed here at ${[c.closesDown, c.closesUp].filter(isNum).map((x) => num(x)).join(" or ")}` : "");
+
+function Tape({ ltp, q, circuit }) {
   const [open] = useState(() => !onPhone()); // on a phone one line of it, the rest on a press
   if (!q) return null;
   const range = isNum(q.low) && isNum(q.high) && q.high > q.low;
@@ -369,6 +372,7 @@ function Tape({ ltp, q }) {
             <dt>Circuit limits</dt>
             <dd>
               {num(q.lowerCircuit)} – {num(q.upperCircuit)}
+              {closesAt(circuit) && <small data-tip="An intraday position still open at this price is closed by this server, before the stock can lock at its circuit. The distance is set on the Chat Trade page.">{closesAt(circuit)}</small>}
             </dd>
           </>
         )}
@@ -465,7 +469,7 @@ function Trade({ coach, reading }) {
   );
 }
 
-function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTrade, trade, onExit, onOpen }) {
+function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, circuit, canTrade, trade, onExit, onOpen }) {
   const long = p.quantity > 0;
   const guard = protection(p, orders);
   const pnl = positionPnl(p, ltp);
@@ -510,6 +514,12 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
           <small>
             {p.exchange} · <span className={`tr-prod tr-prod--${p.product}`}>{p.product}</span>
             {squareOff ? (squareOff.ours ? ` · closed here ${squareOff.ours}, Zerodha ${squareOff.clock}` : ` · squared off ${squareOff.clock}`) : ""}
+            {circuit && circuit.near && (
+              <b className="is-down">
+                {" "}
+                · {pct(circuit.gap).replace("+", "")} from the {circuit.near === "up" ? "upper" : "lower"} circuit{circuit.state === "waiting" ? ", the exit is waiting" : closesAt(circuit) ? `, closed here at ${num(circuit.near === "up" ? circuit.closesUp : circuit.closesDown)}` : ""}
+              </b>
+            )}
           </small>
           <span className="pd-pos__qty">
             {qtyText(p.quantity)} @ {num(p.average)}
@@ -584,14 +594,14 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
             </button>
           )}
         </div>
-        <Tape ltp={ltp} q={quote} />
+        <Tape ltp={ltp} q={quote} circuit={circuit} />
         <Trade coach={coach} reading={reading} />
       </div>
     </article>
   );
 }
 
-export function PositionMonitor({ positions, orders, priceOf, quoteOf, coach, evidence, squareOff, canTrade, trade, onExit, onOpen }) {
+export function PositionMonitor({ positions, orders, priceOf, quoteOf, coach, evidence, squareOff, circuit = {}, canTrade, trade, onExit, onOpen }) {
   const open = positions.filter((p) => p.quantity !== 0);
   if (!open.length) return null;
   // the largest swing in money first: what matters most is on top
@@ -608,6 +618,7 @@ export function PositionMonitor({ positions, orders, priceOf, quoteOf, coach, ev
           coach={coach[posKey(p)] || null}
           reading={p.exchange === "NSE" ? evidence[`${p.symbol}|${p.quantity > 0 ? "long" : "short"}`] : null}
           squareOff={p.product === "MIS" ? squareOff[p.symbol] || null : null}
+          circuit={p.product === "MIS" ? circuit[`${p.exchange}:${p.symbol}`] || null : null}
           canTrade={canTrade}
           trade={trade}
           onExit={onExit}

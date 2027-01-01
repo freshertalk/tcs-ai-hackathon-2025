@@ -64,6 +64,18 @@ test("what needs attention comes with the most urgent first", () => {
 
 const monitor = (extra) => <PositionMonitor positions={[long, short]} orders={[sl, tgt]} priceOf={(p) => p.last} quoteOf={() => ({ low: 98, high: 112, avgPrice: 105, open: 101, prevClose: 100, volume: 250000, buyQty: 60, sellQty: 40 })} coach={{}} evidence={{}} squareOff={{}} canTrade trade={{ openTicket: () => {} }} onExit={() => {}} onOpen={() => {}} {...extra} />;
 
+test("a position near its circuit says so, and where this server closes it; far from it only the day's panel does", () => {
+  const circuit = { "NSE:AAA": { upper: 110, lower: 90, closesUp: 108.37, closesDown: 91.37, near: null, gap: null, state: "ok" }, "NSE:BBB": { upper: 220, lower: 180, closesUp: 216.75, closesDown: 182.74, near: "up", gap: 2.1, state: "near" } };
+  const { rerender } = render(monitor({ circuit, quoteOf: () => ({ low: 98, high: 112, upperCircuit: 110, lowerCircuit: 90 }) }));
+  const a = screen.getByRole("article", { name: "AAA long MIS" }).textContent;
+  expect(a).toMatch(/90\.00 – 110\.00 · closed here at 91\.37 or 108\.37/);
+  expect(a).not.toMatch(/from the (upper|lower) circuit/);
+  expect(screen.getByRole("article", { name: "BBB short MIS" }).textContent).toMatch(/2\.10% from the upper circuit, closed here at 216\.75/);
+  // the Trading switch OFF: nobody here closes it, and nothing says so
+  rerender(monitor({ circuit: { "NSE:BBB": { ...circuit["NSE:BBB"], closesUp: null, closesDown: null } } }));
+  expect(screen.getByRole("article", { name: "BBB short MIS" }).textContent).toMatch(/2\.10% from the upper circuit(?!, closed)/);
+});
+
 test("each open position says what protects it; a missing stop can be drafted as a ticket to confirm — never sent", () => {
   const openTicket = jest.fn();
   const onExit = jest.fn();

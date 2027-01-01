@@ -319,6 +319,11 @@ class PaperBook {
     return out;
   }
 
+  /** Is a simulated position open? */
+  holds() {
+    return Boolean(this.s && this.s.day === istDate(this.now()) && Object.values(this.s.pos).some((p) => p.qty !== 0));
+  }
+
   hasWaiting() {
     return Boolean(this.s && this.s.day === istDate(this.now()) && this.s.orders.some((/** @type {PaperOrder} */ o) => OPEN.has(o.status)));
   }

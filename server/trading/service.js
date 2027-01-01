@@ -170,6 +170,10 @@ class TradingService {
     /** @type {((n: Notice) => unknown) | null} */ this.onNotice = null;
     /** From which minute this server closes a stock's open intraday position itself (chattrade/engine.js); null: it does not today. @type {((symbol: string, zerodhaMin: number) => number | null) | null} */
     this.ownSquareOff = null;
+    /** Why an intraday entry would be closed again at once, this close to a circuit limit (chattrade/circuit.js); null: it would not. @type {((o: { exchange: string, symbol: string, side: string, product: string, variety?: string, price?: number | null, trigger?: number | null }) => Promise<string | null>) | null} */
+    this.circuitBars = null;
+    /** The watched positions' circuit limits, and where they are closed here. @type {(() => Record<string, unknown>) | null} */
+    this.circuitView = null;
     /** @type {((o: Sent) => unknown) | null} */ this.onSent = null;
     /** @type {((symbol: string, side: string) => number | string | null | undefined) | null} */ this.planStop = null;
     /** @type {(() => boolean) | null} */ this.guardianLive = null;
@@ -1258,6 +1262,8 @@ class TradingService {
     );
     out.status = this.status();
     out.squareOff = this._squareOffs((out.positions && out.positions.net) || []);
+    const circuit = this.circuitView ? this.circuitView() : {};
+    if (Object.keys(circuit).length) out.circuit = circuit;
     // 8 Dec 2026: the day's charges & taxes (an estimate by Zerodha's published rates) and the net P&L, from today's trades and
     // the positions at Zerodha's prices (trading/daycharges.js); null when the trades could not be read
     try {
@@ -1953,6 +1959,12 @@ class TradingService {
         if (!(err instanceof TradingError)) throw err;
         check("clock", false, err.message);
       }
+      try {
+        await this._notAtCircuit(order);
+      } catch (err) {
+        if (!(err instanceof TradingError)) throw err;
+        check("circuit", false, err.message);
+      }
     }
     try {
       await this._guard(order);
@@ -2089,6 +2101,7 @@ class TradingService {
         await this._notLost(order, input);
       }
       if (opens) this._notAfterSquareOff(order);
+      if (opens) await this._notAtCircuit(order);
       if (opens) this._stopOnItsSide(order, input);
       // 1 Jan 2027: a closing order that Zerodha's books show to close (_mustClose) is no new risk, whatever it is worth: a stop a little
       // above the entry's own value was refused by the per-order limit when the positions had not caught up with the fill
@@ -2196,6 +2209,14 @@ class TradingService {
     if (m >= s.squareOffMin && m < s.closeMin) {
       throw new TradingError(`Nothing was sent: Zerodha squares off intraday (MIS) positions in ${order.symbol} from ${s.squareOffClock}, so a new intraday entry now would be closed again at once, at a charge for the order.`, "square_off", 423);
     }
+  }
+
+  /** An intraday entry so close to a circuit limit that the circuit guard would close it again is refused (1 Jan 2027). Entries only; a price not known refuses nothing. */
+  async _notAtCircuit(/** @type {FormOut} */ order) {
+    if (!this.circuitBars || order.product !== "MIS") return;
+    const ask = this.circuitBars;
+    const why = await deadline((async () => ask({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, variety: order.variety, price: order.price, trigger: order.trigger }))(), 1500, "the circuit limits").catch(() => null);
+    if (why) throw new TradingError(why, "circuit", 423);
   }
 
   /**
@@ -3345,4 +3366,4 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OW
 /** @typedef {ExitLine} OnceResult */
 /** @typedef {Update} StatusLimits */
 /** @typedef {Update} StatusUpdate */
-/** @typedef {{ at: string, errors: Record<string, string>, funds?: import("../types/trading").Funds | null, positions?: Positions | null, holdings?: import("../types/trading").Holding[] | null, orders?: KiteOrder[] | null, trades?: KiteTrade[] | null, status?: StatusOut, squareOff?: ReturnType<TradingService["_squareOffs"]>, charges?: ReturnType<typeof dayCharges> | null }} Summary */
+/** @typedef {{ at: string, errors: Record<string, string>, funds?: import("../types/trading").Funds | null, positions?: Positions | null, holdings?: import("../types/trading").Holding[] | null, orders?: KiteOrder[] | null, trades?: KiteTrade[] | null, status?: StatusOut, squareOff?: ReturnType<TradingService["_squareOffs"]>, circuit?: Record<string, unknown>, charges?: ReturnType<typeof dayCharges> | null }} Summary */

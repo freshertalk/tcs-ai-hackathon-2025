@@ -636,6 +636,7 @@ export default function Account({ compact = false, onOpen }) {
                     coach={coachRows}
                     evidence={evRows}
                     squareOff={squareOff}
+                    circuit={(d && d.circuit) || {}}
                     canTrade={canTrade}
                     trade={trade}
                     onExit={(p, ltp) => setDialog({ kind: "exit", item: p, last: ltp })}

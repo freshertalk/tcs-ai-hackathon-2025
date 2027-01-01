@@ -148,6 +148,7 @@ Since 1 January 2027 (the owner: a position forgotten at the end of the day is c
 - From that time a new intraday entry in the stock is refused, with the reason; an exit never is.
 - Ten minutes before the end, and when something was closed or could not be, every page says so (a critical alert).
 - With the switch turned OFF by hand nothing is sent; the alert says that this server will not close it.
+- Since the same day every open intraday position is also closed a little before a circuit limit: docs 68.
 
 ## 8. Safety on real money
 
