@@ -54,7 +54,7 @@ function list(/** @type {Parts} */ p) {
       {
         id: "trail", group: "stops", label: "Trailing stop on every position", on: sends, mode: g.mode, owner: true,
         text: g.mode === "live" ? "Live: trailing stops, and the Risk Guardian's own limits and square-off too." : g.mode === "trail" ? "A stop rests at Zerodha behind every open intraday position, also one opened in Kite, and follows the price." : g.mode === "paper" ? "Paper: each stop is worked out and recorded; nothing rests at Zerodha." : "Off: nothing trails a stop.",
-        needs: sends && !s.enabled ? nowOff : "",
+        needs: sends && !s.enabled ? nowOff : !sends && s.enabled ? "A new position gets no stop from here. Switch it ON." : "",
         set: (on, by, owner) => (on === sends ? g : d.guardian.setMode(on ? "trail" : "off", { owner }, by)),
       },
       { id: "cancel-on-close", group: "stops", label: "Cancel what is left of a closed trade", on: s.cancelOnClose, text: "Once a position is closed, every order still waiting for it is cancelled, Kite's too.", needs: s.cancelOnClose && !s.enabled ? nowOff : "", set: (on, by) => t.setCancelOnClose(on, by) },

@@ -204,17 +204,105 @@ test("with the Trading switch OFF nothing is sent, and it is said; only the owne
   }
 });
 
-test("once: what ran in Paper becomes trailing stops; Off and Live stay as chosen", async () => {
+test("once: what ran in Paper, or stood Off from before the ask, becomes trailing stops; an Off chosen afterwards stays, also over a restart", async () => {
+  for (const before of ["paper", "off"]) {
+    const s = await start({ trail: false });
+    try {
+      if (before === "off") await s.mode("off");
+      // as the file stood from the first version, which had left Off alone
+      s.rg._settings = { ...s.rg.settings(), asked: "2027-01-01" };
+      assert.equal(s.rg.trailAsAsked().mode, "trail");
+      const again = () => {
+        s.rg._settings = null; // what a restart does: read from the file
+        return s.rg.trailAsAsked().mode;
+      };
+      assert.equal(again(), "trail");
+      for (const own of ["off", "paper"]) {
+        await s.mode(own);
+        assert.equal(again(), own, "the owner's own choice since then");
+      }
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("switched Off with the Trading switch ON: a position with no stop is said at once, and once; the health page names it", async () => {
   const s = await start({ trail: false });
   try {
-    assert.equal(s.rg.settings().mode, "paper");
-    assert.equal(s.rg.trailAsAsked().mode, "trail");
     await s.mode("off");
-    assert.equal(s.rg.trailAsAsked().mode, "off", "asked once, never again");
+    const said = () => s.rg.state().alerts.filter((/** @type {{ title: string }} */ a) => /trailing stops are switched OFF/.test(a.title)).length;
+    s.sim.manual({ symbol: "INFY", side: "BUY", quantity: 10 });
+    s.sim.manual({ symbol: "INFY", side: "SELL", quantity: 10, type: "SL-M", trigger: Math.round(s.last("INFY") * 0.98) });
+    await s.look(11000);
+    assert.equal(said(), 0, "it has a stop of the owner's own");
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    for (let i = 0; i < 3; i += 1) await s.look(11000);
+    assert.equal(said(), 1);
+    assert.equal(s.stops("SBIN").length, 0, "Off sends nothing");
+    const row = async () => (await s.request("GET", "/api/admin/health", { cookie: s.admin })).json.checks.find((/** @type {{ id: string }} */ c) => c.id === "guardian");
+    assert.equal((await row()).status, "warn");
+    await s.mode("trail");
+    await s.look();
+    assert.equal(s.stops("SBIN").length, 1, "switched on: the open position gets its stop");
+    assert.equal((await row()).status, "ok");
   } finally {
     await s.close();
   }
 });
+
+// "even for Market orders, Limit Orders also if order get executed successfully, it must be placed a Trailing Stop Loss. This is only for
+// fresh order, not like if I am closing my existing positions or offloading some of them"
+for (const [side, dir] of /** @type {[string, number][]} */ ([["BUY", 1], ["SELL", -1]])) {
+  test(`every kind of fresh ${side} gets one trailing stop when it fills, from Kite and from the ticket; nothing before it fills`, async () => {
+    const s = await start();
+    const out = dir > 0 ? "SELL" : "BUY";
+    const at = (/** @type {number} */ px) => Math.round(px * 20) / 20;
+    try {
+      s.trading.setShield({ enabled: false }, "test"); // it pauses after a run of trades; this is about the stops
+      for (const where of ["Kite", "ticket"]) {
+        for (const type of ["MARKET", "LIMIT", "SL-M", "SL"]) {
+          const symbol = "SBIN";
+          const from = s.last(symbol);
+          const pull = type === "LIMIT" ? at(from * (1 - dir * 0.004)) : at(from * (1 + dir * 0.004)); // where the price has to go
+          const order = { symbol, side, quantity: 40, type, ...(type === "LIMIT" ? { price: pull } : type === "SL-M" ? { trigger: pull } : type === "SL" ? { trigger: pull, price: at(pull * (1 + dir * 0.002)) } : {}) };
+          const name = `${where} ${side} ${type}`;
+          if (where === "Kite") s.sim.manual(order);
+          else {
+            const r = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { confirm: true, clientRef: ref(), exchange: "NSE", product: "MIS", validity: "DAY", refPrice: from, ...order } });
+            assert.equal(r.status, 200, `${name}: ${JSON.stringify(r.json)}`);
+          }
+          if (type !== "MARKET") {
+            await s.look();
+            assert.equal(s.qty(symbol), 0, `${name}: waits`);
+            assert.equal(s.live(symbol).length, 1, `${name}: nothing beside it before it fills`);
+            await s.price(symbol, pull);
+          }
+          await s.look();
+          assert.equal(Math.abs(s.qty(symbol)), 40, `${name}: filled`);
+          const [stop, more] = s.stops(symbol);
+          assert.ok(stop && !more, `${name}: one stop`);
+          assert.equal(stop.transaction_type, out);
+          assert.equal(stop.quantity, 40);
+          assert.ok((pull - stop.trigger_price) * dir > 0 || type === "MARKET", `${name}: behind the price`);
+          // some of it sold: no new stop for the sale, the one there is cut to what is left
+          s.sim.manual({ symbol, side: out, quantity: 15 });
+          for (let i = 0; i < 3; i += 1) await s.look();
+          assert.deepEqual(s.stops(symbol).map((/** @type {{ quantity: number, transaction_type: string }} */ o) => [o.transaction_type, o.quantity]), [[out, 25]], `${name}: after selling some`);
+          // closed: nothing is left and nothing new comes
+          s.sim.manual({ symbol, side: out, quantity: 25 });
+          for (let i = 0; i < 3; i += 1) await s.look();
+          await s.tidy();
+          assert.equal(s.qty(symbol), 0);
+          assert.equal(s.live(symbol).length, 0, `${name}: nothing after the close`);
+          await s.price(symbol, from);
+        }
+      }
+    } finally {
+      await s.close();
+    }
+  });
+}
 
 /* ------------------------------------------------------------- what is left of a closed trade */
 

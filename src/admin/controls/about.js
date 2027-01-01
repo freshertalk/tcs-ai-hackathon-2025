@@ -35,7 +35,7 @@ export const ABOUT = {
     what: "Keeps a stop-loss order at Zerodha behind every open intraday position, long or short, whether it was opened here or in Kite's own app, and moves it with the price.",
     why: "To limit the loss on a trade, and to keep part of the gain when the price turns back.",
     on: "The first stop is the one you named with the trade, or else a level worked out from how much this stock normally moves, set beyond nearby levels. Around one risk in profit it moves to your entry plus charges, and then follows. It only ever moves closer to the price.",
-    off: "No stop is placed or moved by itself. Stops already resting at Zerodha stay as they are.",
+    off: "No stop is placed or moved by itself, and a position with no stop is pointed out on every page. Stops already resting at Zerodha stay as they are.",
     use: "Keep it ON. If you cancel a position's stop yourself, here or in Kite, none is placed for that position again; your next position is trailed as usual. A fast fall can fill below the stop, and delivery and F&O positions are not covered.",
   },
   "trail-mode": {

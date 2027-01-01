@@ -50,6 +50,8 @@ const MODES = ["off", "paper", "trail", "live"];
 // off and refuses no entry: those are Live's (docs/architecture/69-trailing-stops-and-controls.md).
 const sends = (/** @type {string} */ mode) => mode === "live" || mode === "trail";
 const TRAILS = (/** @type {{ exchange: string, product: string }} */ p) => p.product === "MIS" && (p.exchange === "NSE" || p.exchange === "BSE");
+const ASKED = "2027-01-01 stops"; // the owner's word that every new intraday position gets a trailing stop, acted on once (trailAsAsked)
+const OFF_MS = 10000; // how often an Off engine looks whether a position stands with no stop
 const OWN_WAIT_MS = 6000; // a stop DrishtiAI itself is about to send (the ticket's, Chat Trade's, the sniper's) is given this long
 const NAMES = { off: "Off", paper: "Paper", trail: "Trailing stops", live: "LIVE" };
 const LIVE_WORDS = "GO LIVE";
@@ -246,6 +248,10 @@ class RiskGuardian extends EventEmitter {
     this._seq = 0;
     this._bucket = { tokens: 0, at: 0 };
     /** @type {CountsState} */ this._counts = { day: "", sent: 0, placed: 0, modified: 0, cancelled: 0, exits: 0, held: 0, minute: [] };
+    /** @type {Set<string>} */ this._bare = new Set(); // Off: the positions said to stand with no stop
+    this._offAt = -Infinity;
+    /** The last stop that could not be placed, by its kind only. @type {{ at: number, code: string } | null} */ this._refused = null;
+    /** What was done, without a stock's name, for the live report. @type {((what: string, code: string) => void) | null} */ this.onAct = null;
     /** @type {HealthState} */ this._health = { brokerOk: true, downSince: null, lastOkAt: null, lastTickAt: null, lastUpdateAt: null, error: "" };
     this._charges = { total: 0 };
     this._capital = null;
@@ -273,7 +279,7 @@ class RiskGuardian extends EventEmitter {
         saved = null;
       }
       const s = saved && saved.settings ? saved.settings : null;
-      this._settings = s ? cleanSettings({ limits: s.limits, trail: s.trail, engine: s.engine, alerts: s.alerts, shadow: s.shadow, segments: s.segments, symbols: s.symbols }, { ...defaults(), mode: MODES.includes(s.mode) ? s.mode : "paper", preset: PRESETS[s.preset] ? s.preset : "balanced", halt: s.halt || null, left: s.left || null, shadow: { ...defaults().shadow, ...(s.shadow || {}) } }) : defaults();
+      this._settings = s ? cleanSettings({ limits: s.limits, trail: s.trail, engine: s.engine, alerts: s.alerts, shadow: s.shadow, segments: s.segments, symbols: s.symbols }, { ...defaults(), mode: MODES.includes(s.mode) ? s.mode : "paper", preset: PRESETS[s.preset] ? s.preset : "balanced", halt: s.halt || null, left: s.left || null, ...(s.asked ? { asked: String(s.asked) } : {}), shadow: { ...defaults().shadow, ...(s.shadow || {}) } }) : defaults();
     }
     return /** @type {Settings} */ (this._settings);
   }
@@ -627,6 +633,8 @@ class RiskGuardian extends EventEmitter {
       else if (a.kind === "exit") c.exits += 1;
       const id = r && (r.orderId || r.gttId) ? String(r.orderId || r.gttId) : a.id ? String(a.id) : "";
       this._audit(a.kind, { ...base, id, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, price: a.price, stop: tr.state ? tr.state.stop : null, last: tr.last, ok: true });
+      if (a.kind === "place") this._refused = null;
+      this._told(a.kind);
       if (a.kind === "cancel" && env.cancelled) env.cancelled.add(String(a.id));
       return { ok: true, orderId: r && r.orderId ? String(r.orderId) : "", gttId: r && r.gttId ? r.gttId : null };
     } catch (err) {
@@ -636,6 +644,9 @@ class RiskGuardian extends EventEmitter {
       // (no HTTP answer at all) is given longer to show in the order book than a gateway's 5xx.
       const uncertain = Boolean(err && (err.uncertain || err.code === "uncertain"));
       const slow = uncertain && !(err.kiteStatus >= 500);
+      const code = `${(err && err.code) || "error"}${err && err.kiteStatus ? ` ${err.kiteStatus}` : ""}`;
+      if (a.kind === "place") this._refused = { at: now, code };
+      this._told(`${a.kind} refused`, code);
       return { ok: false, error: message, code: err && err.code ? err.code : "", ...(uncertain ? { uncertain: true, waitMs: slow ? 2000 : 250 } : {}) };
     }
   }
@@ -792,10 +803,9 @@ class RiskGuardian extends EventEmitter {
     this._timer = setInterval(() => {
       const now = this.now();
       const s = this.settings();
-      if (s.mode === "off") return;
-      const urgent = this._urgent(now, s);
+      const urgent = s.mode !== "off" && this._urgent(now, s);
       const hours = this._marketHours(now);
-      const gap = urgent ? FAST_MS : hours ? TICK_MS : IDLE_MS;
+      const gap = s.mode === "off" ? OFF_MS : urgent ? FAST_MS : hours ? TICK_MS : IDLE_MS;
       if (now - last < gap) return;
       last = now;
       withPriority("trade", () => this.tick());
@@ -882,6 +892,55 @@ class RiskGuardian extends EventEmitter {
     this._say(null, { level: live ? "danger" : "warn", title: "Zerodha is not connected: positions are not being looked after", text: `${open.length} position${open.length === 1 ? "" : "s"} (${open.map((t) => t.symbol).slice(0, 6).join(", ")}) ${open.length === 1 ? "is" : "are"} open and the Kite session is gone. Stops already at Zerodha still protect, but nothing is trailed${live ? ", squared off or closed on a locked day" : ""} until you log in to Kite again.`, key: "offline", force: true });
   }
 
+  /**
+   * 1 Jan 2027: switched Off while the Trading switch is ON, a new position stood with no stop and nothing said so. It is said once for each
+   * position, on every page; nothing is worked out and nothing is sent.
+   */
+  async _offLook(/** @type {number} */ now) {
+    if (!this._marketHours(now) || now - this._offAt < OFF_MS) return;
+    const st = this.trading.status();
+    if (!st.connected || !st.enabled) return;
+    this._offAt = now;
+    try {
+      const [{ net }, orders] = await Promise.all([this.trading.positions(), this.trading.orders()]);
+      const open = net.filter((/** @type {CopyNetRow} */ p) => p.quantity !== 0 && TRAILS(p));
+      const keys = new Set(open.map(keyOf));
+      for (const k of this._bare) if (!keys.has(k)) this._bare.delete(k);
+      for (const p of open) {
+        const side = p.quantity > 0 ? "SELL" : "BUY";
+        if (this._bare.has(keyOf(p)) || orders.some((/** @type {CopyRow} */ o) => PL.isStop(o) && PL.LIVE.has(o.status) && o.side === side && o.exchange === p.exchange && o.symbol === p.symbol && o.product === p.product)) continue;
+        this._bare.add(keyOf(p));
+        this._say(/** @type {Tracker} */ (/** @type {unknown} */ ({ key: keyOf(p), symbol: p.symbol })), { level: "danger", title: `${p.symbol}: no stop, trailing stops are switched OFF`, text: "Nothing limits the loss of this position at Zerodha. Switch trailing stops on under Controls, on the home page, or place a stop in Kite.", key: "off-bare", force: true });
+      }
+    } catch (_) {
+      /* not read just now: looked at again in a moment */
+    }
+  }
+
+  /** For the health page and the live report: whether it works, never a stock, a quantity or a price. */
+  pulse() {
+    const now = this.now();
+    const s = this.settings();
+    const open = [...this.trackers.values()].filter((t) => t.qty > 0 && !t.holding);
+    return {
+      mode: s.mode,
+      sends: sends(s.mode),
+      market: this._marketHours(now),
+      lookedAt: this._health.lastTickAt,
+      standby: Boolean(this._standby),
+      bare: s.mode === "off" ? this._bare.size : open.filter((t) => !t.waived && (!t.cover || t.cover.covered + (t.cover.leaving || 0) < t.qty)).length,
+      refused: this._refused && now - this._refused.at < 15 * 60000 ? this._refused : null,
+    };
+  }
+
+  _told(/** @type {string} */ what, code = "") {
+    try {
+      if (this.onAct) this.onAct(what, code);
+    } catch (_) {
+      /* counting never stops a stop */
+    }
+  }
+
   async _tick() {
     const now = this.now();
     const s = this.settings();
@@ -889,6 +948,7 @@ class RiskGuardian extends EventEmitter {
     this._rollDay(now);
     if (s.mode === "off") {
       this._why = "The engine is Off: nothing is watched and nothing is sent.";
+      await this._offLook(now);
       return;
     }
     // 6 Dec 2026 (in-depth review): the Kill Switch or a mode change is under way — this look stays out of its way
@@ -1449,12 +1509,16 @@ class RiskGuardian extends EventEmitter {
     return now - tr.ownSince < OWN_WAIT_MS;
   }
 
-  /** The owner asked for it on 1 Jan 2027: what ran in Paper becomes "trail", once. Off and Live are the owner's own choice and stay. */
+  /**
+   * The owner asked for it on 1 Jan 2027: what ran in Paper, or stood Off, becomes "trail", once. Live has the same stops and more, and stays.
+   * Off was left alone at first, and the first trade after it had no stop ("you must ensure that … it must be placed"): an Off from before
+   * the ask, also the one an old Kill Switch left behind, is no word about trailing stops. An Off chosen from here on is, and stays.
+   */
   trailAsAsked() {
     const s = this.settings();
-    if (s.asked) return s;
+    if (s.asked === ASKED) return s;
     this._recover(this.now());
-    this._settings = { ...s, asked: "2027-01-01", mode: s.mode === "paper" ? "trail" : s.mode };
+    this._settings = { ...s, asked: ASKED, mode: s.mode === "live" ? "live" : "trail" };
     this._saveSettings(BY);
     this._audit("mode", { from: s.mode, to: this._settings.mode, why: "the owner asked for a trailing stop on every open intraday position, Kite's own orders included" });
     if (s.mode === "paper") {

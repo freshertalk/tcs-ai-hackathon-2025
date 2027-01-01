@@ -409,6 +409,17 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     const last = ctx.analysis.lastDay();
     return { status: "ok", detail: `Every trading day is saved by itself at 3:45 PM${s.withAi ? ", with the AI write-up" : ""} · ${last ? `last saved: ${last}` : "no day saved yet"}.` };
   });
+  await check("guardian", "Trading", "Trailing stops", () => {
+    const g = ctx.riskGuardian ? ctx.riskGuardian.pulse() : null;
+    if (!g) return { status: "off", detail: "Not set up." };
+    const on = Boolean(ctx.trading.status().enabled);
+    if (!g.sends) return { status: on ? "warn" : "off", detail: g.mode === "paper" ? "Paper: stops are worked out and not placed." : "Switched OFF: a new position gets no stop.", hint: "Controls, on the home page: Trailing stop on every position." };
+    const name = g.mode === "live" ? "Live" : "On";
+    if (g.standby) return { status: "warn", detail: `${name}, but another server holds the trading lease: this one places nothing.` };
+    if (g.market && !(Number(g.lookedAt) > now - 30000)) return { status: "error", detail: `${name}, but it has not looked at the positions for more than 30 seconds.` };
+    if (owner && g.refused && g.bare) return { status: "error", detail: `A stop could not be placed (${g.refused.code}). The position is watched from here; look at Positions, and protect it in Kite.` };
+    return { status: "ok", detail: on ? `${name}: a stop follows every open intraday position.` : `${name}, waiting for the Trading switch.` };
+  });
   await check("paper", "Trading", "Paper trading", () => {
     const s = ctx.paper.status();
     return { status: s.auto ? "ok" : "off", detail: s.auto ? `Auto mode on since ${ago(s.autoSince, now)}.` : "Auto mode is off (start it in Paper when you want)." };
@@ -483,7 +494,7 @@ module.exports = { buildHealth, ago };
 /** @typedef {import("./types/records").Stored} ReadEveningRow */
 /** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
 /** @typedef {import("./market/indexlist").StatusOut} StatusOut */
-/** @typedef {{ scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ riskGuardian?: { pulse: () => { mode: string, sends: boolean, market: boolean, lookedAt: number | null, standby: boolean, bare: number, refused: { at: number, code: string } | null } } | null, scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
 /** @typedef {{ status: string, detail: string, hint?: string }} Verdict */

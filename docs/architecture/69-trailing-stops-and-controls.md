@@ -8,8 +8,16 @@ position is closed, every order that belonged to it is cancelled. (3) A trailing
 ## 1. Trailing stops (`server/riskguardian/`, mode `trail`)
 
 The Risk Guardian already worked out and moved stops, in Live mode only, together with limits that close positions. `trail` is its stops
-alone: no size is cut, no entry refused, nothing squared off, no day limit. What ran in Paper becomes `trail` once (`trailAsAsked`); Off
-and Live stay as chosen. Only the owner changes the mode.
+alone: no size is cut, no entry refused, nothing squared off, no day limit. What ran in Paper, or stood Off, becomes `trail` once
+(`trailAsAsked`); Live stays. Only the owner changes the mode, and an Off chosen after that stays Off.
+
+**Corrected the same day.** The first version left Off alone. The live engine stood Off (an old choice, or an old Kill Switch, which used to
+leave it so), and the owner's first limit entry filled with no stop and no word about it. Now: Off becomes `trail` once; while Off with
+Trading ON, each position without a stop is said on every page (`_offLook`); Controls and the health page say that new positions get no
+stop; and the live report counts stops placed and refused (`guardian.act`), so a missing stop can be explained from there.
+
+- **Which orders:** whatever opens a position: market, limit, SL and SL-M entries, from Kite or from here, in full or in part. The stop
+  follows the position, not the order, so nothing is placed while an entry waits, and selling some of it only cuts the stop to what is left.
 
 - **Covered:** open MIS positions in shares on NSE and BSE, whoever opened them. Delivery, F&O and members' own Zerodha accounts are not.
 - **The first stop** is the one that came with the trade (ticket, chat, Sniper, Kite). Without one: the stock's own noise band times its

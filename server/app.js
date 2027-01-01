@@ -3001,6 +3001,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   /** @type {{ guardianLive?: Function }} */ (trading).guardianLive = () => riskGuardian.settings().mode === "live";
   /** @type {{ guardianTrails?: Function }} */ (trading).guardianTrails = () => ["trail", "live"].includes(riskGuardian.settings().mode);
   trading.stopWaived = (key) => riskGuardian.waived(key);
+  riskGuardian.onAct = (what, code) => metrics.inc("guardian.act", 1, { what, ...(code ? { code } : {}) }); // counts only, for the live report
   if (trading.closedTrade) trading.closedTrade.onAct = (/** @type {string} */ what, /** @type {number} */ n) => metrics.inc("trading.closed_trade", n, { what }); // counts only, for the live report
   if (!underTest && typeof riskGuardian.trailAsAsked === "function") riskGuardian.trailAsAsked(); // once: see there
   // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
@@ -4556,7 +4557,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);
   if (opts.liveWatch !== false) live.start();
 
-  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, scanner, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, filings, delivery, setup, googleConfigured: () => credentials().source !== "none" });
+  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, scanner, market, ai, trading, riskGuardian, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, filings, delivery, setup, googleConfigured: () => credentials().source !== "none" });
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
       res.json(await buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: /** @type {Signed} */ (req).user.role === "superadmin" }));
