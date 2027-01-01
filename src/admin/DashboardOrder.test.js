@@ -97,7 +97,7 @@ test("outside trading hours the next trading day comes first, and the review is 
   expect(today().firstElementChild.classList.contains("ns")).toBe(true);
   expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "summary"]);
   expect(document.querySelector('[data-fold="days"]')).toBeNull();
-  expect(screen.getByRole("link", { name: "Trading days" }).getAttribute("href")).toBe("/vdesk/stock-report?view=journal");
+  expect(screen.getByRole("link", { name: "Trading days" }).getAttribute("href")).toBe("/vdesk/stock-report?view=journal&part=days");
 });
 
 test("an admin without an account: no money tile, no Positions way in, and no account is asked for", async () => {

@@ -195,7 +195,8 @@ function Terminal() {
   // the row of workspaces (top bar, bottom bar, keys 1–9): Vinaypedia, the AI Engine and the Document open from /vdesk instead
   const navViews = views.filter((v) => !v.offNav);
   const asked = params.get("view");
-  const view = views.some((v) => v.id === asked) ? asked : "analyzer";
+  // hidden under Customize means "not in the menu": a link to the page, or to a part that moved into it, still opens it
+  const view = allowedViews.some((v) => v.id === asked) ? asked : "analyzer";
   const [theme, toggleTheme] = useDeskTheme();
   const [help, setHelp] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -352,7 +353,7 @@ function Terminal() {
       )}
       <main className="tm-work" id="tm-main">
         {/* one failing workspace never blanks the terminal: the top bar and the others stay usable */}
-        <ErrorBoundary key={view} title={(views.find((v) => v.id === view) || {}).label}>
+        <ErrorBoundary key={view} title={(allowedViews.find((v) => v.id === view) || {}).label}>
         {/* (6 Dec 2026) the workspace's script may still be on its way: the usual loading line meanwhile */}
         <Suspense fallback={<Loading />}>
         {view === "analyzer" ? (

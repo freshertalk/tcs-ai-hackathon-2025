@@ -7,15 +7,15 @@ export const glide = () => (motionOn() ? "smooth" : "auto");
 /**
  * Goes to a part of a long page and stays on it. What is far away has only a guessed height until it is drawn
  * (content-visibility), so the target moves while the page travels: a far one is reached at once, and either is put right
- * for up to a second. A scroll, a touch or a key of your own ends it.
+ * for about a second (`frames`, of 16 ms each; more where what stands above it is still being read). A scroll, a touch or a key of your own ends it.
  */
-export function reach(el) {
+export function reach(el, frames = 60) {
   if (!el || !el.scrollIntoView) return () => {};
   const far = Math.abs(el.getBoundingClientRect().top) > 1.5 * window.innerHeight;
   const behavior = far ? "instant" : glide(); // "auto" would follow the page's own smooth setting
   el.scrollIntoView({ block: "start", behavior });
   const own = ["wheel", "touchstart", "keydown", "pointerdown"];
-  let left = 60;
+  let left = frames;
   let timer = 0;
   const stop = () => {
     left = 0;

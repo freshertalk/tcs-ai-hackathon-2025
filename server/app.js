@@ -4096,7 +4096,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         const st = morning.status();
         return needs(st.trained ? "on" : "learning", st.trained ? `learned from ${st.sessions} sessions (to ${st.trainedTo}) · ${st.calls} calls kept` : "learns from the stored NIFTY 100 history in the evening; fixed rules until then");
       }),
-      sys("autopilot", "Autopilot", "Playbooks before the open, triggers watched all session, proposals checked against your limits and graded afterwards — it never sends an order", () => (autopilot.settings().on ? needs("on") : { state: "off", detail: "switched off under Research → Autopilot → Limits" })),
+      sys("autopilot", "Autopilot", "Playbooks before the open, triggers watched all session, proposals checked against your limits and graded afterwards — it never sends an order", () => (autopilot.settings().on ? needs("on") : { state: "off", detail: "switched off under Now → Automatic systems" })),
       sys("tradecore", "Trading core", "The trade plan on the Desk: the live call graded A, B or C, sized by the risk gate, with a ready order ticket. Every graded call is kept and followed to its stop, target or the square-off in R after costs; the followed stocks are read every five minutes from 9:30 to 2:45 PM — it never sends an order", () => {
         const st = tradeCore.status();
         return needs("on", `${st.calls} call${st.calls === 1 ? "" : "s"} kept · ${st.settled} settled · ${st.open} open`);
@@ -4132,7 +4132,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         if (g.mode === "off") return { state: "off", detail: "switched Off under Controls, on the home page" };
         return g.why ? needs("standing-by", g.why) : needs("on", `${g.mode === "live" ? "LIVE" : g.mode === "trail" ? "Trailing stops" : "Paper"} · ${g.positions.length} position${g.positions.length === 1 ? "" : "s"} watched`);
       }),
-      sys("robot", "Paper robot", "Trades the live scanner's calls with play money all session; compares, corrects itself and studies the NIFTY 100's levels each evening", () => (robot.settings().on ? needs("on") : { state: "off", detail: "switched off under Trade Analysis → Robot" })),
+      sys("robot", "Paper robot", "Trades the live scanner's calls with play money all session; compares, corrects itself and studies the NIFTY 100's levels each evening", () => (robot.settings().on ? needs("on") : { state: "off", detail: "switched off under Paper → Robot" })),
       sys("scanner", "Live scanner", "Reads the NIFTY 100 from the live stream every two seconds while the market is open", () => needs(scanner.state === "live" ? "on" : "standing-by", scanner.state === "live" ? "streaming" : "starts with the session")),
       sys("research", "Research runs", "8:45 AM and 4:00 PM for the watchlist (data only; the AI's notes need your click)", () => (researchAuto.status().enabled ? needs("on") : { state: "off", detail: "switched off under Research" })),
       sys("picks", "Top 10 and RSI watch", "8:35 AM, through the session, and 3:45 PM", () => needs("on")),

@@ -29,6 +29,7 @@ import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, Positi
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
 import LiveBoard from "../analysis/LiveBoard";
+import PageAi, { usePageReview } from "../review/PageAi";
 import PositionsInsights from "../review/insights/Positions";
 import ControlsLink from "../../controls/ControlsLink";
 import ExitGuardCard from "../../exitguard/ExitGuardCard";
@@ -62,6 +63,12 @@ const storedTab = (tabs) => {
 const money = (x) => (isNum(x) ? `${x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
 const signedMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
 const time = (s) => (s ? String(s).slice(11, 19) || String(s) : "—");
+
+/** For a member with their own Zerodha account: one review for each person (server: /api/admin/review/positions). */
+function OwnReview({ symbols, onOpen }) {
+  const [review, reload] = usePageReview("positions", { symbols });
+  return review ? <PageAi page="positions" title="AI review of your book" data={review} onDone={reload} onOpen={onOpen} /> : null;
+}
 
 /* ------------------------------------------- the switch as it stands (turned under Controls on /vdesk), limits, exit all */
 function SwitchBar({ trade, status, onExitAll }) {
@@ -966,6 +973,9 @@ export default function Account({ compact = false, onOpen }) {
 
           </>
         )}
+
+        {/* the AI's review of the book is in the Journal (1 Jan 2027); who has no Journal reads it here */}
+        {!compact && tab === "positions" && !trade.owner && status && status.connected && <OwnReview symbols={symbols} onOpen={onOpen} />}
 
         {/* the guards, on their own tab: what may still be lost today, then each guard */}
         {!compact && tab === "risk" && (

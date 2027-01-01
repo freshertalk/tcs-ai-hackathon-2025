@@ -162,3 +162,35 @@ test("the way to a section arrives exactly; at once for a visitor who asks for l
   tick(16, 60);
   expect(page.scrollTop).toBe(y);
 });
+
+test("a pointer moved onto a list while the page still glides scrolls the list; one that rests goes on with the page", () => {
+  const list = document.body.appendChild(document.createElement("div"));
+  list.style.overflowY = "auto";
+  size(list, 1000, 300);
+  off = softScroll({ tau: 300 });
+  wheel({ deltaY: 400, clientX: 200, clientY: 300 });
+  tick(16, 5);
+  wheel({ deltaY: 100, clientX: 202, clientY: 300 }, list); // the page brought the list under a resting pointer
+  tick(16, 5);
+  expect(list.scrollTop).toBe(0);
+  wheel({ deltaY: 100, clientX: 600, clientY: 320 }, list);
+  tick(16, 300);
+  expect(list.scrollTop).toBe(100);
+});
+
+test("a touchpad's small turns stay close to the fingers, and a dialog that opens ends the glide", () => {
+  off = softScroll({ tau: 300 });
+  for (let i = 0; i < 40; i += 1) {
+    wheel({ deltaY: 10 });
+    tick(32);
+  }
+  expect(400 - page.scrollTop).toBeLessThan(50); // 300 px a second: about 36 behind, it was 90
+  tick(16, 300);
+  expect(page.scrollTop).toBe(400);
+  wheel({ deltaY: 600 });
+  tick(16, 4);
+  document.body.style.overflowY = "hidden";
+  const y = page.scrollTop;
+  tick(16, 50);
+  expect(page.scrollTop).toBe(y);
+});

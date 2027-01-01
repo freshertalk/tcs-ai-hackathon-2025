@@ -14,9 +14,14 @@
 const LINE = 16; // pixels to a line, for the mice that count in lines (Firefox)
 const SLOW_MS = 42; // a frame slower than this on average (under 24 a second) is not soft any more
 const SLOW_FRAMES = 30;
+const FINE = 50; // turns smaller than this come from a touchpad or a fine wheel, which move softly by themselves
+const FINE_TAU = 120; // so the page stays close to the fingers
 
 const scrolls = /^(auto|scroll|overlay)$/;
 const limit = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
+
+/** A dialog holds the page still. */
+const held = () => [document.scrollingElement || document.documentElement, document.body].some((el) => el && /^(hidden|clip)$/.test(window.getComputedStyle(el).overflowY));
 
 /** The element this turn of the wheel moves, as the browser would choose it: the nearest one with room that way, else the page; null: leave it alone. */
 export function scrollerOf(target, dy) {
@@ -29,7 +34,7 @@ export function scrollerOf(target, dy) {
     if (inner && /^(contain|none)$/.test(s.overscrollBehaviorY || "")) return null;
     if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return null;
   }
-  if ([page, document.body].some((el) => el && /^(hidden|clip)$/.test(window.getComputedStyle(el).overflowY))) return null; // a dialog holds the page still
+  if (held()) return null;
   return page;
 }
 
@@ -48,6 +53,9 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   let frames = 0;
   let spent = 0;
   let plain = false;
+  let soft = tau;
+  let px = 0; // where the pointer was at the last turn
+  let py = 0;
 
   const stop = () => {
     if (raf) window.cancelAnimationFrame(raf);
@@ -58,6 +66,7 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   const step = (t) => {
     raf = 0;
     if (!el || !el.isConnected) return stop();
+    if (el === document.scrollingElement && held()) return stop(); // a dialog opened meanwhile and holds the page
     const ms = Math.max(1, t - last);
     last = t;
     // moved by something else: a few pixels are the page settling above what you read (the glide goes with it), more is a jump and ends it
@@ -68,7 +77,7 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
       to += off;
     }
     to = Math.min(limit(el), Math.max(0, to));
-    at += (to - at) * (1 - Math.exp(-Math.min(ms, 64) / tau));
+    at += (to - at) * (1 - Math.exp(-Math.min(ms, 64) / soft));
     const done = Math.abs(to - at) < 0.5;
     if (done) at = to;
     put(at);
@@ -93,8 +102,11 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   const onWheel = (e) => {
     if (plain || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.cancelable || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !on()) return;
     const dy = e.deltaY * (e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? window.innerHeight * 0.9 : 1);
-    // while the page glides the pointer passes over lists: the turn goes on with what it began on
-    const next = el && el.isConnected && (dy > 0 ? to < limit(el) - 1 : to > 0) && (el === document.scrollingElement || el.contains(e.target)) ? el : scrollerOf(e.target, dy);
+    // while the page glides lists pass under a resting pointer: the turn goes on with what it began on. A pointer that was moved chooses again
+    const rests = Math.abs(e.clientX - px) + Math.abs(e.clientY - py) < 10;
+    px = e.clientX;
+    py = e.clientY;
+    const next = el && el.isConnected && (dy > 0 ? to < limit(el) - 1 : to > 0) && ((el === document.scrollingElement && rests) || (el !== document.scrollingElement && el.contains(e.target))) ? el : scrollerOf(e.target, dy);
     if (!next) return stop();
     const max = limit(next);
     if (max < 1) return;
@@ -109,6 +121,7 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
     // turning back answers at once: what is left of the old way is dropped
     if ((to - at) * dy < 0) to = at;
     to = Math.min(max, Math.max(0, to + dy));
+    soft = e.deltaMode === 0 && Math.abs(dy) < FINE ? Math.min(tau, FINE_TAU) : tau;
     if (!raf) raf = window.requestAnimationFrame(step);
   };
   const own = ["keydown", "pointerdown", "touchstart"];

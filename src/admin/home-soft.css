@@ -123,6 +123,9 @@
   gap: var(--hs-gap);
   padding-top: var(--hs-gap);
 }
+.adm .hm.hm--kite.hm--soft .hm-main[hidden] {
+  display: none;
+}
 .adm .hm.hm--kite.hm--soft .hm-main > *,
 .adm .hm.hm--kite.hm--soft .hm-main > :where(section, nav, div):not(.ns),
 .adm .hm.hm--kite.hm--soft .hm-main > .hm-card,

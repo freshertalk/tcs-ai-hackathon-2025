@@ -92,7 +92,7 @@ export default function Summary({ show, href, daypicks, daypicksError, status, a
           </Row>
         )}
         {show.account && (
-          <Row id="account" name="Account" links={[["Positions & orders", href("account")], show.trades && ["Trading days", href("journal")]]}>
+          <Row id="account" name="Account" links={[["Positions & orders", href("account")], show.trades && ["Trading days", href("journal", "days")]]}>
             {accountLine(status, account, accountError)}
           </Row>
         )}

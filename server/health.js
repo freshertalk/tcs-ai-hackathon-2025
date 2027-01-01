@@ -358,16 +358,16 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   if (ctx.horizon) {
     await check("horizon", "Automation brains", "15-minute forecaster", () => {
       const b = ctx.horizon.board();
-      if (b.job && b.job.error && b.job.finishedAt) return { status: "warn", detail: `The last learning run failed: ${b.job.error}`, hint: "Research → 15-minute forecaster → Learn from all history." };
+      if (b.job && b.job.error && b.job.finishedAt) return { status: "warn", detail: `The last learning run failed: ${b.job.error}`, hint: "Record → Forecasts → Learn from all history." };
       if (b.job && !b.job.finishedAt) return { status: "ok", detail: `Learning now: ${b.job.phase} — ${b.job.done} of ${b.job.total} stocks.` };
       if (!b.trained) {
         const h = b.history;
-        return { status: h && h.stocks >= 30 ? "warn" : "off", detail: h ? `Not trained yet; ${h.stocks} of ${h.expected} stocks' history is stored. It trains by itself once 30 are stored.` : "Not trained yet: it needs the paper robot's stored history (Zerodha connected).", hint: "Paper trading downloads the history; then Research → 15-minute forecaster." };
+        return { status: h && h.stocks >= 30 ? "warn" : "off", detail: h ? `Not trained yet; ${h.stocks} of ${h.expected} stocks' history is stored. It trains by itself once 30 are stored.` : "Not trained yet: it needs the paper robot's stored history (Zerodha connected).", hint: "Paper trading downloads the history; then Record → Forecasts." };
       }
       const h15 = (b.validation?.horizons || []).find((/** @type {Stored} */ x) => x.h === 3) || {};
       const stale = daysSince(b.learning.lastDate);
       const live = b.live && b.live.n ? ` · ${b.live.n} live forecasts scored` : "";
-      return { status: stale !== null && stale > 5 ? "warn" : "ok", detail: `${/** @type {number} */ (b.learning.examples).toLocaleString("en-IN")} examples · tested 15 min ahead: direction ${h15.dirAcc != null ? Math.round(h15.dirAcc * 1000) / 10 + "%" : "—"}, band held ${h15.coverage != null ? Math.round(h15.coverage * 100) + "%" : "—"} · learned to ${b.learning.lastDate}${Number(stale) > 5 ? " — it has not learned for " + stale + " days" : ""}${live}.`, hint: Number(stale) > 5 ? "Research → 15-minute forecaster → Learn new sessions." : undefined };
+      return { status: stale !== null && stale > 5 ? "warn" : "ok", detail: `${/** @type {number} */ (b.learning.examples).toLocaleString("en-IN")} examples · tested 15 min ahead: direction ${h15.dirAcc != null ? Math.round(h15.dirAcc * 1000) / 10 + "%" : "—"}, band held ${h15.coverage != null ? Math.round(h15.coverage * 100) + "%" : "—"} · learned to ${b.learning.lastDate}${Number(stale) > 5 ? " — it has not learned for " + stale + " days" : ""}${live}.`, hint: Number(stale) > 5 ? "Record → Forecasts → Learn new sessions." : undefined };
     });
   }
   if (ctx.openForecast) {
@@ -382,8 +382,8 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   if (ctx.autopilot) {
     await check("autopilot", "Automation brains", "Autopilot (playbooks, events, proposals)", () => {
       const s = ctx.autopilot.settings();
-      if (!s.on) return { status: "off", detail: "Switched off (Research → Autopilot → Limits)." };
-      return { status: s.capital || s.practice ? "ok" : "warn", detail: s.capital ? "On: playbooks, events and graded proposals (never orders)." : s.practice ? "On, practising on play money: no trading capital is set, so its proposals open no order ticket." : "On, but no trading capital is set: every proposal is refused until it is.", hint: s.capital || s.practice ? undefined : "Research → Autopilot → Limits." };
+      if (!s.on) return { status: "off", detail: "Switched off (Now → Automatic systems)." };
+      return { status: s.capital || s.practice ? "ok" : "warn", detail: s.capital ? "On: playbooks, events and graded proposals (never orders)." : s.practice ? "On, practising on play money: no trading capital is set, so its proposals open no order ticket." : "On, but no trading capital is set: every proposal is refused until it is.", hint: s.capital || s.practice ? undefined : "Now → Automatic systems." };
     });
   }
   if (ctx.robot) {

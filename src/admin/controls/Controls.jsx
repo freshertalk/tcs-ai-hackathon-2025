@@ -14,6 +14,7 @@ import { URL as GUARDIAN } from "../riskguardian/guardianFormat";
 import InfoButton from "./InfoButton";
 import { useControls } from "./useControls";
 import "./controls.css";
+import { reach } from "../motion/flow";
 
 const MODES = [
   ["trail", "Trailing stops only"],
@@ -74,9 +75,9 @@ export default function Controls() {
   // "#controls" in the address (the link on every other page): the section is brought into sight once it has something to show
   const there = Boolean(view);
   useEffect(() => {
-    if (!there || window.location.hash !== "#controls") return;
-    const el = document.getElementById("controls");
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
+    if (!there || window.location.hash !== "#controls") return undefined;
+    // in market hours "Trading now" stands above it and is still growing: it is held at the top while that arrives
+    return reach(document.getElementById("controls"), 300);
   }, [there]);
 
   if (!allowed) return null;
@@ -161,7 +162,9 @@ export default function Controls() {
       )}
     </Row>
   );
-  const others = all.filter((c) => !c.main && !c.parent);
+  // a rule inside a guard counts while its guard is on: an OFF is always named
+  const others = all.filter((c) => !c.main && (!c.parent || (all.find((x) => x.id === c.parent) || {}).on));
+  const tradingOn = all.some((c) => c.main && c.on);
   const off = others.filter((c) => !c.on);
   return (
     <section className={`ctl ${line ? "is-line" : ""}`.trim()} id="controls" aria-labelledby="ctl-h">
@@ -182,7 +185,7 @@ export default function Controls() {
           <>
             <ul className="ctl-one">{all.filter((c) => c.main).map(row)}</ul>
             <span className="ctl-note">
-              {others.length - off.length} of {others.length} others on{off.length ? `. Off: ${off.map((c) => c.label).join(", ")}` : ""}
+              {others.length - off.length} of {others.length} others on{off.length ? `. Off: ${off.map((c) => c.label).join(", ")}` : ""}{tradingOn ? "" : ". None of them sends an order while Trading is OFF"}
             </span>
           </>
         )}

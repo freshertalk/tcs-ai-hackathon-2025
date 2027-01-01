@@ -22,6 +22,9 @@ A turn of the wheel does not jump the page: the page follows it and slows to res
 
 - The browser's own: touch, keys, the scrollbar, Ctrl + wheel, sideways turns, a chart that zooms with the wheel, and all of it with "reduce
   motion" or with motion switched off in Customize. Any key or press ends a glide at once.
+- A touchpad's small turns (under 50 px) ease with 120 ms, so the page stays close to the fingers.
+- The page keeps the wheel while it glides under a resting pointer; a pointer that has moved chooses again what scrolls. A dialog that opens
+  ends the glide.
 - A list that scrolls by itself glides too, and the page goes on at its end, unless the list or a dialog keeps the wheel.
 - **Never heavier:** if the frames of a glide come slower than 24 a second, that visit goes back to the plain scroll. An earlier wheel engine was
   taken out on 28 December 2026 because it dropped frames on a slower computer; this is the guard it lacked.

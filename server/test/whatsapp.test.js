@@ -257,7 +257,7 @@ test("the timed update goes out in market hours while a position is open, at mos
   const before = s.sent.length;
   await s.wa.tick();
   assert.equal(s.sent.length, before + 1);
-  assert.match(s.sent[s.sent.length - 1].body.text.body, /DrishtiAI update[\s\S]*SBIN/);
+  assert.match(s.sent[s.sent.length - 1].body.text.body, /POSITIONS UPDATE[\s\S]*SBIN/);
   await s.wa.tick();
   assert.equal(s.sent.length, before + 1, "not again within the interval");
   s.clock.ms += 31 * 60000;

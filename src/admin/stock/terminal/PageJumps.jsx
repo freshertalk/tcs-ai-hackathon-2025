@@ -16,7 +16,7 @@ export function sectionName(title, names = []) {
   const t = String(title || "").replace(/\s+/g, " ").trim();
   if (!t) return "";
   for (const [re, name] of names) if (re.test(t)) return name;
-  const head = t.split(/\s[·—–|]\s|[:(]/)[0].trim();
+  const head = t.split(/\s[·—–|]\s|:(?!\d)|\(/)[0].trim();
   return head.length > MAX_NAME ? `${head.slice(0, MAX_NAME - 1).trimEnd()}…` : head;
 }
 

@@ -167,12 +167,24 @@ test("the section folds into one line that keeps the Trading switch, names what 
   fireEvent.click(screen.getByRole("button", { name: "Fold" }));
   expect(document.querySelector(".ctl-groups").hidden).toBe(true);
   expect([...document.querySelectorAll(".ctl-one [role=switch]")].map((x) => x.getAttribute("aria-label") || x.textContent)).toHaveLength(1);
-  expect(document.querySelector(".ctl-head").textContent).toMatch(/2 of 4 others on\. Off: Loss Shield, Risk guard/);
+  expect(document.querySelector(".ctl-head").textContent).toMatch(/2 of 4 others on\. Off: Loss Shield, Risk guard\. None of them sends an order while Trading is OFF/);
   expect(document.querySelector(".ctl-head .ctl-kill, .ctl .ctl-kill")).toBeTruthy();
   unmount();
   render(<div className="adm"><Controls /></div>);
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "Show all" }));
   expect(document.querySelector(".ctl-groups").hidden).toBe(false);
+  window.localStorage.clear();
+});
+
+test("folded, a rule inside a guard that is OFF is named too, and with Trading ON nothing more is said", async () => {
+  window.localStorage.clear();
+  const v = view({ trading: true });
+  v.groups[2].items[1].on = false;
+  await show(v);
+  const head = document.querySelector(".ctl-head");
+  if (!/others on/.test(head.textContent)) fireEvent.click(screen.getByRole("button", { name: "Fold" }));
+  expect(head.textContent).toMatch(/3 of 5 others on\. Off: No adding to a loser, Risk guard/);
+  expect(head.textContent).not.toMatch(/None of them/);
   window.localStorage.clear();
 });

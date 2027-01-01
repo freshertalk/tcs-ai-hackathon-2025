@@ -259,7 +259,7 @@ export default function TradingDays() {
   // how the NSE sessions are counted: the same words under the calendar and on paper
   const nseNote = nse
     ? `NSE sessions are the days the NIFTY 50 traded (its daily history${nse.last < toDay ? ` to ${shortDay(nse.last)}; after that by the calendar` : ""}).`
-    : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open the Indices page once while Zerodha is connected to count them from NSE's own trading history.";
+    : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open Calendar → Indices once while Zerodha is connected to count them from NSE's own trading history.";
   // 6 Dec 2026 (the owner: "a print icon button which prints this section with all grid and all data in landscape mode"):
   // every month of the range with each day's net, the counts, month by month and every day traded, on A4 landscape
   const print = () => {

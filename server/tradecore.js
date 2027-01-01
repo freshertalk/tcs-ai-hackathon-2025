@@ -430,7 +430,7 @@ class TradeCore {
       plan,
       odds: odds ? { target: odds.target, stop: odds.stop, neither: odds.neither, need: T.needOf(/** @type {Parameters<typeof T.needOf>[0]} */ (ref), odds.neither), costRs: size ? Math.round(/** @type {number} */ (size.charges)) : null, setup: past && past.n >= 100 ? { n: past.n, hitPct: past.hitPct, usualPct: past.usualPct, word: past.word } : null } : null,
       size,
-      gate: g ? { allowed: g.allowed, reasons: g.reasons } : plan ? { allowed: null, reasons: [{ level: "warn", text: trading ? "Set your trading capital (Research → Autopilot → Risk settings) so the size can be worked out." : "Sign in to a Zerodha account here to size the trade for your capital." }] } : null,
+      gate: g ? { allowed: g.allowed, reasons: g.reasons } : plan ? { allowed: null, reasons: [{ level: "warn", text: trading ? "Set your trading capital (Now → Automatic systems) so the size can be worked out." : "Sign in to a Zerodha account here to size the trade for your capital." }] } : null,
       clock: session ? { minsToSquareOff: session.minutesToSquareOff, squareOffClock: session.squareOffClock, minsToCutoff: session.minutesToCutoff, bucket: T.bucketOf(b.min).label } : null,
       event: b.event,
       ai,
