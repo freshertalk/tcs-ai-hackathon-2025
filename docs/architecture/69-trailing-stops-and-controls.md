@@ -91,9 +91,17 @@ keyboard. A server test fails when a control has no description, or a descriptio
 - OFF takes the schedule first (it must not turn Trading on again), then Trading, by hand even where the schedule had it off, then every other
   switch through its own setter. A switch that refuses does not stop the rest. The whole list is then read again: the answer (`all.missed`)
   names whatever still reads ON, with the reason, and the page keeps that on screen. A risk guard that locked the day stays ON.
-- It cancels and closes nothing at Zerodha. The dialog counts the open positions first and says that nothing here looks after them any more.
-- The ids it switched are kept with the account (`trading.allOff`); presses of one day add up. ON brings those back and no other, never
-  Trading, which only the owner or the restored schedule turns on.
+- It cancels and closes nothing at Zerodha. The dialog counts the open positions first and says that nothing here looks after them any more,
+  and names a stock with an order still waiting at Zerodha and no position: it can fill afterwards, and what it opens gets no stop from here.
+- The ids it switched are kept with the account (`trading.allOff`); presses of one day add up, a press of another day begins the note
+  afresh, and a switch that is locked is not noted. ON brings those back and no other, never Trading. What the schedule then does is said
+  before the press and in the answer (`back.trading`, `all.trading`): pressed before 9:15 AM the schedule turns Trading ON at its time;
+  pressed later, Trading is first set OFF by hand so that the restored schedule leaves it OFF for the day and starts from the next trading
+  day. (Before, the schedule turned Trading ON within 20 seconds of the press, with the dialog saying it would not.) A Risk Guardian that was
+  Live comes back as Trailing stops only, and that is said (`back.live`): going Live needs its own typed confirmation.
+- What could not be turned back on stays in the note, so the button offers it again.
+- While the switches are being switched the dialog cannot be left (`Dialog`'s `locked`), and the red button waits for the positions to be
+  read, four seconds at most.
 - Every single switch is read back as well: if it did not take, the answer is 409 `not_taken`, and the page shows how it stands.
 
 ## What is not claimed

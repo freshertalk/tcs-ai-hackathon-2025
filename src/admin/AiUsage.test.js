@@ -83,3 +83,14 @@ test("figures are short and honest, the axis ends on a round step, the file hold
   expect(csv).toContain("SBIN,4,0,90000,6000,0,0,1.2000");
   expect(csvOf({ ...DATA, stocks: [{ ...DESK, symbol: "=BAD" }] })).toContain("\"'=BAD\"");
 });
+
+test("1 Jan 2027: the marks of a small cost axis can be told apart", () => {
+  const marks = (most) => {
+    const a = axis(most);
+    return a.ticks.map((t) => (t === 0 ? "0" : usd(t, a.max / (a.ticks.length - 1))));
+  };
+  expect(marks(0.02)).toEqual(["0", "$0.005", "$0.010", "$0.015", "$0.020"]); // was 0 | <$0.01 | $0.01 | $0.01 | $0.02
+  expect(marks(0.09)).toEqual(["0", "$0.025", "$0.050", "$0.075", "$0.100"]); // was $0.03 | $0.05 | $0.08
+  expect(marks(4)).toEqual(["0", "$1.00", "$2.00", "$3.00", "$4.00"]);
+  expect([usd(0.004), usd(3.456), usd(1234.5)]).toEqual(["<$0.01", "$3.46", "$1,235"]);
+});

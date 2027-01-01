@@ -776,3 +776,44 @@ test("the paper robot cannot place an order: its folder holds no broker, no trad
   assert.ok(!/setInterval|setTimeout|cron/.test(ai), "server/ai holds no timers");
   for (const name of ["robot_trades", "robot_days", "robot_study"]) assert.ok(COLLECTIONS.includes(name), `${name} is loaded from MongoDB at start`);
 });
+
+test("1 Jan 2027: an evening's look opens each stock's record beforehand, one at a time, and answers between them", async () => {
+  const b = bootRobot();
+  const day = (/** @type {number} */ i) => `2026-${i < 30 ? "09" : i < 60 ? "10" : i < 90 ? "11" : "12"}-${String((i % 30) + 1).padStart(2, "0")}`;
+  // 100 sessions of trades: OLD was traded only in the first ten, the other three in the latest eighty
+  const trades = Array.from({ length: 100 }, (_, i) => ({ symbol: i < 10 ? "OLD" : ["SBIN", "TCS", "INFY"][i % 3], date: day(i) }));
+  /** @type {string[]} */ const opened = [];
+  const bar = (/** @type {string} */ date, /** @type {number} */ k) => ({ t: at(date, "09:15") + k * 300000, o: 100, h: 101, l: 99, c: 100, v: 10 });
+  /** @type {any} */ (b.robot).history = {
+    record: (/** @type {string} */ s) => s !== "TCS", // TCS has no stored record
+    bars: (/** @type {string} */ s) => {
+      opened.push(s);
+      if (s === "INFY") throw new Error("unreadable");
+      return Array.from({ length: 75 }, (_, k) => bar(day(99), k));
+    },
+  };
+  let between = 0;
+  const beat = setInterval(() => (between += 1), 0);
+  const pending = /** @type {any} */ (b.robot)._barsReady(trades);
+  let turns = 0;
+  const count = () => {
+    turns += 1;
+    if (turns < 50) setImmediate(count);
+  };
+  setImmediate(count);
+  const barsOf = await pending;
+  clearInterval(beat);
+  assert.deepEqual([...opened].sort(), ["INFY", "SBIN"], "each recently traded stock with a record is opened once; the one traded only long ago is not");
+  assert.ok(turns >= 2, `other work ran between the stocks (${turns})`);
+  assert.equal(must(barsOf({ symbol: "SBIN", date: day(99) })).length, 75);
+  assert.equal(barsOf({ symbol: "SBIN", date: day(98) }), null, "a session that is not stored");
+  assert.equal(barsOf({ symbol: "TCS", date: day(99) }), null);
+  assert.equal(barsOf({ symbol: "INFY", date: day(99) }), null, "an unreadable record: its trades are not weighed");
+  assert.deepEqual([...opened].sort(), ["INFY", "SBIN"], "nothing is opened twice");
+  // a stock traded only long ago is still opened at its first look, as before
+  assert.equal(must(barsOf({ symbol: "OLD", date: day(99) })).length, 75);
+  assert.equal(opened.filter((s) => s === "OLD").length, 1);
+  // with no history store at all the look-up says null, as it did
+  /** @type {any} */ (b.robot).history = null;
+  assert.equal((await /** @type {any} */ (b.robot)._barsReady(trades))({ symbol: "SBIN", date: day(99) }), null);
+});

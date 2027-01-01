@@ -245,11 +245,11 @@ html.jr-printing .jr-print-root .g2r-sheet {
   --g-down: #c62828;
   --g-line: #bbb;
   --g-soft: #444;
-  display: grid;
-  gap: 8px;
+  display: block; /* a grid is cut at the sheet's edge in Safari, and its table heading is not repeated */
   color: #000;
   print-color-adjust: exact;
 }
+.jr-printing .g2r-sheet > * + * { margin-top: 8px; }
 .jr-printing .g2r-sheet :is(td, dd, b).is-up {
   color: #14693d;
 }

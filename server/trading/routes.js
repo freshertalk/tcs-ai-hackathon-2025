@@ -121,7 +121,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     if (q.red !== "1") return T(req).greenDays();
     const f = filtersOf(q, T(req).journal);
     const min = Math.round(Number(q.min));
-    return { period: f.period, ...T(req).greenToRed({ fromDay: f.period?.fromDay, toDay: f.period?.toDay, kind: f.kind, side: f.side, setup: f.setup, min: min >= 1 && min <= 1e7 ? min : 1 }) };
+    return { period: f.period, ...(await T(req).greenToRed({ fromDay: f.period?.fromDay, toDay: f.period?.toDay, kind: f.kind, side: f.side, setup: f.setup, min: min >= 1 && min <= 1e7 ? min : 1 })) };
   }));
   app.post("/api/admin/trading/collect", requireTrader, limiter(60, 60 * 1000), wrap(async (req) => T(req).collectChoice(req.body || {}, by(req))));
 

@@ -25,7 +25,7 @@ const I = require("./indicators");
 const { barsSince, stopFill } = require("./since");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const COSTS = require("./costs");
-const { exitMinFor } = require("./session");
+const { exitMinFor, CUM_SHARE } = require("./session"); // CUM_SHARE: the usual share of a day's volume by the end of each 5-minute slot
 
 const BAR = 5 * 60000;
 const OPEN_MIN = 9 * 60 + 15;
@@ -41,14 +41,6 @@ const { istDate: dateOf, istMin: minuteOfDay } = require("./istclock");
 const slotOf = (/** @type {number} */ ms) => Math.floor((minuteOfDay(ms) - OPEN_MIN) / 5); // 0 = 9:15–9:20
 const sgn = (/** @type {number | null} */ x, /** @type {number} */ d = 2) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}` : "—");
 
-/** The share of a day's volume usually traded by the end of 5-minute slot `s` (the intraday U-shape), for want of history. */
-const CUM_SHARE = (() => {
-  /** @type {number[]} */ const w = [];
-  for (let s = 0; s < 75; s += 1) w.push(s < 3 ? 3.2 - s * 0.5 : s < 12 ? 1.6 : s < 60 ? 0.85 : s < 70 ? 1.2 : 2.2);
-  const total = w.reduce((a, x) => a + x, 0);
-  let c = 0;
-  return w.map((x) => (c += x) / total);
-})();
 
 /* ================================================================ daily statistics */
 /** From completed daily candles, oldest first: what the day before says. */

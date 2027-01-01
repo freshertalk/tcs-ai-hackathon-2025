@@ -109,8 +109,8 @@
   display: inline-flex;
 }
 @media (max-width: 599px) {
-  /* a phone: the market clock and the connection live under "More" */
-  .tm--bnav .tm-pill--clock,
+  /* a phone: the market clock and the connection live under "More"; from 3:10 PM the red clock is on the bar itself */
+  .tm--bnav .tm-pill--clock:not(.tm-ending),
   .tm--bnav .tm-pill--kite {
     display: none;
   }

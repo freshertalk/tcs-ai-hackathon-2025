@@ -153,7 +153,7 @@ export const ABOUT = {
       ["When pressed", "It asks once more. Then each switch is turned OFF and read again from the part that obeys it. One that could not be turned off, such as a guard that has locked the day, is named with the reason."],
       ["Open positions", "They stay open, and nobody here watches them: no trailing, no exit before a circuit limit or the square-off. A stop already resting at Zerodha stays there and still works, but it no longer follows the price."],
       ["Until when", "Until you turn them on. Trading does not come on by itself the next morning either."],
-      ["Turn back on", "The button then offers the same switches again in one press. Trading is not among them: switch it ON yourself, or its schedule does."],
+      ["Turn back on", "The button then offers the same switches again in one press. Trading is not among them. Pressed before 9:15 AM, its schedule turns Trading ON at its time; pressed later in the day, Trading stays OFF until you switch it ON yourself, and the schedule starts it from the next trading day. A Risk Guardian that was Live comes back as Trailing stops only: go Live again yourself."],
     ],
     use: "It closes nothing. To get out of your positions, press the Kill Switch first: it needs Trading ON.",
   },

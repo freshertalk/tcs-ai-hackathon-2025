@@ -90,7 +90,8 @@ test("everything ON, one press: every part says OFF, the page too, and after a r
       assert.deepEqual(onOf(t.made), [], "kept over a restart");
       const on = await t.request("PUT", `${URL}/all`, { cookie: t.admin, body: { on: true } });
       assert.equal(on.status, 200, JSON.stringify(on.json));
-      assert.deepEqual(on.json.all, { on: true, count: ids.length - 1, missed: [] });
+      assert.deepEqual({ ...on.json.all, trading: "" }, { on: true, count: ids.length - 1, missed: [], trading: "", live: false });
+      assert.match(on.json.all.trading, /Trading stays OFF today until you switch it ON yourself/, "the session has begun: said, not left to the schedule");
       assert.deepEqual(onOf(t.made), ids.filter((id) => id !== "trading"));
       assert.equal(on.json.back, null, "nothing is left to turn back on");
       assert.equal((await t.request("PUT", `${URL}/all`, { cookie: t.admin, body: { on: true } })).status, 409);
@@ -207,7 +208,7 @@ test("the end of the day with everything OFF: nothing is closed before the squar
   }
 });
 
-test("the next morning: with the schedule OFF Trading does not come on by itself; brought back, it does", async () => {
+test("the next morning: with the schedule OFF Trading does not come on by itself; brought back in the session, not that day either, and the page says so", async () => {
   const s = await start({ clockAt: at("14:00") });
   try {
     await s.everyOn();
@@ -215,9 +216,150 @@ test("the next morning: with the schedule OFF Trading does not come on by itself
     s.clock.t = at("09:16") + DAY;
     assert.equal(s.made.trading.autoSwitchTick(), "");
     assert.equal(s.made.trading.status().enabled, false);
-    await s.put("all", true);
+    assert.match((await s.view()).back.trading, /stays OFF today/, "said before the press");
+    const on = (await s.put("all", true)).json;
     assert.equal(s.made.trading.status().enabled, false, "not by the press itself");
-    assert.equal(s.made.trading.autoSwitchTick(), "on", "by its schedule");
+    assert.match(on.all.trading, /Trading stays OFF today until you switch it ON yourself; its schedule starts it from the next trading day/);
+    // it was ON within twenty seconds, by the schedule that had just come back, under a snack that said "Trading is still OFF"
+    for (const t of [at("09:16") + DAY + 20000, at("11:00") + DAY, at("15:24") + DAY]) {
+      s.clock.t = t;
+      assert.equal(s.made.trading.autoSwitchTick(), "");
+      assert.equal(s.made.trading.status().enabled, false);
+    }
+    s.clock.t = at("09:15") + 2 * DAY;
+    assert.equal(s.made.trading.autoSwitchTick(), "on", "the next trading day, by its schedule");
+  } finally {
+    await s.close();
+  }
+});
+
+test("brought back before 9:15 AM: the schedule starts Trading at its time, and that is what is said", async () => {
+  const s = await start({ clockAt: at("14:00") });
+  try {
+    await s.everyOn();
+    await s.put("all", false);
+    s.clock.t = at("08:50") + DAY;
+    assert.match((await s.view()).back.trading, /Its schedule turns Trading ON at 9:15 AM today/);
+    const on = (await s.put("all", true)).json;
+    assert.match(on.all.trading, /Its schedule turns Trading ON at 9:15 AM today/);
+    assert.equal(s.made.trading.status().enabled, false);
+    s.clock.t = at("09:15") + DAY;
+    assert.equal(s.made.trading.autoSwitchTick(), "on");
+    // with Trading ON, or without the schedule among them, there is nothing to say
+    await s.put("all", false);
+    await s.put("trading", true);
+    assert.equal((await s.view()).back.trading, "");
+    assert.equal((await s.put("all", true)).json.all.trading, "");
+  } finally {
+    await s.close();
+  }
+});
+
+test("the Risk Guardian that was Live comes back as trailing stops only, and both the page and the answer say so", async () => {
+  const s = await start();
+  try {
+    await s.everyOn();
+    await s.made.riskGuardian.setMode("live", { owner: true, confirm: "GO LIVE" }, "owner");
+    assert.equal(s.made.riskGuardian.settings().mode, "live");
+    const off = (await s.put("all", false)).json;
+    assert.equal(s.made.riskGuardian.settings().mode, "off");
+    assert.equal(off.back.live, true);
+    const on = (await s.put("all", true)).json;
+    assert.equal(s.made.riskGuardian.settings().mode, "trail", "never Live by one press");
+    assert.equal(on.all.live, true);
+    // one that was only trailing says nothing of it
+    const again = (await s.put("all", false)).json;
+    assert.equal(again.back.live, false);
+    assert.equal((await s.put("all", true)).json.all.live, false);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the note of what was turned off: a press on another day begins afresh, what is back is forgotten, what cannot come back is not offered for ever", async () => {
+  const s = await start({ clockAt: at("10:00") });
+  try {
+    await s.everyOn();
+    const t = s.made.trading;
+    await s.put("all", false);
+    assert.ok(t.allOffNote().ids.length > 5);
+    // four days on only Trading is ON: the press turns off nothing else, and Monday's switches are not offered as this press's
+    s.clock.t = at("10:00") + 4 * DAY;
+    await s.put("trading", true);
+    const later = (await s.put("all", false)).json;
+    assert.equal(later.all.count, 1);
+    assert.equal(t.allOffNote(), null);
+    assert.equal(later.back, null);
+    assert.equal((await s.put("all", true)).status, 409);
+
+    // some come back, one does not: only that one stays noted
+    await s.put("sniper", true);
+    await s.put("autopilot", true);
+    await s.put("circuit", true);
+    await s.put("all", false);
+    assert.deepEqual([...t.allOffNote().ids].sort(), ["autopilot", "circuit", "sniper"]);
+    const real = s.made.sniper.setSettings;
+    s.made.sniper.setSettings = () => s.made.sniper.settings();
+    const back = (await s.put("all", true)).json;
+    s.made.sniper.setSettings = real;
+    assert.deepEqual(back.all.missed.map((/** @type {Item} */ x) => x.id), ["sniper"]);
+    assert.deepEqual(t.allOffNote().ids, ["sniper"]);
+    await s.put("circuit", false); // by hand, after it was back
+    assert.deepEqual((await s.view()).back.labels, ["Sniper"], "not the one the owner switched off again");
+    assert.deepEqual({ ...(await s.put("all", true)).json.all, trading: "" }, { on: true, count: 1, missed: [], trading: "", live: false });
+    assert.equal(truth(s.made).circuit, false);
+
+    // the Risk guard with its figures taken away cannot be switched on: it is not offered, and the others are
+    await s.put("risk", true);
+    await s.put("circuit", true);
+    await s.put("all", false);
+    await s.request("PUT", "/api/admin/trading/risk", { cookie: s.admin, body: { enabled: false, dailyLoss: 0, profitLock: 0, maxOrders: 0, maxOpen: 0 } });
+    const v = await s.view();
+    assert.ok(v.groups.flatMap((/** @type {{ items: Item[] }} */ g) => g.items).find((/** @type {Item} */ x) => x.id === "risk").locked);
+    assert.ok(!v.back.labels.includes("Risk guard"));
+    assert.deepEqual((await s.put("all", true)).json.all.missed, []);
+    assert.equal(t.allOffNote(), null);
+    assert.equal((await s.view()).back, null, "nothing is offered that can only fail");
+
+    // a note without a time (an old record): nothing throws after everything is off
+    await s.put("circuit", true);
+    t.store.update((/** @type {any} */ d) => {
+      d.trading = { ...t._state(), allOff: { ids: ["sniper"] } };
+    });
+    assert.equal((await s.put("all", false)).status, 200);
+    assert.ok(t.allOffNote().ids.includes("circuit"));
+  } finally {
+    await s.close();
+  }
+});
+
+test("the daily goal's look that was waiting on Zerodha does not switch the Risk guard back ON after everything was turned off", async () => {
+  const s = await start({ clockAt: at("10:00") });
+  try {
+    await s.everyOn();
+    const t = s.made.trading;
+    const real = t.livePositions;
+    /** @type {(v?: unknown) => void} */ let go = () => {};
+    const held = new Promise((r) => (go = r));
+    let first = true;
+    t.livePositions = async () => {
+      if (first) {
+        first = false;
+        await held; // only the look that was already on its way waits
+      }
+      return typeof real === "function" ? real.call(t) : t.positions();
+    };
+    const look = t._discipline_().catch(() => null);
+    await settle();
+    assert.equal(first, false, "the look is waiting on the positions");
+    await s.put("all", false);
+    assert.equal(truth(s.made).risk, false);
+    go();
+    await look;
+    await settle();
+    t.livePositions = real;
+    assert.equal(truth(s.made).risk, false, "the look read the switch again");
+    assert.deepEqual(onOf(s.made), []);
   } finally {
     await s.close();
   }
@@ -267,7 +409,7 @@ test("a guard that may not be loosened just now stays ON and is named with its r
     assert.deepEqual(back.all.missed.map((/** @type {Item} */ x) => x.id), ["sniper"]);
     s.made.sniper.setSettings = real;
     assert.deepEqual(back.back.labels, ["Sniper"], "it can be asked for again");
-    assert.deepEqual((await s.put("all", true)).json.all, { on: true, count: 1, missed: [] });
+    assert.deepEqual((await s.put("all", true)).json.all, { on: true, count: 1, missed: [], trading: "", live: false });
   } finally {
     await s.close();
   }
@@ -312,7 +454,7 @@ test("four hundred presses in any order, two at a time now and then: each switch
         for (const id of ids) want[id] = false;
       } else if (k === 1) {
         const due = noted.filter((id) => !want[id]);
-        if (due.length) assert.deepEqual((await put("all", true)).all, { on: true, count: due.length, missed: [] });
+        if (due.length) assert.deepEqual({ ...(await put("all", true)).all, trading: "" }, { on: true, count: due.length, missed: [], trading: "", live: false });
         else await assert.rejects(() => put("all", true), /Nothing was turned off/);
         if (due.length) noted = [];
         for (const id of due) want[id] = true;

@@ -90,6 +90,7 @@ export function OwnTrades({ own }) {
     ["Grade", t.byGrade],
     ["Set-up", t.bySetup],
     ["Entered", t.byTime],
+    ["Stock", (t.byStock || []).filter((r) => r.n >= 3).slice(0, 8)], // the stocks traded three times or more, the most traded first
   ].filter(([, rows]) => rows.length);
   const gave = [...s.byType, ...s.bySide, ...s.byTime];
   return (

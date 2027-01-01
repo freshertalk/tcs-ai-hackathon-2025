@@ -500,11 +500,15 @@ function TradesJournal() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (document.querySelector('[aria-modal="true"]')) return; // not behind an open ticket or dialog
       const t = TABS.find((x) => x.key === e.key);
-      if (t) goTab(t.id);
+      if (!t) return;
+      // the terminal reads the same digits as its workspaces: one press changed the tab and left the Journal (1 Jan 2027). Here they are the tabs.
+      e.stopPropagation();
+      goTab(t.id);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [goTab]);
   // a saved view brings its filters with it
   useEffect(() => {

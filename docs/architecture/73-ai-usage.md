@@ -25,6 +25,17 @@ by stock and hour from its own readings, the rest could not be.
 An estimate from `server/ai/prices.js`. Writing a prompt into Anthropic's cache was not counted before; it now is, at a quarter above the
 input price, here and against the day's limit. The dashboard shows the whole cost and, beside the limit, the part that counts for trading.
 
+The limit, as tightened on the evening of 1 January 2027 (`server/ai/engine.js`, `client.js`, `need.js`, `prices.js`):
+
+- A request that waited for its turn is checked against the switch and the limit again when its turn comes, and the requests already on
+  their way count at the day's average cost. Ten requests let in together just under the limit could all be sent.
+- A request that ran out of time is booked with what Anthropic's stream had counted, or with an estimate from the length of what was sent;
+  it used to be booked at nothing while the company charged for it.
+- After a restart the day's spend is counted again from the usage records, and never put below what was priced from real token counts.
+  A day that stood at the limit could be lowered by the recount and spend again.
+- The limit is an amount above zero or, on purpose, none. Zero, a negative figure or a word is refused; it used to remove the limit.
+- Every Anthropic model the desk can be set to has its own price row; a model not on file is priced as the dearest.
+
 ## The page
 
 `GET /api/admin/ai/spend?days=30&day=2027-01-04` gives the report; without `days` the route answers as before. The stocks and the single

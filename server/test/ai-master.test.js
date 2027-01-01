@@ -153,3 +153,36 @@ test("the whole server: nothing reaches a company while it is off; the owner's p
     await d.close();
   }
 });
+
+test("1 Jan 2027: a restart does not begin the five minutes without Zerodha again; a record that says ON without its times is not obeyed", () => {
+  const x = make("2027-01-01T11:00");
+  x.m.set(true);
+  assert.equal(x.m.on(), true);
+  x.s.kite = false;
+  assert.equal(x.m.on(), true);
+  x.s.now += 3 * 60000;
+  const after = x.again(); // the server restarts three minutes into the loss
+  assert.equal(after.on(), true);
+  x.s.now += 2 * 60000 + 1000;
+  assert.equal(after.on(), false, "five minutes since Zerodha was lost, not since the restart");
+  assert.match(after.status().why, /Zerodha/);
+  // back in time: the five minutes begin again at the next loss
+  after.set(true);
+  x.s.kite = true;
+  assert.equal(after.on(), true);
+  x.s.kite = false;
+  x.s.now += 60000;
+  assert.equal(after.on(), true);
+  x.s.now += 4 * 60000;
+  assert.equal(after.on(), true);
+  x.s.now += 61000;
+  assert.equal(after.on(), false);
+
+  const y = make("2027-01-01T11:00");
+  y.m.docs.write("ai_master", { on: true }); // a damaged record: every read threw, and the switch could not be pressed
+  const m = y.again();
+  assert.equal(m.on(), false);
+  assert.doesNotThrow(() => m.status());
+  m.set(true);
+  assert.equal(m.on(), true);
+});

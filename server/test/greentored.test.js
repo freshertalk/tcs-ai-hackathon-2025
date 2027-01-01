@@ -84,7 +84,7 @@ test("400 made-up days: every total adds up and agrees with the day's trades", (
   assert.equal(g.summary.gaveBack, g.days.reduce((a, d) => a + d.gaveBack, 0));
 });
 
-test("from the journal's own fills: today counts only once the session is over, and the day by hand is said, not guessed", () => {
+test("from the journal's own fills: today counts only once the session is over, and the day by hand is said, not guessed", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-g2r-"));
   const store = { data: {}, update: (/** @type {(d: any) => void} */ fn) => fn(store.data) };
   let clock = at("2026-11-16", "15:10");
@@ -93,13 +93,13 @@ test("from the journal's own fills: today counts only once the session is over, 
   const fill = (/** @type {string} */ hhmm, /** @type {string} */ side, /** @type {number} */ px) => ({ id: `f${(n += 1)}`, exchange: "NSE", symbol: "SBIN", side, qty: 100, price: px, product: "MIS", at: at("2026-11-16", hhmm) });
   t.journal.add(/** @type {any} */ ([fill("09:20", "BUY", 800), fill("09:50", "SELL", 810), fill("10:20", "BUY", 810), fill("10:50", "SELL", 790)]), "kite");
   t.journal.setManualDay("2026-11-12", { gross: -700, trades: 3 }, "me", clock);
-  assert.equal(t.greenToRed().summary.red, 0, "3:10 PM: today has not ended");
+  assert.equal((await t.greenToRed()).summary.red, 0, "3:10 PM: today has not ended");
   clock = at("2026-11-16", "15:31");
-  const g = t.greenToRed({ kind: "intraday" });
+  const g = await t.greenToRed({ kind: "intraday" });
   assert.deepEqual([g.summary.red, g.days[0].date, g.days[0].peakClock, g.days[0].trades, g.manual], [1, "2026-11-16", "09:50", 2, 1]);
   assert.ok(g.days[0].peak > 800 && g.days[0].peak < 1000 && g.days[0].final < -1000, "after charges");
-  assert.equal(t.greenToRed({ kind: "delivery" }).summary.days, 0);
-  assert.equal(t.greenToRed({ toDay: "2026-11-15" }).summary.days, 0);
+  assert.equal((await t.greenToRed({ kind: "delivery" })).summary.days, 0);
+  assert.equal((await t.greenToRed({ toDay: "2026-11-15" })).summary.days, 0);
 });
 
 test("the address answers for the Journal's period and filters, only to the signed-in trader; without ?red the earlier answer stands", async () => {
@@ -117,4 +117,49 @@ test("the address answers for the Journal's period and filters, only to the sign
   } finally {
     await s.close();
   }
+});
+
+test("1 Jan 2027: trades closed in the same second have no order among them; a best the account never stood at is not read from the list", () => {
+  // an exit of everything at 3:20 PM: +500 and −900 in one second. The day was never ₹500 up on these trades.
+  const d = dayOf(day("2026-11-02", [500, "10:00", "15:20"], [-900, "10:05", "15:20", "INFY"]), null);
+  assert.deepEqual([d.peak, d.final, d.trips.map((t) => t.best)], [0, -400, [false, false]]);
+  assert.equal(run([day("2026-11-02", [500, "10:00", "15:20"], [-900, "10:05", "15:20", "INFY"])]).summary.green, 0);
+  // the other way round in the list: the same answer
+  assert.equal(dayOf(day("2026-11-02", [-900, "10:05", "15:20", "INFY"], [500, "10:00", "15:20"]), null).peak, 0);
+  // a real best before it: one row is the best, and everything closed in that later second is after it
+  const e = dayOf(day("2026-11-02", [700, "09:20", "09:40"], [500, "10:00", "15:20"], [-1500, "10:05", "15:20", "INFY"]), null);
+  assert.deepEqual([e.peak, e.peakClock, e.trips.map((t) => t.best), e.after.trades, e.cause], [700, "09:40", [true, false, false], 2, "one"]);
+  // two that end a second at a new best: the last of them is the best, once
+  const f = dayOf(day("2026-11-02", [300, "09:20", "09:40"], [200, "09:25", "09:40", "INFY"], [-900, "10:00", "10:30"]), null);
+  assert.deepEqual([f.peak, f.trips.map((t) => t.best), f.before.trades, f.after.trades], [500, [false, true, false], 2, 1]);
+  // a tradebook without times puts every fill at one minute: such a day is never called green
+  assert.equal(dayOf(day("2026-11-02", [900, "09:15", "09:15"], [-1200, "09:15", "09:15", "INFY"]), null).peak, 0);
+});
+
+test("1 Jan 2027: the figures of a row add up as printed, a day that ended 30 paise up is not a loss, and 60 paise is not one rupee", () => {
+  const paise = (/** @type {string} */ date, /** @type {number[]} */ ...nets) => day(date, ...nets.map((n, k) => [n, `1${k}:00`, `1${k}:30`]));
+  const d = dayOf(paise("2026-11-02", 1000.4, -500.7, -700.3), null);
+  assert.deepEqual([d.peak, d.final, d.gaveBack, d.before.net + d.after.net], [1000, -201, 1201, -201]);
+  const g = run([paise("2026-11-02", 1000.4, -1000.1), paise("2026-11-03", 0.6, -5), paise("2026-11-04", 800.4, -300.7, -700.3), paise("2026-11-05", 500.4, -300.7, -400.3)]);
+  assert.deepEqual(g.days.map((x) => x.date), ["2026-11-05", "2026-11-04"], "+₹0.30 at the end is not red; a best of ₹0.60 is under ₹1");
+  for (const x of g.days) assert.equal(x.gaveBack, x.peak - x.final);
+  assert.equal(g.summary.gaveBack, g.summary.atBest - g.summary.ended);
+  assert.equal(g.summary.gaveBack, g.causes.reduce((a, c) => a + c.gaveBack, 0));
+});
+
+test("1 Jan 2027: charges are named only when they are half or more of what was given back; a best without a time is said so", () => {
+  // +3,150 then −3,140 before charges of ₹150 each: the losing trade took it down, not ₹300 of charges
+  const one = { date: "2026-11-02", gross: 10, charges: 300, trips: [{ symbol: "SBIN", side: "long", qty: 100, entryAt: at("2026-11-02", "09:20"), exitAt: at("2026-11-02", "09:40"), net: 3000, gross: 3150, charges: 150 }, { symbol: "INFY", side: "long", qty: 100, entryAt: at("2026-11-02", "10:00"), exitAt: at("2026-11-02", "10:30"), net: -3290, gross: -3140, charges: 150 }] };
+  assert.deepEqual([dayOf(one, null).cause, dayOf(one, null).gaveBack], ["one", 3290]);
+  // small winners whose charges ate them: still charges
+  assert.equal(dayOf(day("2026-11-02", [5, "09:20", "09:40"], [-12, "10:00", "10:10"]), null).cause, "charges");
+  // the live record has a best and no time: which trades came after it is not on record
+  const d = dayOf(day("2026-12-02", [900, "09:20", "10:00"], [-1900, "10:10", "13:00"]), { day: "2026-12-02", peak: 1500, peakAt: null, pnl: -980 });
+  assert.deepEqual([d.source, d.cause, d.after.trades, d.peakClock], ["live", "untimed", 0, null]);
+  const g = greenToRed({ days: [day("2026-12-02", [900, "09:20", "10:00"], [-1900, "10:10", "13:00"])], counts: new Map([["2026-12-02", 2]]), records: [{ day: "2026-12-02", peak: 1500, peakAt: null, pnl: -980 }] });
+  assert.deepEqual([g.causes.map((c) => c.id), g.untimed, g.hours.reduce((a, h) => a + h.days, 0)], [["untimed"], 1, 0]);
+  // a special session on a Saturday is in the bars; a best before 9 or after 3 PM is in the first or the last hour
+  const sat = run([day("2026-11-07", [900, "08:50", "08:55"], [-1900, "10:10", "13:00"]), day("2026-11-03", [900, "15:31", "15:40"], [-1900, "15:41", "15:50"])]);
+  assert.deepEqual(sat.weekdays.map((w) => [w.day, w.red]), [[1, 0], [2, 1], [3, 0], [4, 0], [5, 0], [6, 1]]);
+  assert.deepEqual(sat.hours.filter((h) => h.days).map((h) => [h.hour, h.days]), [[9, 1], [15, 1]]);
 });

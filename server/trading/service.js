@@ -198,6 +198,7 @@ class TradingService {
     });
     /** @type {((symbol: string) => { text?: string }[] | null) | null} */ this.dayFlags = null;
     /** @type {((symbol: string) => string) | null} */ this.ownLine = null;
+    /** @type {((o: { symbol: string, side: string, min: number }) => string) | null} */ this.ownWarn = null; // the owner's own losing record that fits an entry (app.js)
     /** @type {((order: PreTrade, by: string) => unknown) | null} */ this.preTrade = null;
     /** @type {Promise<ReturnType<typeof discipline.assess>["standing"]> | null} */ this._goalBusy = null;
     /** @type {{ at: number, out: ReturnType<typeof discipline.assess>["standing"] } | null} */ this._goalAt = null;
@@ -539,7 +540,8 @@ class TradingService {
         d.trading = { ...this._state(), disciplineDay: out.day };
       });
     }
-    if (cfg.applyToGuard && out.standing.available) this._goalToGuard(out.standing);
+    // read again: "turn all off" may have switched it off while the positions were being read, and the Risk guard came back ON (1 Jan 2027)
+    if (this._discipline().applyToGuard && out.standing.available) this._goalToGuard(out.standing);
     this._shieldWatch(out.standing); // 27 Dec 2026: the same live reading keeps the Loss Shield's day lock (no extra read)
     this._keepDay(out);
     const mine = this._dayRecord(today);
@@ -597,9 +599,11 @@ class TradingService {
   }
 
   /** Every finished day of a period that stood in profit by `min` or more and ended at a loss, and what those days share. */
-  greenToRed(/** @type {{ fromDay?: string | null, toDay?: string, kind?: string, side?: string, setup?: string, min?: number }} */ { fromDay, toDay, kind = "", side = "", setup = "", min = 1 } = {}) {
+  async greenToRed(/** @type {{ fromDay?: string | null, toDay?: string, kind?: string, side?: string, setup?: string, min?: number }} */ { fromDay, toDay, kind = "", side = "", setup = "", min = 1 } = {}) {
+    const today = discipline.istDay(this.now());
+    // today is among them from 3:30 PM: with its trades as Zerodha has them, as the Journal reads them, not as the last capture left them
+    if ((!toDay || toDay >= today) && this.now() >= Date.parse(`${today}T15:30:00+05:30`)) await this._tradesIn();
     const now = this.now();
-    const today = discipline.istDay(now);
     const span = { fromDay: fromDay || "2000-01-01", toDay: toDay && toDay < today ? toDay : today };
     const every = this.journal.days(span);
     const some = kind || side || setup ? this.journal.days({ ...span, kind, side, setup }) : every;
@@ -681,16 +685,33 @@ class TradingService {
     return n && Array.isArray(n.ids) && n.ids.length ? n : null;
   }
 
-  /** Notes them. A second press on the same day adds to the first; null forgets them. */
-  noteAllOff(/** @type {string[] | null} */ ids, /** @type {string} */ by = "") {
+  /**
+   * Notes them. A second press on the same day adds to the first; a press on another day begins afresh, also one that found nothing
+   * but Trading to turn off (Monday's seven were offered again on Friday; 1 Jan 2027); null forgets them.
+   * `mode`: what a switch with more than one ON stood at, { trail: "live" }.
+   */
+  noteAllOff(/** @type {string[] | null} */ ids, /** @type {string} */ by = "", /** @type {Record<string, string>} */ mode = {}) {
     const was = this.allOffNote();
-    if (ids && !ids.length) return;
     const today = risk.istDay(this.now());
-    const kept = ids && was && risk.istDay(Date.parse(was.at)) === today ? was.ids : [];
+    const at = was ? Date.parse(was.at) : NaN; // a note without a time is an old one, not an error after everything is off
+    const sameDay = Number.isFinite(at) && risk.istDay(at) === today;
+    if (ids && !ids.length && (!was || sameDay)) return;
+    const kept = ids && was && sameDay ? was : null;
+    const next = ids && (ids.length || kept) ? { at: new Date(this.now()).toISOString(), ids: [...new Set([...(kept ? kept.ids : []), ...ids])], was: { ...(kept && kept.was), ...mode } } : null;
     this.store.update((d) => {
-      d.trading = { ...this._state(), allOff: ids ? { at: new Date(this.now()).toISOString(), ids: [...new Set([...kept, ...ids])] } : null };
+      d.trading = { ...this._state(), allOff: next };
     });
-    if (ids) this._audit(by, "all-off", { switches: ids.length }, { ok: true });
+    if (ids && ids.length) this._audit(by, "all-off", { switches: ids.length }, { ok: true });
+  }
+
+  /** After a turn-back: only these stay noted (what could not be turned on), with the time of the press that switched them off. */
+  leftAllOff(/** @type {string[]} */ ids) {
+    const was = this.allOffNote();
+    if (!was) return;
+    const left = was.ids.filter((/** @type {string} */ id) => ids.includes(id));
+    this.store.update((d) => {
+      d.trading = { ...this._state(), allOff: left.length ? { ...was, ids: left } : null };
+    });
   }
 
   setLimits(/** @type {{ maxQty: number | string, maxValue: number | string }} */ { maxQty, maxValue }, /** @type {string} */ by) {
@@ -1414,16 +1435,20 @@ class TradingService {
   }
 
   async journalView(/** @type {import("./journal").Filters} */ filters) {
-    if (this.market.kiteAuth()) {
-      try {
-        const trades = await this.trades();
-        this.journal.ingestKite(trades);
-        this.journal.markCaptured(new Date(this.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10), trades.length);
-      } catch (_) {
-        /* the stored journal is still worth showing */
-      }
-    }
+    await this._tradesIn();
     return this.journal.view(filters);
+  }
+
+  /** Today's trades from Zerodha into the journal, when connected: what is shown of today is then what was traded, not the last capture. */
+  async _tradesIn() {
+    if (!this.market.kiteAuth()) return;
+    try {
+      const trades = await this.trades();
+      this.journal.ingestKite(trades);
+      this.journal.markCaptured(new Date(this.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10), trades.length);
+    } catch (_) {
+      /* the stored journal is still worth showing */
+    }
   }
 
   /**
@@ -2141,6 +2166,16 @@ class TradingService {
         if (st && ((buy && /short/.test(st)) || (!buy && /long/.test(st)))) say("warn", `The desk's live call reads the other way (${v.day.headline || st}). Two methods disagreeing is a reason for a smaller size or no trade.`);
       } catch (_) {
         /* no live call: no nudge */
+      }
+    }
+    // 1 Jan 2027: the owner's own record in this stock, on this side and at this time of day, where it is a loss beyond its own error
+    if (cash && order.product === "MIS" && typeof this.ownWarn === "function") {
+      try {
+        const d = new Date(this.now() + 5.5 * 3600000);
+        const own = this.ownWarn({ symbol: order.symbol, side: order.side === "BUY" ? "long" : "short", min: d.getUTCHours() * 60 + d.getUTCMinutes() });
+        if (own) say("warn", own);
+      } catch (_) {
+        /* the record could not be read: no nudge */
       }
     }
     try {
@@ -3424,7 +3459,7 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OW
 /** What was thrown, whoever threw it. @typedef {Error & { code?: string, status?: number, type?: string, uncertain?: boolean, busy?: boolean, tokenExpired?: boolean, cause?: any }} Caught */
 
 /* What is kept of trading in the site's store */
-/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, cancelOnClose?: boolean, allOff?: { at: string, ids: string[] } | null, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, cancelOnClose?: boolean, allOff?: { at: string, ids: string[], was?: Record<string, string> } | null, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
 /** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, withdrawn?: string[], exitBacks?: Record<string, ExitBack> }} Following */
 /** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */

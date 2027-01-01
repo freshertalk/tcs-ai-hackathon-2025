@@ -154,8 +154,11 @@ export function printPage({ name = "", orientation = "portrait", margin = "12mm 
   };
   win.addEventListener("afterprint", end);
   const id = setTimeout(() => {
-    win.print();
-    if (!finished) fallback = setTimeout(end, 1500);
+    try {
+      win.print();
+    } finally {
+      if (!finished) fallback = setTimeout(end, 1500); // also when print() is not there to call: the page came back never
+    }
   }, delay);
   return () => {
     clearTimeout(id);

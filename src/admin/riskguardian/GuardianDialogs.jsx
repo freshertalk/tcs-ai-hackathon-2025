@@ -1,20 +1,46 @@
 // The Risk Guardian's two confirmations: going Live (the typed words) and the Kill Switch. They were on its card until 1 Jan 2027;
 // both are opened from Controls on the home page now (controls/Controls.jsx), the one place where anything of trading is switched.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { URL } from "./guardianFormat";
 import "./guardian.css";
 
-export function Dialog({ title, children, onClose }) {
+/**
+ * `locked`: a request is on its way. Escape and a click outside then do nothing: the dialog went, and what the server answered (which
+ * orders failed, which switch stayed ON) was never shown (1 Jan 2027). Focus goes into the dialog, stays in it, and returns to where it was.
+ */
+export function Dialog({ title, children, onClose, locked = false }) {
+  const box = useRef(null);
+  const held = useRef(locked);
+  held.current = locked;
   useEffect(() => {
-    const k = (e) => e.key === "Escape" && onClose();
+    const k = (e) => {
+      if (e.key === "Escape") return held.current ? undefined : onClose();
+      if (e.key !== "Tab" || !box.current) return undefined;
+      const all = [...box.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled);
+      if (!all.length) return e.preventDefault();
+      const [first, last] = [all[0], all[all.length - 1]];
+      const inside = box.current.contains(document.activeElement);
+      if (e.shiftKey ? !inside || document.activeElement === first : !inside || document.activeElement === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+      return undefined;
+    };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
   }, [onClose]);
+  useEffect(() => {
+    const before = document.activeElement;
+    if (box.current) box.current.focus();
+    return () => {
+      if (before && typeof before.focus === "function" && document.contains(before)) before.focus();
+    };
+  }, []);
   return (
-    <div className="tr-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="tr-dialog gdn-dialog">
+    <div className="tr-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && !locked && onClose()}>
+      <div className="tr-dialog gdn-dialog" ref={box} tabIndex={-1}>
         <h3>{title}</h3>
         {children}
       </div>
@@ -42,7 +68,7 @@ export function LiveDialog({ g, onClose, onDone }) {
     }
   };
   return (
-    <Dialog title="Switch the Risk Guardian to Live" onClose={onClose}>
+    <Dialog title="Switch the Risk Guardian to Live" onClose={onClose} locked={busy}>
       <p>
         In Live the engine sends <b>real orders to Zerodha by itself</b>, without asking you each time. This switch and the words you type below are your approval for all of them:
       </p>
@@ -108,7 +134,7 @@ export function KillDialog({ g, onClose, onDone }) {
   };
   const can = g.connected && g.tradingOn;
   return (
-    <Dialog title="Kill Switch" onClose={onClose}>
+    <Dialog title="Kill Switch" onClose={onClose} locked={busy}>
       {result ? (
         <>
           <p className={`tr-note ${result.sent ? "" : "is-bad"}`}>{result.text}</p>

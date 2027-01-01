@@ -146,7 +146,7 @@ function tradeOf(/** @type {Trip} */ t, /** @type {Map<string, SentOrder>} */ se
   if (!t || t.open || !t.intraday || !CASH.has(t.exchange) || !num(t.net) || !(t.entryAvg > 0) || !(t.qty > 0)) return null;
   const side = t.side === "long" ? "BUY" : "SELL";
   const plan = (t.orderShares || []).map(([k]) => (k.startsWith(`${side}:`) ? sent.get(k.slice(side.length + 1)) : null)).find((o) => o && (o.grade || o.setup));
-  return { day: dayOf(t.exitAt), min: minOf(t.entryAt), side: t.side, net: t.net, v: (t.net / (t.entryAvg * t.qty)) * 100, grade: (plan && plan.grade) || null, setup: (plan && plan.setup) || null, setupName: (plan && plan.setupName) || "" };
+  return { day: dayOf(t.exitAt), min: minOf(t.entryAt), symbol: t.symbol, side: t.side, net: t.net, v: (t.net / (t.entryAvg * t.qty)) * 100, grade: (plan && plan.grade) || null, setup: (plan && plan.setup) || null, setupName: (plan && plan.setupName) || "" };
 }
 
 /** @type {Record<string, string>} */ const WORD = { proven: "Proven", losing: "Losing", "not proven": "Not proven yet" };
@@ -163,7 +163,7 @@ function ownTrades(/** @type {TradeOfOut[]} */ rows) {
   const cut = (/** @type {TradeOfOut[]} */ list) => {
     const m = meanOf(list);
     const avgPct = num(m.avg) ? Math.round(m.avg * 100) / 100 || 0 : null;
-    /** @type {TradesCut} */ const s = { n: m.n, sessions: m.sessions, wonPct: m.n ? Math.round((list.filter((r) => r.net > 0).length / m.n) * 100) : null, avgPct, net: Math.round(list.reduce((a, r) => a + r.net, 0)), t: num(m.t) ? Math.round(m.t * 100) / 100 : null };
+    /** @type {TradesCut} */ const s = { n: m.n, sessions: m.sessions, avg: num(m.avg) ? Math.round(m.avg * 1e4) / 1e4 : null, wonPct: m.n ? Math.round((list.filter((r) => r.net > 0).length / m.n) * 100) : null, avgPct, net: Math.round(list.reduce((a, r) => a + r.net, 0)), t: num(m.t) ? Math.round(m.t * 100) / 100 : null };
     s.proof = standOf({ net: m.avg, sessions: s.sessions, t: s.t });
     return { ...s, text: sayTrades(s) };
   };
@@ -188,7 +188,45 @@ function ownTrades(/** @type {TradeOfOut[]} */ rows) {
       cut
     ),
     byTime: cutsOf(rows, (r) => bucketOf(r.min).id, timeLabel, cut),
+    byStock: cutsOf(
+      rows,
+      (r) => r.symbol,
+      (k) => k,
+      cut
+    ),
   };
+}
+
+/**
+ * THE OWNER'S OWN LOSING HABIT THAT FITS THE ORDER BEING WRITTEN (1 Jan 2027). The journal knew how the owner's trades in this
+ * stock, on this side and at this time of day had ended, and the ticket said none of it. One line, the worst of the three, and
+ * only where the record carries it: five trades over three sessions that lost after charges, by one and a half of the loss's own
+ * error with whole sessions counted, and worse than the owner's other trades. It is the plain record and it never blocks.
+ */
+const WARN = { trades: 5, sessions: 3, t: -1.5 };
+const eachText = (/** @type {number} */ pct) => (pct > 0 ? `made ${pct.toFixed(2)}% each` : pct < 0 ? `lost ${Math.abs(pct).toFixed(2)}% each` : "made nothing");
+/** @param own ownTrades() @param order the stock, "long" or "short", and the minute of the day (IST) of the entry being written */
+function ownWarn(/** @type {OwnTradesOut} */ own, /** @type {{ symbol?: string, side?: string, min?: number | null }} */ { symbol = "", side = "", min = null } = {}) {
+  if (!own || !own.all || !own.all.n) return "";
+  const all = own.all;
+  const slot = num(min) ? bucketOf(min) : null;
+  /** @type {[TradesCut | undefined, string][]} */ const cuts = [
+    [symbol ? (own.byStock || []).find((x) => x.id === symbol) : undefined, `in ${symbol}`],
+    [own.bySide.find((x) => x.id === side), side === "short" ? "on the short side" : "on the long side"],
+    [slot ? own.byTime.find((x) => x.id === slot.id) : undefined, slot ? `entered ${slot.label}` : ""],
+  ];
+  /** @type {{ c: TradesCut, where: string, rest: number } | null} */ let worst = null;
+  for (const [c, where] of cuts) {
+    if (!c || c.n < WARN.trades || c.sessions < WARN.sessions || !num(c.avgPct) || !(c.avgPct < 0) || !num(c.t) || c.t > WARN.t) continue;
+    const others = all.n - c.n;
+    if (!(others > 0) || !num(all.avg) || !num(c.avg)) continue; // every trade is of this kind: the line above the ticket already says it
+    const rest = (all.avg * all.n - c.avg * c.n) / others;
+    if (!(c.avg < rest)) continue;
+    if (!worst || c.t < /** @type {number} */ (worst.c.t)) worst = { c, where, rest };
+  }
+  if (!worst) return "";
+  const { c, where, rest } = worst;
+  return `Your own trades ${where}: ${many(c.n, "trade")} over ${many(c.sessions, "session")} ${eachText(Number(c.avgPct))} after charges (${c.wonPct}% won). Your other trades ${eachText(Math.round(rest * 100) / 100 || 0)}.`;
 }
 
 /** The line shown beside the desk's record: this set-up's own trades when there are five, else this grade's, else all of them. */
@@ -199,7 +237,7 @@ function ownLine(/** @type {OwnTradesOut} */ own, /** @type {{ grade?: string | 
   return `Your own trades${s ? `, ${s.label}` : g ? `, grade ${g.id}` : ""}: ${(s || g || own.all).text}`;
 }
 
-module.exports = { RULE, TYPES, fillsByOrder, rowOf, meanOf, slippage, tradeOf, ownTrades, ownLine };
+module.exports = { RULE, TYPES, WARN, fillsByOrder, rowOf, meanOf, slippage, tradeOf, ownTrades, ownLine, ownWarn };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./journal").ClosedTrip} Trip */
@@ -210,5 +248,5 @@ module.exports = { RULE, TYPES, fillsByOrder, rowOf, meanOf, slippage, tradeOf, 
 /** @typedef {{ day: string, v: number, k?: number }} Row */
 /** @typedef {{ id: string, day: string, min: number, symbol: string, side: string, kind: string, expected: number, filled: number, qty: number, pct: number }} MeasuredRow */
 /** @typedef {NonNullable<ReturnType<typeof tradeOf>>} TradeOfOut */
-/** @typedef {{ n: number, sessions: number, wonPct: number | null, avgPct: number | null, net: number, t: number | null, proof?: string }} TradesCut */
+/** @typedef {{ n: number, sessions: number, avg?: number | null, wonPct: number | null, avgPct: number | null, net: number, t: number | null, proof?: string }} TradesCut */
 /** @typedef {NonNullable<ReturnType<typeof ownTrades>>} OwnTradesOut */

@@ -131,3 +131,38 @@ test("no credit spent twice: the identical request within 15 minutes is answered
   assert.equal(st.saved.calls, 1);
   assert.equal(st.saved.input, 1000);
 });
+
+/* ---------------------------------------------------------------- 1 Jan 2027: the switch and the day's limit at the moment a request goes out */
+test("1 Jan 2027: a request that waited for its turn is asked again about the switch and the day's limit before it goes out", async () => {
+  const { Engine } = require("../ai/engine");
+  const { AiError } = require("../ai/client");
+  let on = true;
+  let limit = 5;
+  /** @type {any} */ const ai = { now: () => Date.parse("2027-01-04T05:00:00Z"), docs: null, master: { check: () => { if (!on) throw new AiError("The AI switch is OFF.", "ai_off", 409); } }, paidLimit: () => limit };
+  const eng = new Engine(ai);
+  /** @type {(() => void)[]} */ const gates = [];
+  let sent = 0;
+  const client = eng.wrap({ model: "claude-opus-5-6", provider: "anthropic", ask: () => new Promise((resolve) => { sent += 1; gates.push(() => resolve({ data: { ok: true }, usage: { inputTokens: 100000, outputTokens: 20000 } })); }) }, { feature: "tradeai", providerId: "anthropic", model: "claude-opus-5-6" });
+  const lane = eng.limitOf(eng.laneOf("anthropic"));
+  const all = Array.from({ length: lane + 3 }, (_, i) => client.ask({ system: `s${i}`, user: `u${i}`, schema: {}, fresh: true }).then(() => "answered", (/** @type {any} */ e) => e.code));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent, lane, "the lane is full; three wait");
+  on = false; // the owner presses OFF while they wait
+  gates.splice(0).forEach((go) => go());
+  const ended = await Promise.all(all);
+  assert.deepEqual([ended.filter((x) => x === "answered").length, ended.filter((x) => x === "ai_off").length, sent], [lane, 3, lane], "none of the three reached the company");
+
+  // eight at once just under the limit: what is being answered counts at the day's average, so they are not all let through
+  on = true;
+  const used = eng.paidToday();
+  assert.ok(used.usd > 0 && used.calls === lane);
+  limit = used.usd + 0.01;
+  sent = 0;
+  const burst = Array.from({ length: lane }, (_, i) => client.ask({ system: `b${i}`, user: `b${i}`, schema: {}, fresh: true }).then(() => "answered", (/** @type {any} */ e) => e.code));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent, 1, "one goes out; the others are refused while it is being answered");
+  gates.splice(0).forEach((go) => go());
+  const out = await Promise.all(burst);
+  assert.equal(out.filter((x) => x === "answered").length, 1);
+  assert.ok(eng.paidToday().usd <= limit + used.usd / used.calls + 1e-9, "over by one request at most");
+});

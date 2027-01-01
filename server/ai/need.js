@@ -170,7 +170,14 @@ class NeedGate {
   }
   setSettings(/** @type {Patch} */ patch = {}, /** @type {string} */ by = "") {
     const cur = this.settings();
-    const lim = (/** @type {string | number | null} */ v, /** @type {number} */ hi) => (v === null || v === "" || v === undefined || !(Number(v) > 0) ? null : Math.min(hi, Number(v)));
+    // null or "" is "no limit", on purpose. Anything else has to be an amount above zero: 0, a negative figure or a word took the limit
+    // away instead of being refused (1 Jan 2027).
+    const lim = (/** @type {unknown} */ v, /** @type {number} */ hi) => {
+      if (v === null || v === "" || v === undefined) return null;
+      const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+      if (!(n > 0) || !Number.isFinite(n)) throw Object.assign(new Error("Give the limit as an amount above zero, or leave it empty for no limit."), { status: 400, code: "invalid" });
+      return Math.min(hi, n);
+    };
     const next = {
       on: patch.on === undefined ? cur.on : Boolean(patch.on),
       gapMin: patch.gapMin === undefined || !(Number(patch.gapMin) >= 5) ? cur.gapMin : Math.min(240, Math.round(Number(patch.gapMin))),

@@ -44,13 +44,14 @@ class AiMaster {
     this.zerodha = zerodha;
     this.enforce = enforce; // false until the app turns it on: tests and tools that call the AI service directly are not held
     /** @type {Rec | null} */ this._rec = null;
-    this._lost = 0; // since when Zerodha has been missing (ms)
   }
 
   _load() {
     if (!this._rec) {
       const r = this.docs.read(NAME, null);
-      this._rec = r && typeof r === "object" && typeof r.on === "boolean" ? r : { on: false, at: 0, seen: 0, offAt: 0, why: "never", kite: false };
+      // a record that says ON without the times it is judged by is not obeyed: every read threw, and the switch could not be pressed
+      const whole = r && typeof r === "object" && typeof r.on === "boolean" && (!r.on || (Number.isFinite(r.at) && Number.isFinite(r.seen)));
+      this._rec = whole ? r : { on: false, at: 0, seen: 0, offAt: 0, why: "never", kite: false };
     }
     return /** @type {Rec} */ (this._rec);
   }
@@ -80,23 +81,25 @@ class AiMaster {
     } catch (_) {
       kite = false;
     }
+    // since when Zerodha is missing is kept in the record: a restart began the five minutes again (1 Jan 2027)
     if (kite) {
-      this._lost = 0;
-      if (!r.kite) {
-        r.kite = true;
+      if (!r.kite || r.lost) {
+        Object.assign(r, { kite: true, lost: 0 });
         this._save();
       }
     } else if (r.kite) {
-      if (!this._lost) this._lost = now;
-      if (now - this._lost >= LOST_MS) return this._end("zerodha", now);
+      if (!(Number(r.lost) > 0)) {
+        r.lost = now;
+        this._save();
+      }
+      if (now - Number(r.lost) >= LOST_MS) return this._end("zerodha", now);
     }
     return true;
   }
   _end(/** @type {Why} */ why, /** @type {number} */ at) {
     const r = this._load();
-    Object.assign(r, { on: false, offAt: at, why });
+    Object.assign(r, { on: false, offAt: at, why, lost: 0 });
     this._save();
-    this._lost = 0;
     this.log.log(`[ai] the AI switch is OFF (${why})`);
     return false;
   }
@@ -110,7 +113,6 @@ class AiMaster {
     }
     if (!this.on()) {
       this._rec = { on: true, at: now, seen: now, offAt: 0, why: "", kite: false };
-      this._lost = 0;
       this._save();
       this.log.log("[ai] the AI switch is ON");
       this.on(); // notes whether Zerodha is connected
@@ -159,4 +161,4 @@ module.exports = { AiMaster, IDLE_MIN };
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {keyof typeof WHY} Why */
-/** on; when it was pressed ON; the owner's last activity; when it went OFF and why; was Zerodha connected while it was ON? (times in ms) @typedef {{ on: boolean, at: number, seen: number, offAt: number, why: string, kite: boolean }} Rec */
+/** on; when it was pressed ON; the owner's last activity; when it went OFF and why; was Zerodha connected while it was ON? (times in ms) @typedef {{ on: boolean, at: number, seen: number, offAt: number, why: string, kite: boolean, lost?: number }} Rec */

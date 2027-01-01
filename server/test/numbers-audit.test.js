@@ -107,7 +107,19 @@ test("N6, N9: one volume curve for the desk and the scanner", () => {
   assert.equal(dayShare(0), 0);
   assert.equal(dayShare(1), 1);
   assert.equal(dayShare(2), 1);
-  assert.ok(dayShare(0.1) > 0.15 && dayShare(0.1) < 0.17, "a tenth of the day has traded about 16% of its volume");
+  // 1 Jan 2027: the curve is the day's U-shape that Stocks of the Day used, for every page (it was a smooth one here)
+  assert.ok(dayShare(0.1) > 0.17 && dayShare(0.1) < 0.185, "a tenth of the day has traded about 18% of its volume");
+  assert.ok(dayShare(0.5) > 0.5 && dayShare(0.5) < 0.53, "half the session has traded about half the volume (the smooth curve said 57%)");
+  assert.ok(dayShare(0.8) > 0.72 && dayShare(0.8) < 0.75, "by 2:15 PM about 73% (the smooth curve said 84%)");
+  const { CUM_SHARE } = require("../market/session");
+  assert.equal(require("../market/daypicks").CUM_SHARE, CUM_SHARE, "Stocks of the Day reads the same table");
+  for (const slot of [0, 2, 11, 35, 59, 74]) assert.ok(Math.abs(dayShare((slot + 1) / 75) - CUM_SHARE[slot]) < 1e-12, `the end of slot ${slot}`);
+  let before = 0;
+  for (let k = 1; k <= 375; k += 1) {
+    const v = dayShare(k / 375);
+    assert.ok(v > before, `it only rises (minute ${k})`);
+    before = v;
+  }
 });
 
 test("N7: the next session skips NSE's holidays, not only weekends", () => {

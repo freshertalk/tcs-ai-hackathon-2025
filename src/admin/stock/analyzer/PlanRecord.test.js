@@ -94,6 +94,13 @@ test("the owner's own trades stand apart from the plans, with the slippage and w
   expect(screen.getByText("−₹900")).toBeTruthy();
   expect(screen.getByText("+0.031%")).toBeTruthy();
   expect(screen.getByText(/0\.02% a side, assumed; 12 of the 30 real orders/)).toBeTruthy();
+  // 1 Jan 2027: by stock too, for those traded three times or more; an answer from before that date has no such list
+  expect(screen.queryByRole("table", { name: "Your own trades by stock" })).toBeNull();
+  const byStock = [own({ id: "HINDCOPPER", label: "HINDCOPPER", n: 6, avgPct: -0.5, net: -1200 }), own({ id: "SBIN", label: "SBIN", n: 3 }), own({ id: "TCS", label: "TCS", n: 2 })];
+  rerender(<OwnTrades own={{ ...OWN, trades: { ...OWN.trades, byStock } }} />);
+  const table = screen.getByRole("table", { name: "Your own trades by stock" });
+  expect([...table.querySelectorAll("tbody th")].map((th) => th.firstChild.textContent)).toEqual(["HINDCOPPER", "SBIN"]);
+  expect(screen.getByText("−₹1,200")).toBeTruthy();
   rerender(<OwnTrades own={null} />);
   expect(screen.queryByText(/Your own trades/)).toBeNull(); // another person's page has none
 });

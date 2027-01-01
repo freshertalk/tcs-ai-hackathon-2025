@@ -15,7 +15,7 @@ const toneOf = (x) => (x > 0 ? "is-up" : x < 0 ? "is-down" : "");
 const dayLabel = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const price = (x) => (typeof x === "number" ? x.toFixed(2) : "—");
-const WEEK = ["", "Mon", "Tue", "Wed", "Thu", "Fri"];
+const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const FLOORS = [
   [1, "any profit"],
   [500, "₹500"],
@@ -28,6 +28,7 @@ export const CAUSES = {
   many: ["Loss after loss", "three or more losing trades after the best"],
   few: ["A few losses", "one or two losing trades after the best"],
   charges: ["Charges", "the trades made money, the charges took more"],
+  untimed: ["Not on record", "the best has no time, so what came after it is not known"],
   open: ["Open profit not booked", "most of the best was on positions not yet closed"],
 };
 
@@ -190,6 +191,10 @@ function Notes({ data }) {
           Recorded live, with no trades in the journal: {data.bare.map((b) => `${dayLabel(b.date)} (best ${signed(b.peak)}, ended ${signed(b.final)}, before charges)`).join("; ")}. They are not in the totals.
         </p>
       )}
+      <p>
+        A day’s other credits and debits (a delayed payment charge, an account fee) are not counted here; the Journal’s net for the day includes them.
+        {data.untimed > 0 ? ` ${many(data.untimed, "day")} of these ${data.untimed === 1 ? "has" : "have"} a best with no time on record, and ${data.untimed === 1 ? "is" : "are"} in no hour below.` : ""}
+      </p>
       {data.manual > 0 && <p>{many(data.manual, "losing day")} entered by hand {data.manual === 1 ? "has" : "have"} no trade times, so whether {data.manual === 1 ? "it was" : "they were"} ever green is not known.</p>}
     </div>
   );
@@ -255,7 +260,7 @@ function Tiles({ s }) {
       <div>
         <dt>At their best</dt>
         <dd className="is-up">{signed(s.atBest)}</dd>
-        <small>all {many(s.red, "day")} together</small>
+        <small>{s.red === 1 ? "that day" : `all ${s.red} days together`}</small>
       </div>
       <div>
         <dt>Ended at</dt>
@@ -340,7 +345,7 @@ export default function GreenToRed({ sel, kind, side, setup, filters, reportName
         </div>
       </header>
       {s.red === 0 ? (
-        <p className="g2r-none">{s.green ? `None of your ${many(s.green, "green day")} in this period ended at a loss.` : "No day of this period stood in profit by that much."}</p>
+        <p className="g2r-none">{s.green ? s.green === 1 ? "Your one green day in this period did not end at a loss." : `None of your ${s.green} green days in this period ended at a loss.` : "No day of this period stood in profit by that much."}</p>
       ) : (
         <>
           <Tiles s={s} />

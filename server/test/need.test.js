@@ -346,3 +346,18 @@ test("the answer is checked against the schema's meaning: an unusable one is dro
   assert.ok(!("size" in b));
   assert.equal(factsKey(CARD), "SBIN|long|orb|B|market|");
 });
+
+test("1 Jan 2027: the day's limit is an amount above zero or, on purpose, none; a zero, a negative figure or a word is refused, not read as 'no limit'", () => {
+  const { gate } = gateAt();
+  gate.setSettings({ limitUsd: 4 }, "owner");
+  for (const bad of [0, -1, "abc", "0", true, [], {}, NaN, Infinity]) {
+    assert.throws(() => gate.setSettings({ limitUsd: /** @type {any} */ (bad) }, "owner"), (/** @type {Error & { status?: number }} */ e) => e.status === 400 && /amount above zero/.test(e.message), String(bad));
+    assert.equal(gate.settings().limitUsd, 4, `${String(bad)}: the limit stands`);
+  }
+  assert.throws(() => gate.setSettings({ limitCalls: /** @type {any} */ (0) }, "owner"), /amount above zero/);
+  assert.equal(gate.setSettings({ limitUsd: /** @type {any} */ ("2.5") }, "owner").settings.limitUsd, 2.5);
+  assert.equal(gate.setSettings({ limitUsd: 99999 }, "owner").settings.limitUsd, 10000);
+  assert.equal(gate.setSettings({ limitUsd: null }, "owner").settings.limitUsd, null, "no limit, chosen");
+  assert.equal(gate.setSettings({ limitUsd: /** @type {any} */ ("") }, "owner").settings.limitUsd, null);
+  assert.equal(gate.setSettings({ on: false }, "owner").settings.limitUsd, null, "another setting leaves it");
+});

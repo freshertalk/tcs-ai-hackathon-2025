@@ -375,7 +375,7 @@ export function PrintReport({ label, period, s, rt, a, trips, filters }) {
           <b>{label}</b>
           {period && period.fromDay ? ` · ${dayName(period.fromDay)} – ${dayName(period.toDay)}` : ""} · {filters || "all trades"}
         </p>
-        <p className="jr-report__at">Generated {now.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })} from Zerodha&rsquo;s fills. Charges &amp; taxes are an estimate; your contract note is the truth.</p>
+        <p className="jr-report__at">Generated {now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })} from Zerodha&rsquo;s fills. Charges &amp; taxes are an estimate; your contract note is the truth.</p>
       </header>
       <h3>Summary</h3>
       <table>

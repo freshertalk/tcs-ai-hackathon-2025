@@ -128,6 +128,16 @@ class RealFeedback {
     }
   }
 
+  /** The owner's own losing record that fits an entry being written (this stock, this side, this time of day), or "". */
+  warn(/** @type {{ symbol: string, side: string, min: number }} */ order) {
+    try {
+      return O.ownWarn(this.own(), order);
+    } catch (err) {
+      this.log.error(`[real feedback] ${err && err.message ? err.message : err}`);
+      return ""; // the journal could not be read: nothing is said
+    }
+  }
+
   /** For the record page: { trades, slippage: { usedPct, text, … }, days, rule }. */
   view() {
     const src = COSTS.slipSource();

@@ -1748,6 +1748,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       const c = tradeCore.lastCard(s, 10 * 60000);
       return realFeedback.line({ grade: /** @type {string} */ (c && c.grade), setup: /** @type {string} */ (c && (c.setup ? c.setup.id : "level")) });
     };
+    /** @type {{ ownWarn?: (o: { symbol: string, side: string, min: number }) => string }} */ (trading).ownWarn = (o) => realFeedback.warn(o);
     journalCapture.after = () => realFeedback.refresh();
   }
   // the stop-loss a ticket offers with an entry: the desk's own plan, when its newest card is on that side

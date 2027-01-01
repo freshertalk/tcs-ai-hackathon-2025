@@ -467,8 +467,8 @@
 .aiu-limit { position: absolute; z-index: 1; right: 0; left: 0; border-top: 1.5px dashed var(--ink-3); pointer-events: none; }
 .aiu-limit small { position: absolute; bottom: 2px; left: 4px; padding: 0 4px; background: var(--surface); color: var(--ink-2); }
 .aiu-cols { position: absolute; inset: 0; display: flex; }
-.aiu-col { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; border: 0; background: none; cursor: pointer; }
-.aiu-col > span { display: flex; flex-direction: column-reverse; gap: 2px; width: min(24px, 76%); }
+.aiu-col { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.aiu-col > span { display: flex; flex-direction: column-reverse; gap: 2px; width: clamp(1px, 76%, 24px); }
 .aiu-col > span i { display: block; }
 .aiu-col > span i:last-child { border-radius: 4px 4px 0 0; }
 .aiu-col:hover, .aiu-col:focus-visible, .aiu-col.is-on { background: color-mix(in srgb, var(--ink) 6%, transparent); }

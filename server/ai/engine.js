@@ -108,10 +108,13 @@ class Engine {
   /**
    * 1 Jan 2027: requests made while a model's price was not on file counted at the dearest price there is, so the day's limit came early.
    * Once the price is known the day so far is counted again from its tokens: each feature at its dearest model (one without a price at the dearest there is), and never above the old sum.
+   * Nor below what was priced from the requests' own usage: the tokens kept by feature leave out cache reads, cache writes and search fees,
+   * so a day of $3.97 came back from a restart as $1.89 and the day's limit opened again (1 Jan 2027).
    */
   _recount() {
     const p = this.day.paid;
     if (!p || !(p.assumed > 0)) return;
+    const real = Math.max(0, p.usd - p.assumed);
     let usd = 0;
     let assumed = 0;
     for (const [feature, g] of Object.entries(this.day.by || {})) {
@@ -125,7 +128,8 @@ class Engine {
       usd += top.usd;
       if (top.assumed) assumed += top.usd;
     }
-    if (usd > 0 && usd < p.usd) this.day.paid = { ...p, usd: Math.round(usd * 10000) / 10000, assumed: Math.round(assumed * 10000) / 10000 };
+    // a count from the tokens that comes out under that part cannot be right: the day stands as it was counted
+    if (usd > 0 && usd >= real && usd < p.usd) this.day.paid = { ...p, usd: Math.round(usd * 10000) / 10000, assumed: Math.round(Math.min(assumed, usd - real) * 10000) / 10000 };
   }
 
   /* ------------------------------------------------------------------------------ lanes */
@@ -202,6 +206,10 @@ class Engine {
       let release = null;
       try {
         release = await this._slot(this.laneOf(pid));
+        // asked again once its turn has come: a request that waited behind six others went out after the switch was OFF, and eight begun
+        // together at $4.99 of $5 were all answered (1 Jan 2027)
+        if (this.ai.master && forTrading(feat)) this.ai.master.check();
+        if (!isFree(pid)) this._withinLimit(feat, id);
         entry.startedAt = Date.now();
         const r = await fn(args || {});
         this._done(entry, true, r && r.usage);
@@ -276,11 +284,17 @@ class Engine {
     const p = this.day.date === istDate(now) && this.day.paid ? this.day.paid : { usd: 0, assumed: 0, calls: 0 };
     return { ...p };
   }
-  /** Throws when today's limit is reached. The answers already held are still served: they cost nothing. */
-  _withinLimit(/** @type {string} */ feature) {
+  /**
+   * Throws when today's limit is reached. The answers already held are still served: they cost nothing.
+   * The paid requests for trading that are being answered now are counted too, each at the day's average so far: what they cost is
+   * known only when they end, and until then any number of them passed.
+   */
+  _withinLimit(/** @type {string} */ feature, /** @type {number} */ self = 0) {
     const limit = typeof this.ai.paidLimit === "function" ? this.ai.paidLimit() : null;
     if (!(/** @type {number} */ (limit) > 0) || !forTrading(feature)) return;
-    const used = this.paidToday().usd;
+    const day = this.paidToday();
+    const flying = [...this.running.values()].filter((e) => e.id !== self && e.startedAt !== null && !isFree(e.provider) && forTrading(e.feature)).length;
+    const used = day.usd + (day.calls > 0 ? (flying * day.usd) / day.calls : 0);
     if (used < /** @type {number} */ (limit)) return;
     throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed in Controls, on the home page.`, "daily_limit", 429);
   }

@@ -157,6 +157,20 @@ test("the command bar keeps the period's figures in view and the tabs switch the
   // keys 1–6
   fireEvent.keyDown(window, { key: "4" });
   expect(tab("Trades").getAttribute("aria-selected")).toBe("true");
+  // 1 Jan 2027: the terminal reads the same digits as its workspaces (on document). Here they are the Journal's own, and not behind a dialog.
+  const outer = jest.fn();
+  document.addEventListener("keydown", outer);
+  fireEvent.keyDown(document.body, { key: "1" });
+  expect(tab("Trades").getAttribute("aria-selected")).toBe("false");
+  expect(outer).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "b" });
+  expect(outer).toHaveBeenCalledTimes(1); // any other key is still the terminal's
+  const modal = document.body.appendChild(Object.assign(document.createElement("div"), { role: "dialog" }));
+  modal.setAttribute("aria-modal", "true");
+  fireEvent.keyDown(document.body, { key: "4" });
+  expect(tab("Trades").getAttribute("aria-selected")).toBe("false");
+  modal.remove();
+  document.removeEventListener("keydown", outer);
 });
 
 test("without capital recorded the bar and the headline ask for it, and adding it goes to the ledger", async () => {

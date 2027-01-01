@@ -104,7 +104,17 @@ let used = 0;
 const use = () => {
   used = Date.now();
 };
-if (typeof window !== "undefined") ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach((e) => window.addEventListener(e, use, { passive: true, capture: true }));
+// a page that scrolls under a resting pointer sends "moves" too (Safari): only one that went somewhere on the screen counts
+let spot = "";
+const moved = (e) => {
+  const at = `${e.screenX},${e.screenY}`;
+  if (at !== spot) use();
+  spot = at;
+};
+if (typeof window !== "undefined") {
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => window.addEventListener(e, use, { passive: true, capture: true }));
+  window.addEventListener("pointermove", moved, { passive: true, capture: true });
+}
 
 async function send(path, method, body, key = "") {
   await acquire();

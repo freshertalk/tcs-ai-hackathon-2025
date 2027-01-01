@@ -106,7 +106,22 @@ test("the day's paid AI is counted again from its tokens once a model's price is
   const day = (/** @type {string} */ model, usd = 3.1) => ({ date: "2027-01-01", by: { tradeai: { calls: 4, input: 100000, output: 20000, models: { [model]: 3, "google/gemma": 1 } } }, paid: { usd, assumed: usd, calls: 4 } });
   assert.deepEqual(new Engine(saved(day("claude-opus-5-6"))).day.paid, { usd: 0.8, assumed: 0, calls: 4 });
   assert.equal(new Engine(saved(day("claude-opus-5-6", 0.5))).day.paid.usd, 0.5);
-  assert.deepEqual(new Engine(saved(day("some-unknown-model"))).day.paid, { usd: 1.6, assumed: 1.6, calls: 4 }, "still no price: counted at the dearest on file, and said so");
+  assert.deepEqual(new Engine(saved(day("some-unknown-model"))).day.paid, { usd: 2, assumed: 2, calls: 4 }, "still no price: counted at the dearest on file, and said so");
+  // 1 Jan 2027: never below what was priced from the requests' own usage. $3.97 of which $0.10 was assumed: the tokens by feature leave
+  // out the cache and the searches, and a restart made it $0.80, under a limit of $5
+  const mixed = { date: "2027-01-01", by: { tradeai: { calls: 70, input: 100000, output: 20000, models: { "claude-opus-5-6": 69, "some-unknown-model": 1 } } }, paid: { usd: 3.97, assumed: 0.1, calls: 70 } };
+  assert.deepEqual(new Engine(saved(mixed)).day.paid, { usd: 3.97, assumed: 0.1, calls: 70 }, "it stands as it was counted");
+  assert.equal(new Engine(saved(new Engine(saved(mixed)).day)).day.paid.usd, 3.97, "and at the next restart too");
+});
+
+test("1 Jan 2027: the models the owner can pick have their list price; a long prompt on the small one is billed at its other price", () => {
+  const { costOf, countedCost, priceOf } = require("../ai/prices");
+  const u = { input: 1e6, output: 1e6 };
+  assert.deepEqual([costOf({ model: "claude-fable-5-1", usage: u }).usd, costOf({ model: "claude-fable-5", usage: u }).usd, costOf({ model: "claude-opus-5", usage: u }).usd], [60, 60, 30]);
+  assert.deepEqual(countedCost({ model: "no-such-model", usage: u }), { usd: 60, assumed: true }, "never under the dearest list price");
+  assert.deepEqual([priceOf("claude-haiku-5-5"), priceOf("claude-haiku-5-5", 100001)], [[0.1, 0.5, 0.01], [0.5, 2.5, 0.05]]);
+  assert.equal(costOf({ model: "claude-haiku-5-5", usage: { input: 90000, cacheRead: 20000, output: 1000 } }).usd, 0.0485);
+  assert.equal(costOf({ model: "claude-haiku-5-5", usage: { input: 90000, output: 1000 } }).usd, 0.0095);
 });
 
 test("a second request that no model answered leaves the first answer standing", async () => {

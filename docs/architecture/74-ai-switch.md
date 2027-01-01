@@ -17,8 +17,10 @@ there, and never after 3:35 PM, on a holiday or with Zerodha disconnected.
 - It ends at 3:35 PM of a trading day when it was turned on before that, when a new day begins, when Zerodha was connected and has been
   missing for five minutes, and after 30 minutes without activity. A press counts at any hour, so an evening's review can be asked for.
 - There is no timer. The end is worked out from the time of the press and of the last activity at every read, so a restart or a missed tick
-  cannot leave it on. A refused request has the code `ai_off`, and no other model is tried.
-- Activity is a pointer, key, wheel or touch in a page within the last minute: `src/admin/api.js` then sends `X-Active: 1` with its
+  cannot leave it on. The moment Zerodha went missing is kept in the record too, so a restart does not begin the five minutes again; a
+  record that says ON without its times is read as OFF. A refused request has the code `ai_off`, and no other model is tried.
+- Activity is a press, key, wheel, touch or a pointer that moved on the screen within the last minute (a page scrolling under a resting
+  pointer is not): `src/admin/api.js` then sends `X-Active: 1` with its
   requests. A page that only reads by itself is not activity. A Desk AI reading of a stock the owner holds is, and so is the owner's message
   on WhatsApp.
 - Exits, stops and trailing stops use no AI and do not look at the switch. Loans, the Academy, Vinaypedia and the Kundali pages are outside

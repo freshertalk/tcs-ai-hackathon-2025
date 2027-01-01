@@ -43,6 +43,7 @@ const T = require("./trial");
 const C = require("./compare");
 const P = require("./predict");
 const { HistoryStore, sessions: wholeSessions } = require("./history");
+const WARM_SESSIONS = 80; // the sessions whose trades an evening's look can reach (trial.js RULE: a window of 40, a check of up to 40)
 const { levelled } = require("./rescale");
 const SNAP = require("../market/index-snapshots.json");
 
@@ -547,7 +548,7 @@ class PaperRobot {
     const trades = this._tbl(TRADES);
     const dates = this._tbl(DAYS).map((x) => x.id);
     const today = date;
-    const barsOf = this._barsOf();
+    const barsOf = await this._barsReady(trades);
     // first, the corrections already made: out of the rulebook when they do not help, into it when their trial is passed
     const ev = I.evaluate({ corrections: this.s.corrections, trades, today, dates, rules: this.s.rules, barsOf });
     let rules = this.s.rules;
@@ -589,8 +590,7 @@ class PaperRobot {
   }
 
   /** (trade) → the stored 5-minute bars of its session, or null: each stock's record is opened once for one evening's look. */
-  _barsOf() {
-    /** @type {Map<string, Map<string, Bar[]> | null>} */ const seen = new Map();
+  _barsOf(/** @type {Map<string, Map<string, Bar[]> | null>} */ seen = new Map()) {
     return (/** @type {{ symbol: string, date: string }} */ t) => {
       if (!this.history) return null;
       if (!seen.has(t.symbol)) {
@@ -605,6 +605,23 @@ class PaperRobot {
       const days = seen.get(t.symbol);
       return (days && days.get(t.date)) || null;
     };
+  }
+
+  /**
+   * The same look-up with the records of the stocks traded lately opened beforehand, one stock at a time and a breath between them.
+   * 1 Jan 2027: the first look at each stock opened a year of its bars in the middle of one pass over all the trades, so on that
+   * evening the server answered nobody for 2.9 s. A stock traded only longer ago is still opened at its first look, as before.
+   */
+  async _barsReady(/** @type {{ symbol: string, date: string }[]} */ trades) {
+    /** @type {Map<string, Map<string, Bar[]> | null>} */ const seen = new Map();
+    const barsOf = this._barsOf(seen);
+    if (!this.history) return barsOf;
+    const from = [...new Set(trades.map((t) => t.date))].sort().slice(-WARM_SESSIONS)[0] || "";
+    for (const symbol of new Set(trades.filter((t) => t.date >= from).map((t) => t.symbol))) {
+      barsOf({ symbol, date: "" });
+      await new Promise((r) => setImmediate(r));
+    }
+    return barsOf;
   }
 
   _coachInput(/** @type {string} */ date, /** @type {Stored[]} */ trades, /** @type {ProposeRow[]} */ proposals) {

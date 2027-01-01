@@ -91,7 +91,7 @@ test("a limit nobody chose becomes the new default; a model without a price is c
   assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } })).gate.settings().limitUsd, 5);
   assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: 3, limitCalls: null } } })).gate.settings().limitUsd, 5, "the old default, saved with the other settings");
   assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: 2, limitCalls: null } } })).gate.settings().limitUsd, 2, "one that was chosen stays");
-  assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.2, assumed: true });
+  assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.5, assumed: true }); // the dearest on file is $10 and $50 a million since the older models got their rows (1 Jan 2027)
   assert.deepEqual(countedCost({ provider: "nvidia", model: "x", usage: { input: 1e6 } }), { usd: 0, assumed: false });
 });
 

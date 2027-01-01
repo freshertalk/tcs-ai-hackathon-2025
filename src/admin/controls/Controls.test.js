@@ -220,12 +220,14 @@ test("the link to the limits opens their group on a phone, where it is folded", 
 
 test("Turn all off: asked once with what it turns off and what is held; one press switches all; what stayed ON is named with its reason", async () => {
   mockAnswers["GET /api/admin/trading/positions"] = { net: [{ symbol: "SBIN", quantity: 20 }, { symbol: "INFY", quantity: 0 }] };
+  mockAnswers["GET /api/admin/trading/orders"] = { orders: [{ symbol: "TCS", status: "OPEN" }, { symbol: "TCS", status: "TRIGGER PENDING" }, { symbol: "WIPRO", status: "COMPLETE" }, { symbol: "SBIN", status: "TRIGGER PENDING" }] };
   await show(view({ trading: true }));
   fireEvent.click(screen.getByRole("button", { name: "Turn all off" }));
   await settle();
   const box = screen.getByRole("dialog", { name: "Turn everything off" });
   expect(box.textContent).toContain("5 switches");
   expect(box.textContent).toMatch(/1 open position \(SBIN\)/);
+  expect(box.textContent).toMatch(/1 stock has an order waiting at Zerodha \(TCS\)\. It can still fill/); // not one that is done, nor the stop of a stock that is held
   expect(sent()).toEqual([]);
   const off = (rows) => ({ ...view({ trading: false, trail: false, shield: false }), back: { at: "2027-01-01T05:00:00.000Z", labels: ["Trailing stop on every position"] }, all: { on: false, count: 5 - rows.length, missed: rows } });
   mockAnswers[`PUT ${URL}/all`] = off([{ id: "shield", label: "Loss Shield", why: "It is holding new positions back just now." }]);
@@ -255,4 +257,82 @@ test("Turn back on: offered only after it, says that Trading is not among them, 
   await settle();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(mockSnack).toHaveBeenLastCalledWith(expect.stringContaining("2 switches turned ON again. Trading is still OFF"), expect.anything());
+});
+
+/* 1 Jan 2027, the review of the same day */
+test("while the switches are being switched the dialog cannot be left: Escape and a press outside do nothing, so what stayed ON is always shown", async () => {
+  mockAnswers["GET /api/admin/trading/positions"] = { net: [] };
+  await show(view({ trading: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn all off" }));
+  await settle();
+  let answer = () => {};
+  mockAnswers[`PUT ${URL}/all`] = () => new Promise((resolve) => (answer = resolve));
+  const box = screen.getByRole("dialog", { name: "Turn everything off" });
+  fireEvent.click(within(box).getByRole("button", { name: "Turn everything off" }));
+  await settle();
+  expect(within(box).getByRole("button", { name: "Switching and checking" }).disabled).toBe(true);
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(box);
+  expect(screen.getByRole("dialog", { name: "Turn everything off" })).toBeTruthy();
+  await act(async () => answer({ ...view({ trading: false, trail: false }), back: null, all: { on: false, count: 4, missed: [{ id: "shield", label: "Loss Shield", why: "It is holding new positions back just now." }] } }));
+  expect(screen.getByRole("alert").textContent).toMatch(/1 switch could not be turned OFF/);
+  // and what that press could not switch is not shown as the answer of the next one
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Turn all off" }));
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("dialog").textContent).toContain("This turns OFF");
+});
+
+test("the red button waits for the positions to be read, four seconds at most, and then says they could not be read", async () => {
+  jest.useFakeTimers();
+  try {
+    mockAnswers["GET /api/admin/trading/positions"] = () => new Promise(() => {}); // Zerodha is slow
+    await show(view({ trading: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn all off" }));
+    await settle();
+    const box = screen.getByRole("dialog", { name: "Turn everything off" });
+    expect(box.textContent).toContain("Reading your positions");
+    expect(within(box).getByRole("button", { name: "Turn everything off" }).disabled).toBe(true);
+    act(() => jest.advanceTimersByTime(4100));
+    expect(box.textContent).toContain("Your positions could not be read just now");
+    expect(within(box).getByRole("button", { name: "Turn everything off" }).disabled).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("Turn back on says what its schedule does with Trading and that a Guardian that was Live comes back as trailing stops only", async () => {
+  const later = "Trading stays OFF today until you switch it ON yourself; its schedule starts it from the next trading day.";
+  await show(view({ trail: false }, { back: { at: "2027-01-01T05:00:00.000Z", labels: ["On and off by itself", "Trailing stop on every position"], trading: later, live: true } }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn back on (2)" }));
+  const box = screen.getByRole("dialog", { name: "Turn back on" });
+  expect(box.textContent).toContain(later);
+  expect(box.textContent).toContain("The Risk Guardian was Live: it comes back as Trailing stops only");
+  expect(box.textContent).not.toContain("or its schedule does");
+  mockAnswers[`PUT ${URL}/all`] = { ...view(), back: null, all: { on: true, count: 2, missed: [], trading: later, live: true } };
+  fireEvent.click(within(box).getByRole("button", { name: "Turn them on" }));
+  await settle();
+  expect(mockSnack).toHaveBeenLastCalledWith(`2 switches turned ON again. ${later} The Risk Guardian is back as Trailing stops only: go Live yourself.`, expect.anything());
+});
+
+test("a dialog takes the focus, keeps Tab inside it, and gives the focus back to the button that opened it", async () => {
+  mockAnswers["GET /api/admin/trading/positions"] = { net: [] };
+  await show(view({ trading: true }));
+  const opener = screen.getByRole("button", { name: "Turn all off" });
+  opener.focus();
+  fireEvent.click(opener);
+  await settle();
+  const box = screen.getByRole("dialog", { name: "Turn everything off" });
+  expect(box.contains(document.activeElement)).toBe(true);
+  const last = within(box).getByRole("button", { name: "Cancel" });
+  last.focus();
+  fireEvent.keyDown(document, { key: "Tab" });
+  expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Turn everything off" }));
+  fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(last);
+  fireEvent.click(last);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
 });

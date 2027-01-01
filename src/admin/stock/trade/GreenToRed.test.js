@@ -126,3 +126,17 @@ test("nothing to show is said plainly, what is not known is said, an error is sh
   await show();
   expect(screen.getByText("The journal could not be read.")).toBeTruthy();
 });
+
+test("1 Jan 2027: one day is one day; a best with no time is said; a Saturday session has its name", async () => {
+  mockAnswer = answer({ summary: { ...answer().summary, green: 1, red: 0 }, days: [], causes: [] });
+  const r = await show();
+  expect(screen.getByText("Your one green day in this period did not end at a loss.")).toBeTruthy();
+  r.unmount();
+  mockAnswer = answer({ untimed: 1, causes: [{ id: "untimed", days: 1, gaveBack: 3000 }], days: [day({ cause: "untimed", peakClock: null, source: "live" })], weekdays: [{ day: 6, green: 1, red: 1 }] });
+  await show();
+  expect(screen.getByText("that day")).toBeTruthy(); // was "all 1 day together"
+  expect(screen.getAllByText("Not on record").length).toBeGreaterThan(0);
+  expect(screen.getByText(/1 day of these has a best with no time on record, and is in no hour below/)).toBeTruthy();
+  expect(screen.getByText(/other credits and debits .* are not counted here/)).toBeTruthy();
+  expect(screen.getByText("Sat")).toBeTruthy();
+});

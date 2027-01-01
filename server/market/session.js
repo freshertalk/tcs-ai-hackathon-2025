@@ -137,8 +137,31 @@ function squareOffNote(/** @type {string} */ date) {
   return `Zerodha squares off intraday (MIS) positions at ${a.squareOffClock} in stocks that have a closing auction (every stock in the F&O list${a.closeMin !== b.closeMin ? `, whose continuous trading ends at ${a.closeClock}` : ""}) and at ${b.squareOffClock} in the rest, and charges for each order it has to close itself.`;
 }
 
-/** How much of a usual day's volume has traded after this share of the session (0 to 1): heavier early, a gentle curve. */
-const dayShare = (/** @type {number} */ part) => (part > 0 ? Math.pow(Math.min(1, part), 0.8) : 0);
+/**
+ * The share of a usual day's volume traded by the end of each 5-minute slot (0 = 9:15 to 9:20): heavy at the open, thin through
+ * the middle of the day, heavy again into the close. ONE curve for every "volume for this time of day" on the desk (1 Jan 2027).
+ * The live call, the scanner and the Top 10 read a smooth curve (the share of the session to the power 0.8) while Stocks of the
+ * Day read this one, so the same stock at the same minute had two relative volumes. On 23,325 sessions of 396 stocks (5-minute
+ * bars, Oct to Dec 2026) the smooth curve expected 12 to 19% more volume than had traded from 11:15 AM to 2:45 PM, so a usual
+ * afternoon read "below usual"; this one is within 8% there (within 3% once the first five minutes, which those bars lack, are
+ * put at 4% of the day). The morning cannot be settled from those bars; there it is the curve Stocks of the Day already used.
+ */
+const CUM_SHARE = (() => {
+  /** @type {number[]} */ const w = [];
+  for (let s = 0; s < 75; s += 1) w.push(s < 3 ? 3.2 - s * 0.5 : s < 12 ? 1.6 : s < 60 ? 0.85 : s < 70 ? 1.2 : 2.2);
+  const total = w.reduce((a, x) => a + x, 0);
+  let c = 0;
+  return w.map((x) => (c += x) / total);
+})();
+/** How much of a usual day's volume has traded after this share of the session (0 to 1), along the curve above. */
+const dayShare = (/** @type {number} */ part) => {
+  if (!(part > 0)) return 0;
+  const x = Math.min(1, part) * CUM_SHARE.length;
+  const i = Math.floor(x);
+  if (i >= CUM_SHARE.length) return 1;
+  const lo = i > 0 ? CUM_SHARE[i - 1] : 0;
+  return lo + (x - i) * (CUM_SHARE[i] - lo);
+};
 
 const SETTLE_MS = 2000; // Zerodha's own candle takes a moment after the minute to hold its last trades
 /**
@@ -156,4 +179,4 @@ const settled = (/** @type {number} */ end, /** @type {number} */ now) => now - 
 
 module.exports = {
   sameBar,
-  settled, dayShare, OPEN_MIN, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+  settled, dayShare, CUM_SHARE, OPEN_MIN, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

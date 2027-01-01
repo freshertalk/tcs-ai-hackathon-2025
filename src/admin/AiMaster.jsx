@@ -33,8 +33,8 @@ export default function AiMaster() {
   return (
     <section className={`aim ${m.on ? "is-on" : ""}`} aria-labelledby={id}>
       <div>
-        <h2 id={id}>
-          AI for trading is {m.on ? "on" : "off"} <InfoButton id="ai-master" label="The AI switch" />
+        <h2>
+          <span id={id}>AI for trading is {m.on ? "on" : "off"}</span> <InfoButton id="ai-master" label="The AI switch" />
         </h2>
         <p>
           {m.on

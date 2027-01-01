@@ -404,10 +404,11 @@ test("30 Dec 2026: \"volume for this time of day\" follows the day's curve: a us
   const df = { avgVol: 1e6, close: 100 };
   // a stock that has traded exactly its usual share by the house curve reads 1.0 at every hour
   for (const m of [15, 30, 60, 180, 300, 375]) assert.equal(must(P.liveFeatures(/** @type {any} */ (q(dayShare(m / 375) * 1e6)), /** @type {any} */ (df), { minutesIn: m })).relVolNow, 1);
-  // by the intraday U-shape (the one Stocks of the Day uses) a usual morning read 1.9× at 9:45 on the straight line; now it is under the 1.5× line
-  for (const [m, slot] of [[15, 2], [30, 5], [60, 11]]) {
+  // by the intraday U-shape (the one Stocks of the Day uses) a usual morning read 1.9× at 9:45 on the straight line; since 1 Jan 2027
+  // the Top 10 reads that very table, so a usual day is 1.0× at every slot, morning, midday and afternoon
+  for (const [m, slot] of [[15, 2], [30, 5], [60, 11], [180, 35], [300, 59]]) {
     const rv = must(must(P.liveFeatures(/** @type {any} */ (q(D.CUM_SHARE[slot] * 1e6)), /** @type {any} */ (df), { minutesIn: m })).relVolNow);
-    assert.ok(rv < 1.3, `${m} minutes in: ${rv}`);
+    assert.equal(rv, 1, `${m} minutes in: ${rv}`);
   }
   // twice the usual is still twice the usual
   assert.equal(must(P.liveFeatures(/** @type {any} */ (q(2 * dayShare(30 / 375) * 1e6)), /** @type {any} */ (df), { minutesIn: 30 })).relVolNow, 2);

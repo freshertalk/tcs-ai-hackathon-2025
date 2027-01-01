@@ -106,3 +106,21 @@ test("printPage: name and sheet while the print window is open, everything back 
   print.mockRestore();
   jest.useRealTimers();
 });
+
+test("1 Jan 2027: a print that cannot be called still gives the page back", () => {
+  jest.useFakeTimers();
+  document.title = "DrishtiAI";
+  const print = jest.spyOn(window, "print").mockImplementation(() => {
+    throw new Error("printing is not available here");
+  });
+  const onDone = jest.fn();
+  printPage({ name: "DrishtiAI - Green to Red", onDone });
+  expect(() => jest.advanceTimersByTime(60)).toThrow("printing is not available here");
+  expect(document.title).toBe("DrishtiAI - Green to Red");
+  jest.advanceTimersByTime(1500);
+  expect(document.title).toBe("DrishtiAI"); // it stayed under the report's name, on a white page, with Print disabled
+  expect(document.head.querySelector("style[data-print-page]")).toBeNull();
+  expect(onDone).toHaveBeenCalledTimes(1);
+  print.mockRestore();
+  jest.useRealTimers();
+});

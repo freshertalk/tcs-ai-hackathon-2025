@@ -17,7 +17,10 @@ const RANGES = [
 ];
 const H = 176; // the height of a day chart's plot, px
 
-export const usd = (x) => (!(x > 0) ? "$0" : x < 0.01 ? "<$0.01" : x >= 1000 ? `$${Math.round(x).toLocaleString("en-US")}` : `$${x.toFixed(2)}`);
+const whole = (x) => Math.abs(x - Math.round(x)) < 1e-9;
+/** `step`: the gap between the marks of an axis. Marks closer than a cent, or at half cents, get the decimals that tell them apart. */
+export const usd = (x, step = 0) =>
+  !(x > 0) ? "$0" : step > 0 && x < 1000 && !whole(step * 100) ? `$${x.toFixed(whole(step * 1000) ? 3 : 4)}` : x < 0.01 ? "<$0.01" : x >= 1000 ? `$${Math.round(x).toLocaleString("en-US")}` : `$${x.toFixed(2)}`;
 export const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 1e5 ? 0 : 1)}k` : String(n || 0));
 const all = (c) => (c ? c.input + c.output + c.cache : 0);
 const many = (n, one, more = `${one}s`) => `${Number(n || 0).toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -71,7 +74,7 @@ function DayChart({ title, line, groups, measure, format, limit = 0, chosen, onP
       <div className="aiu-plot" style={{ height: H }}>
         {scale.ticks.map((t) => (
           <span key={t} className="aiu-grid" style={{ bottom: `${(t / scale.max) * 100}%` }} aria-hidden="true">
-            <small>{t === 0 ? "0" : format(t)}</small>
+            <small>{t === 0 ? "0" : format(t, scale.max / (scale.ticks.length - 1 || 1))}</small>
           </span>
         ))}
         {drawn ? (
@@ -302,8 +305,10 @@ export default function AiUsage() {
     const a = document.createElement("a");
     a.href = url;
     a.download = `ai-usage-${d.day || `${d.from}-to-${d.to}`}.csv`;
+    document.body.appendChild(a); // Safari does nothing for a link that is not in the page, or whose address is gone at once
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   if (!d) return <section className="ais-card" aria-labelledby="aiu-h"><h2 id="aiu-h">AI usage and cost</h2>{error ? <Alert>{error}</Alert> : <p className="ais-note">Loading…</p>}</section>;

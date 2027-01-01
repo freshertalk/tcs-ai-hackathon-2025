@@ -67,6 +67,22 @@ const roomFor = (/** @type {string} */ model, /** @type {number} */ maxTokens, /
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
 const paid = (/** @type {Usage} */ usage, /** @type {[message: string, code?: string, status?: number]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
+/**
+ * A request that ran out of time was still worked on, and is booked: what the stream had counted when it was cut, else the prompt by its
+ * length (four characters a token; an estimate, marked so). It counted as nothing, so the day's limit never saw it and Desk AI asked the
+ * same model again (1 Jan 2027). What earlier rounds of the same request cost is kept beside it.
+ */
+function late(/** @type {unknown} */ err, /** @type {string} */ sent, /** @type {{ currentMessage?: unknown } | null} */ live = null, /** @type {Usage | null} */ before = null) {
+  const e = /** @type {AiError & { usage?: Usage }} */ (explain(err));
+  const had = Boolean(before && (before.inputTokens || 0) + (before.outputTokens || 0) + (before.cacheReadTokens || 0) > 0);
+  if (e.usage) return e;
+  if (e.code !== "timeout") return had ? Object.assign(e, { usage: /** @type {Usage} */ (before) }) : e;
+  const m = /** @type {Message | undefined} */ (live ? live.currentMessage : undefined);
+  const seen = m && m.usage ? usageOf(m) : null;
+  const now = seen && seen.inputTokens + seen.cacheReadTokens + (seen.cacheWriteTokens || 0) > 0 ? seen : { inputTokens: Math.ceil(String(sent || "").length / 4), outputTokens: 0, cacheReadTokens: 0, estimated: true };
+  return Object.assign(e, { usage: had && before ? { ...before, inputTokens: (before.inputTokens || 0) + now.inputTokens, outputTokens: (before.outputTokens || 0) + now.outputTokens, cacheReadTokens: (before.cacheReadTokens || 0) + now.cacheReadTokens } : now });
+}
+
 // Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
@@ -117,6 +133,7 @@ class AiClient {
     const fallback = mayHand && WITH_FALLBACK.has(this.model);
     const asked = loose ? `${user}\n\nAnswer with one JSON object and nothing else, in this shape:\n${JSON.stringify(schema)}` : user;
     /** @type {Message} */ let message;
+    /** @type {{ currentMessage?: unknown, finalMessage: () => Promise<unknown> } | null} */ let live = null;
     try {
       // Thinking is adaptive by default on every model offered here; effort sets its depth.
       // create() rather than parse(): a refusal or a cut-off answer is not valid JSON, and the
@@ -132,9 +149,9 @@ class AiClient {
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
       };
       // the SDK gathers a stream's events into the same message create() returns
-      message = /** @type {Message} */ (/** @type {unknown} */ (stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body, { signal: AbortSignal.timeout(this.limitMs) }))); // the limit is for the whole wait: the SDK tries a timed-out request again, which doubled it
+      message = /** @type {Message} */ (/** @type {unknown} */ (stream ? await (live = this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined)).finalMessage() : await this.client.beta.messages.create(body, { signal: AbortSignal.timeout(this.limitMs) }))); // the limit is for the whole wait: the SDK tries a timed-out request again, which doubled it
     } catch (err) {
-      throw explain(err);
+      throw late(err, `${system || ""}${asked}`, live);
     }
     // always look at the stop reason before trusting the content
     if (message.stop_reason === "refusal") {
@@ -187,7 +204,7 @@ class AiClient {
         messages.push({ role: "assistant", content: /** @type {any} */ (message.content) });
       }
     } catch (err) {
-      throw explain(err);
+      throw late(err, `${system || ""}${user}`, null, usage); // the rounds already answered were paid for, whatever became of this one
     }
     if (/** @type {Message} */ (message).stop_reason === "refusal") throw paid(usage, "The model declined this request. Nothing was produced.", "refused", 422);
     if (/** @type {Message} */ (message).stop_reason === "pause_turn") throw paid(usage, "The search did not finish in time. Try again.", "truncated", 504);
@@ -247,11 +264,11 @@ class AiClient {
       message = /** @type {Message} */ (/** @type {unknown} */ (await this.client.beta.messages.create(/** @type {any} */ ({ ...body, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: [BINDING_BETA] }))));
     } catch (err) {
       // a model or account without the binding control: the same round with plain adaptive thinking
-      if (!(err instanceof sdk.BadRequestError) || !/block_binding|binding|beta/i.test(String(err.message || ""))) throw explain(err);
+      if (!(err instanceof sdk.BadRequestError) || !/block_binding|binding|beta/i.test(String(err.message || ""))) throw late(err, `${system || ""}${JSON.stringify(messages)}`);
       try {
         message = /** @type {Message} */ (/** @type {unknown} */ (await this.client.messages.create(/** @type {any} */ ({ ...body, thinking: { type: "adaptive" } }))));
       } catch (err2) {
-        throw explain(err2);
+        throw late(err2, `${system || ""}${JSON.stringify(messages)}`);
       }
     }
     if (message.stop_reason === "refusal") {

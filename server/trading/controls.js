@@ -8,7 +8,8 @@
 //
 // "all" is every switch in one press (the owner, the same day: "one master Turn OFF button … verify that turning the switch off will
 // ensure the switch has been turned off"): each is read again from its own part afterwards, and one that is still ON is named with the
-// reason. What was ON is noted, so that the same switches can be turned on again in one press; Trading itself never is that way.
+// reason. What was ON is noted, so that the same switches can be turned on again in one press; Trading itself never is that way, and
+// not through its schedule either: brought back during a session, the schedule starts Trading from the next one (1 Jan 2027).
 
 class ControlError extends Error {
   constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
@@ -104,11 +105,37 @@ function view(/** @type {Parts} */ parts) {
 
 const reason = (/** @type {unknown} */ e) => (e instanceof Error && e.message) || "It did not change.";
 
+/** The noted switches that are off still and can be turned on: one that has to be set up first (no figures, no PIN) is not offered for ever. */
+const noted = (/** @type {TradingService} */ trading, /** @type {Control[]} */ all) => {
+  const note = trading.allOffNote();
+  return note ? all.filter((c) => !c.on && !c.main && !c.locked && note.ids.includes(c.id)) : [];
+};
+
+/**
+ * What the schedule does with Trading once it is back, said before the press and after it: "" (Trading is ON, or the schedule is not
+ * among them), "at" (it turns Trading ON at its time today), "next" (the session has begun: Trading stays OFF today).
+ */
+function scheduleBack(/** @type {TradingService} */ trading, /** @type {Control[]} */ which) {
+  const st = trading.status();
+  if (st.enabled || !which.some((c) => c.id === "schedule")) return "";
+  const a = st.auto;
+  const now = trading.now();
+  const at = (/** @type {string} */ hhmm) => Date.parse(`${a.today.day}T${hhmm}:00+05:30`);
+  if (!a.today.trading || now >= at(a.off)) return "next";
+  return now >= at(a.on) ? "next" : "at";
+}
+const clock = (/** @type {string} */ hhmm) => `${Number(hhmm.slice(0, 2)) % 12 || 12}:${hhmm.slice(3, 5)} ${Number(hhmm.slice(0, 2)) < 12 ? "AM" : "PM"}`;
+const scheduleWords = (/** @type {string} */ how, /** @type {TradingService} */ trading) =>
+  how === "at" ? `Its schedule turns Trading ON at ${clock(trading.status().auto.on)} today.` : how === "next" ? "Trading stays OFF today until you switch it ON yourself; its schedule starts it from the next trading day." : "";
+
 /** What "turn all off" switched off and is off still: { at, labels }, or null when there is nothing to turn on again. */
 function toTurnBack(/** @type {TradingService} */ trading, /** @type {Control[]} */ all) {
   const note = trading.allOffNote();
-  const rest = note ? all.filter((c) => !c.on && note.ids.includes(c.id)) : [];
-  return note && rest.length ? { at: note.at, labels: rest.map((c) => c.label) } : null;
+  const rest = noted(trading, all);
+  if (!note || !rest.length) return null;
+  // the Risk Guardian that was Live comes back as trailing stops only: going Live takes its own typed words
+  const live = note.was && note.was.trail === "live" && rest.some((c) => c.id === "trail");
+  return { at: note.at, labels: rest.map((c) => c.label), trading: scheduleWords(scheduleBack(trading, rest), trading), live: Boolean(live) };
 }
 
 /** Sets each of these switches, then reads the whole list again: what does not stand as asked is returned with its reason. */
@@ -134,20 +161,28 @@ async function allOff(/** @type {Parts} */ parts, /** @type {Who} */ who) {
   const rank = (/** @type {Control} */ c) => (c.id === "schedule" ? 0 : c.main ? 1 : 2);
   const all = list(parts);
   const on = all.filter((c) => c.on).map((c) => c.id);
+  const trail = all.find((c) => c.id === "trail");
   // Trading is set even when it is OFF already: OFF by the schedule still lets the stop of a waiting entry go, OFF by hand sends nothing
   const { done, missed } = await setEach(parts, all.filter((c) => c.on || c.main).sort((a, b) => rank(a) - rank(b)), false, who);
-  parts.trading.noteAllOff(done.filter((id) => id !== "trading" && on.includes(id)), who.by || "");
+  const off = done.filter((id) => id !== "trading" && on.includes(id));
+  parts.trading.noteAllOff(off, who.by || "", off.includes("trail") && trail && trail.mode === "live" ? { trail: "live" } : {});
   return { on: false, count: done.filter((id) => on.includes(id)).length, missed };
 }
 
 /** What "turn all off" switched off, ON again: all but Trading, which is asked about by itself. */
 async function allBack(/** @type {Parts} */ parts, /** @type {Who} */ who) {
   const note = parts.trading.allOffNote();
-  const which = note ? list(parts).filter((c) => !c.on && !c.main && note.ids.includes(c.id)) : [];
+  const which = noted(parts.trading, list(parts));
   if (!which.length) throw new ControlError("Nothing was turned off in one press that is still off.", "nothing", 409);
+  // The schedule brought back after its ON time found Trading OFF and not switched by hand since then, and turned it ON within twenty
+  // seconds of a press that says "Trading is not among them". Trading is stamped OFF by this press: the schedule leaves it for today.
+  const how = scheduleBack(parts.trading, which);
+  if (how === "next") parts.trading.setSwitch(false, who.by || "");
   const { done, missed } = await setEach(parts, which, true, who);
-  if (!missed.length) parts.trading.noteAllOff(null);
-  return { on: true, count: done.length, missed };
+  const live = Boolean(note && note.was && note.was.trail === "live" && done.includes("trail"));
+  // only what could not be turned on stays noted: one that is back and switched off by hand later is not offered again
+  parts.trading.leftAllOff(missed.map((m) => m.id));
+  return { on: true, count: done.length, missed, trading: done.includes("schedule") ? scheduleWords(how, parts.trading) : "", live };
 }
 
 /** One switch, by its id, or "all". Its own part decides; what it refuses is said in its own words. */
