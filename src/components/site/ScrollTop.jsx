@@ -16,6 +16,7 @@ const IDLE_HIDE = 2200; // ms of stillness before it dissolves
 
 export default function ScrollTop() {
   const [visible, setVisible] = useState(false);
+  const [part, setPart] = useState(0); // how far down the page, 0 to 1: the ring around the arrow
   const lastY = useRef(0);
   const idle = useRef(null);
   const up = useRef(0); // the way up since the last move down: a soft scroll goes up a few pixels a frame
@@ -41,6 +42,8 @@ export default function ScrollTop() {
       }
 
       if (up.current > UP_THRESHOLD) {
+        const whole = document.documentElement.scrollHeight - window.innerHeight;
+        setPart(whole > 0 ? Math.min(1, y / whole) : 0);
         setVisible(true);
         armIdleTimer();
       } else if (delta < 0) {
@@ -65,6 +68,9 @@ export default function ScrollTop() {
   if (!visible) return null;
   return (
     <button className="totop" onClick={toTop} aria-label="Back to top">
+      <svg className="totop__ring" viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="20" pathLength="100" strokeDasharray="100" strokeDashoffset={(100 - part * 100).toFixed(1)} />
+      </svg>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
           d="M8 13V3M8 3L3.5 7.5M8 3l4.5 4.5"

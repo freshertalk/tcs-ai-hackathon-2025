@@ -1243,6 +1243,103 @@ body:has(> #root .rv) {
   line-height: 1.2;
   white-space: nowrap;
 }
+.rv .closing__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 20px;
+}
+.rv .closing__row .closing__mail {
+  margin-bottom: 0;
+}
+/* copy, and its confirmation: the tick is drawn, and a note rises for two seconds */
+.rv .copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--char-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.rv .copy:hover,
+.rv .copy.is-done {
+  border-color: var(--maroon);
+  color: var(--maroon);
+}
+.rv .copy__tick {
+  stroke-dasharray: 1;
+  animation: rvDraw 0.35s var(--calm) both;
+}
+@keyframes rvDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.rv .toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + var(--tab-h));
+  z-index: 90;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: var(--char);
+  color: var(--white);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition:
+    opacity 0.25s,
+    transform 0.25s var(--calm);
+  pointer-events: none;
+}
+.rv .toast.is-up {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+/* a button gives a little under the finger */
+.rv .go:active,
+.rv .copy:active,
+.rv .ai__suggest button:active {
+  transform: scale(0.97);
+}
+/* the panel of an employer comes in softly when its tab is chosen */
+.rv .xp__panel {
+  animation: rvPanel 0.28s var(--calm) both;
+}
+@keyframes rvPanel {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* back to top: the ring says how far down the page the reader is */
+.rv .totop {
+  border-radius: 50%;
+}
+.rv .totop__ring {
+  position: absolute;
+  inset: -1px;
+  fill: none;
+  stroke: var(--maroon);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+}
+@media (hover: hover) {
+  /* spotlight hover: a soft light where the pointer is on a card (hooks/useFeel.js gives --mx, --my) */
+  .rv .tile:hover,
+  .rv .card:hover,
+  .rv .faq:hover {
+    background-image: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0), rgba(122, 31, 43, 0.055), transparent 70%);
+  }
+}
 .rv .closing__mail:hover,
 .rv .known a:hover,
 .rv .base a:hover {
@@ -1415,6 +1512,10 @@ body:has(> #root .rv) {
   .rv *,
   .rv *::before {
     transition: none !important;
+  }
+  .rv .xp__panel,
+  .rv .copy__tick {
+    animation: none;
   }
 }
 @media print {

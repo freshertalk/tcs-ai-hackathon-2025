@@ -41,7 +41,7 @@ export default function Hero() {
         <ul className="hero__figures" aria-label="In figures">
           {STATS.map(([n, label]) => (
             <li key={label}>
-              <b>{n}</b>
+              <b data-count="">{n}</b>
               <span>{label}</span>
             </li>
           ))}

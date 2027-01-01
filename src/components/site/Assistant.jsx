@@ -5,6 +5,7 @@
 // Gemini and uses the same local context as the prompt.
 
 import React, { useEffect, useRef, useState } from "react";
+import { tick } from "../../hooks/useFeel";
 import { PROFILE, SKILLS, EDUCATION, YEARS } from "../../data/profile";
 import { EXPERIENCE } from "../../data/experience";
 import { PROJECTS } from "../../data/projects";
@@ -313,6 +314,7 @@ export default function Assistant() {
     hold.current = setTimeout(() => {
       hold.current = null;
       setHolding(false);
+      tick(14);
       setLog([first.current]);
     }, 800);
   };

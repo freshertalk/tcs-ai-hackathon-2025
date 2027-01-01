@@ -55,3 +55,17 @@ test("search expand: the glass opens a field, and what is typed goes to the page
   expect(asked).toEqual(["SAP work"]);
   expect(container.querySelector(".nav__find").className).not.toMatch(/is-open/);
 });
+
+test("the search opens by key: Ctrl+K anywhere, and / outside a field", () => {
+  const { container } = render(<Nav brand="V" links={[{ id: "a", label: "A" }]} onSearch={() => {}} />);
+  const form = container.querySelector(".nav__find");
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(form.className).toMatch(/is-open/);
+  expect(document.activeElement).toBe(form.querySelector("input"));
+  fireEvent.keyDown(form.querySelector("input"), { key: "Escape" });
+  expect(form.className).not.toMatch(/is-open/);
+  fireEvent.keyDown(form.querySelector("input"), { key: "/" });
+  expect(form.className).not.toMatch(/is-open/); // typed into a field, it is a character
+  fireEvent.keyDown(document.body, { key: "/" });
+  expect(form.className).toMatch(/is-open/);
+});

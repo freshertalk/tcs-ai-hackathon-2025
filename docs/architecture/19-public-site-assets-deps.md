@@ -40,6 +40,17 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > needs a 3D engine (Blender models, PBR, normal maps, instancing, clouds, global illumination, screen-space reflections,
 > particles, bloom). The owner's earlier words stand: no 3D on the photograph, "too much animations which are not required",
 > and the page's whole script budget is smaller than one 3D engine.
+>
+> **The same evening, a second list** (the owner asked for what fits of the wider vocabulary; 3D stays out by their word).
+> Added: the search **by key** (Ctrl+K, Cmd+K, or `/` outside a field, as a command palette opens), a **number ticker** on
+> the four figures (`useCount`; the page's words are the full figures, only the drawing starts lower), **copy with its
+> confirmation** beside the e-mail address (a drawn tick and a two-second **toast**, also said to a screen reader), a
+> **progress ring** around the back-to-top arrow, a **spotlight** where the pointer is on a card, a button that gives a
+> little when pressed, an employer's panel that comes in softly, and a felt tap (`tick`, where the device can) on the
+> phone's tabs, on a copy and when a hold completes. Already there before: scroll spy, sticky header, reveal on scroll,
+> scroll snap on the phone's rows, bottom tab bar, frosted bars, design tokens, fluid type, focus rings, reduced motion,
+> lazy and responsive images, safe-area insets, an installable manifest. Not taken: dark mode (the owner asked for a white
+> page), parallax, marquee, text reveals, confetti and the like ("too much animations which are not required").
 
 ## 1. Purpose
 

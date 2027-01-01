@@ -34,6 +34,44 @@ export function useGlide(ref, dep) {
   }, [ref, dep]);
 }
 
+/** Haptic feedback: a tap that is felt, where the device can (Android); nothing elsewhere. */
+export const tick = (ms = 8) => {
+  try {
+    if (!calm() && typeof navigator.vibrate === "function") navigator.vibrate(ms);
+  } catch {
+    /* a browser that refuses is simply silent */
+  }
+};
+
+/**
+ * Number ticker: the figures marked data-count count up to their value once, when the page opens. The words in the page
+ * are the full figures (a search engine and a reader without scripts see those); only the drawing starts lower.
+ */
+export function useCount(ref) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || calm() || typeof window.requestAnimationFrame !== "function") return undefined;
+    const rows = [...root.querySelectorAll("[data-count]")]
+      .map((el) => ({ el, full: el.textContent, m: /^(\d+)(.*)$/.exec(el.textContent) }))
+      .filter((r) => r.m && Number(r.m[1]) > 1);
+    if (!rows.length) return undefined;
+    let raf = 0;
+    let t0 = 0;
+    const step = (t) => {
+      t0 = t0 || t;
+      const p = Math.min(1, (t - t0) / 900);
+      const e = 1 - (1 - p) ** 3;
+      rows.forEach((r) => (r.el.textContent = p === 1 ? r.full : `${Math.max(1, Math.round(Number(r.m[1]) * e))}${r.m[2]}`));
+      if (p < 1) raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      rows.forEach((r) => (r.el.textContent = r.full));
+    };
+  }, [ref]);
+}
+
 const PULL = ".nav__link, .nav__end .cicon, .nav__find button, .hero__go .go, .shelf__go button, .totop";
 const REACH = 22; // pixels around a control in which it leans to the pointer
 const MOST = 5; // and how far it leans
@@ -49,6 +87,13 @@ export function useMagnet(ref) {
       held = null;
     };
     const move = (e) => {
+      // spotlight hover: a card knows where the pointer is on it, and page.css draws a soft light there
+      const card = e.target.closest ? e.target.closest(".tile, .card, .faq") : null;
+      if (card) {
+        const c = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${Math.round(e.clientX - c.left)}px`);
+        card.style.setProperty("--my", `${Math.round(e.clientY - c.top)}px`);
+      }
       const el = e.target.closest ? e.target.closest(PULL) : null;
       if (el !== held) rest();
       if (!el || el.disabled) return;

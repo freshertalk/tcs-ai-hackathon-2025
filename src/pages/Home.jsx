@@ -22,7 +22,7 @@ import Faq from "../sections/Faq";
 import Contact from "../sections/Contact";
 
 import useRise from "../hooks/useRise";
-import { useMagnet } from "../hooks/useFeel";
+import { useCount, useMagnet } from "../hooks/useFeel";
 import { scrollToId } from "../hooks/useSmoothScroll";
 
 const LINKS = [
@@ -53,6 +53,7 @@ export default function Home() {
   const page = useRef(null);
   useRise(page);
   useMagnet(page);
+  useCount(page);
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
