@@ -90,6 +90,8 @@ test("the AI is judged on the record: it helps only when its 'take' calls have p
 
 test("costs are estimates at list prices; a model with no price on file is never guessed; a free model costs nothing", () => {
   assert.deepEqual(priceOf("claude-haiku-5-5"), [0.1, 0.5, 0.01]);
+  assert.deepEqual(priceOf("claude-opus-5-6"), [4, 20, 0.2], "the newest Opus and Sonnet count at their own price, not at the dearest one on file");
+  assert.deepEqual(priceOf("claude-sonnet-5-6"), [2, 10, 0.1]);
   assert.equal(priceOf("some-new-model"), null);
   assert.deepEqual(costOf({ provider: "anthropic", model: "claude-sonnet-5-5", usage: { input: 2000, output: 300, cacheRead: 1000, searches: 2 } }), { usd: 0.0271, priced: true, free: false });
   assert.deepEqual(costOf({ provider: "openai", model: "gpt-x", usage: { input: 1000, output: 100 } }), { usd: null, priced: false, free: false });

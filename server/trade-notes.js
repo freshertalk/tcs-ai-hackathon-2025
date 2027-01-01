@@ -160,8 +160,13 @@ class TradeNotes {
 
   _later(/** @type {string} */ key, /** @type {Group} */ g) {
     if (g.timer) clearTimeout(g.timer);
-    g.timer = setTimeout(() => this.settle(key).catch((err) => this.log.error(`[trade-notes] ${err && err.message ? err.message : err}`)), this.quiet);
-    if (g.timer.unref) g.timer.unref();
+    g.timer = this._in(this.quiet, () => this.settle(key));
+  }
+
+  _in(/** @type {number} */ ms, /** @type {() => unknown} */ fn) {
+    const t = setTimeout(() => Promise.resolve().then(fn).catch((err) => this.log.error(`[trade-notes] ${err && err.message ? err.message : err}`)), ms);
+    if (t.unref) t.unref();
+    return t;
   }
 
   /** A stop order was cancelled: nothing said later may still count on it. */
@@ -310,12 +315,11 @@ class TradeNotes {
   /** "Stop-loss placed", a moment later: one that goes out in two orders is told once, with what both cover. */
   _placed(/** @type {string} */ key, /** @type {string} */ symbol) {
     const p = this.d.open[key];
-    const t = setTimeout(() => {
+    this._in(this.soon, () => {
       // told meanwhile with a fill or as a trailing stop, or withdrawn, or the position is over: nothing to add
       if (this.d.open[key] !== p || !num(p.stop) || p.past) return;
       this._send(this.voice.stopPlaced({ symbol, side: p.side, stop: p.stop, avg: p.avg, qty: p.qty, cover: p.cover }));
-    }, this.soon);
-    if (t.unref) t.unref();
+    });
   }
 
   /** The live book's open position of this stock and product. */

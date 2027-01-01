@@ -72,6 +72,6 @@ test("the words alone decide only what they wholly say", () => {
 });
 
 test("an exit never waits to be read, misspelt or with a question behind it; a question about one is still a question", () => {
-  for (const t of ["close SBIN", "cut sbin", "liquidate all", "get rid of sbin", "i want out of sbin", "sqaure off all", "sq off sbin", "sel sbin", "covr infy", "cancle the order", "sbin band karo", "sl to cost", "exit sbin and tell me why it fell", "sell sbin before the news", "why is sbin falling, exit it now"]) assert.equal(L.desk(t).to, "trade", t);
-  for (const t of ["should i exit sbin", "close price of sbin", "out of 10 trades how many won", "market band hai kya", "cut losses early", "should i sell sbin, or hold it"]) assert.equal(L.desk(t).to, "ask", t);
+  for (const t of ["close SBIN", "exit sbin, is it ok?", "i want out", "sbin se niklo", "infy cut karo", "trim sbin to 50", "exit sbin at 805", "sell half sbin and hold the rest", "close everything before 3:15", "cut sbin", "liquidate all", "get rid of sbin", "i want out of sbin", "sqaure off all", "sq off sbin", "sel sbin", "covr infy", "cancle the order", "sbin band karo", "sl to cost", "exit sbin and tell me why it fell", "sell sbin before the news", "why is sbin falling, exit it now"]) assert.equal(L.desk(t).to, "trade", t);
+  for (const t of ["should i exit sbin", "close price of sbin", "out of 10 trades how many won", "market band hai kya", "cut losses early", "should i sell sbin, or hold it", "out of sbin and infy which is better", "out of nifty 50 stocks best one", "out of the money options of nifty", "cut in repo rate effect", "close contest between sbin and hdfc", "stop to cost kya hota hai", "out of my trades which was best"]) assert.equal(L.desk(t).to, "ask", t);
 });

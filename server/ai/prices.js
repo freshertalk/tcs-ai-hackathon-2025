@@ -11,7 +11,9 @@ const { isFree } = require("./providers");
 // $ per million tokens: input, output, cache read
 /** @type {Record<string, number[]>} */ const PRICES = {
   "claude-fable-5-2": [8, 40, 0.8],
+  "claude-opus-5-6": [4, 20, 0.2], // 1 Jan 2027: chosen on the AI page from Anthropic's own list, but not priced here: every request counted double, and the day's limit came at half
   "claude-opus-5-5": [4, 20, 0.2],
+  "claude-sonnet-5-6": [2, 10, 0.1],
   "claude-sonnet-5-5": [2, 10, 0.1],
   "claude-haiku-5-5": [0.1, 0.5, 0.01],
 };
