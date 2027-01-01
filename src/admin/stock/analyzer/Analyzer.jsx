@@ -19,7 +19,6 @@ import { SymbolSearch } from "./Watchlist";
 import StockView from "./StockView";
 import { DeskPart, DeskPartsProvider, useDeskParts } from "./DeskParts";
 import ErrorBoundary from "./ErrorBoundary";
-import MarketStrip from "./MarketStrip";
 import { TickContext, useLiveTicks } from "./liveTicks";
 import { useTabTitle } from "./useTabTitle";
 import { clock } from "./format";
@@ -271,8 +270,6 @@ function Desk() {
           </>
         )}
       </div>
-
-      {mode === "kite" && <MarketStrip status={status} />}
 
       {mode === "none" && status.kite.configured ? (
         <LoggedOut status={status} />

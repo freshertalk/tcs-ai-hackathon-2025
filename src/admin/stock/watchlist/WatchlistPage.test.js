@@ -238,3 +238,17 @@ test("11 Dec 2026: after the close (no live call) the cell leads with the daily 
   expect(screen.queryByRole("button", { name: /Long in play/ })).toBeNull();
   expect(screen.getByRole("heading", { name: "Watchlist" })).toBeTruthy();
 });
+
+test("1 Jan 2027, the owner: the market's own line stands on the Watchlist page, once, and the Desk no longer has it", async () => {
+  const usual = mockApi.getMockImplementation();
+  const nifty = { id: "nifty", name: "Nifty 50", available: true, last: 25290.35, change: -19.55, changePct: -0.08, symbol: "NIFTY 50" };
+  mockApi.mockImplementation((url) => (url === "/api/admin/market/context" ? Promise.resolve({ available: true, at: 1, tide: { live: true, score: 49, label: "Rising", summary: "", factors: [] }, breadth: { up: 1, down: 6 }, items: [nifty], sectors: [], notes: [] }) : usual(url)));
+  render(<WatchlistPage />);
+  await act(async () => {});
+  const strip = screen.getByRole("region", { name: "Market context" });
+  expect(strip.textContent).toContain("Market tide");
+  expect(strip.textContent).toContain("Nifty 50");
+  expect(screen.getByRole("button", { name: "Market & world" })).toBeTruthy();
+  const desk = require("fs").readFileSync(require("path").join(__dirname, "../analyzer/Analyzer.jsx"), "utf8");
+  expect(desk).not.toMatch(/MarketStrip/);
+});

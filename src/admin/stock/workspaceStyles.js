@@ -6,6 +6,8 @@
 
 import "../ux/pagekit.css";
 import "../dialog/dialog.css";
+import "./analyzer/global.css";
+import "./analyzer/desk-top.css";
 import "../prefs.css";
 import "../privacy.css";
 import "./trade/goal.css";
@@ -14,7 +16,6 @@ import "./watchlist/watchlist.css";
 import "./analyzer/conn.css";
 import "./analyzer/dayboard.css";
 import "./analyzer/nextmoves.css";
-import "./analyzer/desk-top.css";
 import "./analyzer/board.css";
 import "./engine/knowledge.css";
 import "../motion/motion.css";
@@ -31,7 +32,6 @@ import "./analyzer/ahead.css";
 import "./analyzer/evidence.css";
 import "./trade/stock-research.css";
 import "./review/review.css";
-import "./analyzer/global.css";
 import "./analyzer/analyzer.css";
 import "./analyzer/desk.css";
 import "./analyzer/desk3.css";

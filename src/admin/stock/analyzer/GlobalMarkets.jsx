@@ -113,7 +113,7 @@ function FeedSettings({ feed, onSaved }) {
   );
 }
 
-/** The whole reading: shown at the top of the Desk's "Market & world" panel. */
+/** The whole reading: shown at the top of the "Market & world" panel (Watchlist page). */
 export default function GlobalMarkets({ fc }) {
   const [feed, setFeed] = useState(null);
   const [newsBusy, setNewsBusy] = useState(false);

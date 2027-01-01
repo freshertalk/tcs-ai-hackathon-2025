@@ -114,7 +114,7 @@ function useWide(query = WIDE) {
  *   · where the three columns start on the page, written to --dk-grid-top on the Desk, so the watchlist column and
  *     the rail end exactly at the bottom of the screen;
  *   · the height the chart may take: what the screen has left under the chart's own top edge, above the positions dock.
- *     It is measured, not guessed, because what stands above the chart changes (the market strip, a notice, a wrapped line).
+ *     It is measured, not guessed, because what stands above the chart changes (a notice, a wrapped line).
  * @returns { frame, head, chartHeight } — two callback refs and a number of pixels (null: let the chart size itself)
  */
 function useCockpit(enabled) {
@@ -124,7 +124,7 @@ function useCockpit(enabled) {
     const { frame, head } = els.current;
     if (!frame) return;
     if (head) frame.style.setProperty("--dk-head", `${Math.round(head.offsetHeight)}px`);
-    // where the Desk's three columns start on the page (under the search row, and the market strip when it is there):
+    // where the Desk's three columns start on the page (under the search row):
     // the watchlist column and the rail end at the bottom of the screen from THAT line, not from the top bar
     const grid = frame.closest(".an__grid");
     if (grid && grid.parentElement) grid.parentElement.style.setProperty("--dk-grid-top", `${Math.round(grid.getBoundingClientRect().top + window.scrollY)}px`);
@@ -155,7 +155,7 @@ function useCockpit(enabled) {
     e.ro = null;
     if (typeof ResizeObserver === "undefined" || !e.frame) return;
     e.ro = new ResizeObserver(later);
-    for (const el of [e.head, document.querySelector(".tm-dock"), document.querySelector(".an__desk"), document.querySelector(".mk"), e.frame.querySelector(".dg"), e.frame.querySelector(".nm")]) if (el) e.ro.observe(el);
+    for (const el of [e.head, document.querySelector(".tm-dock"), document.querySelector(".an__desk"), e.frame.querySelector(".dg"), e.frame.querySelector(".nm")]) if (el) e.ro.observe(el);
     later();
   }, [later]);
   const frame = useCallback(

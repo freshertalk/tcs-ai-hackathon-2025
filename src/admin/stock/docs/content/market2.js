@@ -78,7 +78,7 @@ export const MARKET_VIEWS = [
     id: "context",
     part: "market",
     title: "Market tide, VIX, sectors and the world",
-    intro: "The strip under the connection panel on the Desk tells you in one line whether the whole market is rising, slack or falling, and what is going on around it.",
+    intro: "The strip at the top of the Watchlist page tells you in one line whether the whole market is rising, slack or falling, and what is going on around it.",
     blocks: [
       { p: "Open it with **Market & world**. It reads, from Zerodha, the NIFTY 50, NIFTY BANK, **India VIX**, **GIFT NIFTY**, the USD/INR currency future, crude oil and gold futures (the contract with more volume of this month and next is used), and ten sector indices. It is refreshed every 10 seconds in market hours and every 60 seconds otherwise; the server keeps one reading for 6 seconds (15 while ticks stream). If a refresh fails the last reading is shown for up to 2 minutes, marked stale." },
       { note: "The tide feeds the **live intraday call** (a long gets a few points when the tide is rising). The **daily score and the daily direction do not use it**." },
@@ -232,7 +232,7 @@ export const MARKET_VIEWS = [
       } },
       { h: "The Desk page itself" },
       { ul: [
-        "**Top:** the connection panel, the market strip, an “Analyze any stock” box and a live-status line (market hours or closed, how prices arrive, last update). A footer reminds you that this is for your own study, not investment advice, that the owner is not a SEBI-registered adviser, and to check every number against your broker.",
+        "**Top:** the connection panel, an “Analyze any stock” box and a live-status line (market hours or closed, how prices arrive, last update). A footer reminds you that this is for your own study, not investment advice, that the owner is not a SEBI-registered adviser, and to check every number against your broker.",
         "**Stock header:** the symbol, an Odds chip (the measured-odds read), the live-call chip with its score and phase (and “⚠ weakening”), the price flashing on every tick, trade buttons (for the account owner; grey while the trading switch is off) and a meta line.",
         "**Stats row:** Open, High, Low, Previous close, Volume, daily reading, setups on, circuit limits.",
         "**Tabs:** Reading, At a glance (the stock in charts, the AI analyst and your record on it), Behaviour & AI, Setups, Levels, Indicators, AI strategist, Position size, Backtest and History (returns, the last 30 sessions and every daily bar) — plus the Verdict tab on narrower screens.",

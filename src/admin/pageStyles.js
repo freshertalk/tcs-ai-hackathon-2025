@@ -6,13 +6,14 @@
 
 import "./account-page.css";
 import "./ai.css";
+import "./stock/analyzer/global.css";
+import "./stock/analyzer/desk-top.css";
 import "./stock/trade/goal.css";
 import "./stock/trade/trade.css";
 import "./stock/watchlist/watchlist.css";
 import "./stock/analyzer/conn.css";
 import "./stock/analyzer/dayboard.css";
 import "./stock/analyzer/nextmoves.css";
-import "./stock/analyzer/desk-top.css";
 import "./stock/analyzer/board.css";
 import "./stock/engine/knowledge.css";
 import "./motion/motion.css";
@@ -28,7 +29,6 @@ import "./stock/analyzer/intraday-now.css";
 import "./stock/analyzer/ahead.css";
 import "./stock/analyzer/evidence.css";
 import "./stock/trade/stock-research.css";
-import "./stock/analyzer/global.css";
 import "./stock/analyzer/analyzer.css";
 import "./stock/analyzer/desk.css";
 import "./stock/analyzer/desk3.css";

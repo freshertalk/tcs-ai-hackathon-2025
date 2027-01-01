@@ -37,6 +37,7 @@ import { SymbolSearch } from "../analyzer/Watchlist";
 import GroupTabs from "./GroupTabs";
 import { useDragSort } from "./useDragSort";
 import { useDialog } from "../../dialog/DialogProvider";
+import MarketStrip from "../analyzer/MarketStrip";
 import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { radarLabel, radarScore } from "../analyzer/radar";
 import { compact, day, num as figure, pct, signed, tone } from "../analyzer/format";
@@ -923,6 +924,8 @@ export default function WatchlistPage() {
             {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : quiet ? lost ? "Prices are not live: no answer from the site" : "Prices are not live: Zerodha is not answering" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
           </span>
         </header>
+        {/* 1 Jan 2027: the market's own line (tide, sectors, indices, the rest of the day) stands here; until then it was on every stock's Desk */}
+        {kite && <MarketStrip status={status} />}
         <section className="wb-sum" aria-label="The watchlist at a glance">
           {/* the day's breadth as one bar: how many are up, how many down */}
           {up + down > 0 && (
