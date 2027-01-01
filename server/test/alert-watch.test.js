@@ -101,6 +101,60 @@ test("a crossing fires once on the server, and the owner gets one Telegram messa
   assert.equal(w.status().checked, 2);
 });
 
+test("1 Jan 2027: a crossing of the day's VWAP is read against the VWAP of each look; what followed is written a quarter of an hour later", async () => {
+  const tg = fakeTelegram();
+  const n = notifierWith(tg.fetchImpl);
+  n.set({ token: TOKEN, chatId: "123456789" });
+  const alerts = /** @type {any} */ ([
+    { id: "v1", symbol: "SBIN", on: "vwap", dir: "above", price: 800, firedAt: null, createdAt: "2026-11-13T04:00:00.000Z" },
+    { id: "p1", symbol: "INFY", dir: "above", price: 1500, firedAt: null, createdAt: "2026-11-13T04:00:00.000Z" },
+  ]);
+  /** @type {Record<string, any>} */ const q = { SBIN: { last: 803, avgPrice: 805, high: 810, low: 795, time: "2026-11-13T10:30:00+05:30" }, INFY: { last: 1490 } };
+  /** @type {[string, number | null][]} */ const after = [];
+  let now = at("2026-11-13T10:30:00");
+  const market = {
+    ...fakeMarket(alerts, {}),
+    quotes: async (/** @type {string[]} */ symbols) => ({ quotes: Object.fromEntries(symbols.filter((s) => q[s]).map((s) => [s, q[s]])) }),
+    fireAlert: (/** @type {string} */ id, /** @type {number} */ price) => {
+      const a = alerts.find((/** @type {any} */ x) => x.id === id);
+      const first = !a.firedAt;
+      if (first) Object.assign(a, { firedAt: new Date(now).toISOString(), firedPrice: price });
+      return { alert: a, first };
+    },
+    alertAfter: (/** @type {string} */ id, /** @type {number | null} */ pct) => {
+      after.push([id, pct]);
+      alerts.find((/** @type {any} */ a) => a.id === id).afterPct = pct;
+    },
+  };
+  const w = new AlertWatch({ market: /** @type {any} */ (market), notifier: n, now: () => now });
+  // above the price it was set at (800) and the day's high is far over it, but under the VWAP of now (805): nothing
+  assert.deepEqual(await w.tick(), []);
+  // a tick of the stream over the old level does not fire it either
+  w._heard(/** @type {any} */ ({ token: 1, last: 812 }));
+  assert.equal(alerts[0].firedAt, null);
+  // the VWAP of now is under the price: crossed
+  q.SBIN = { ...q.SBIN, last: 806.2, avgPrice: 805.4 };
+  assert.deepEqual((await w.tick()).map((a) => a.id), ["v1"]);
+  assert.equal(alerts[0].firedPrice, 806.2);
+  assert.match(tg.sent[0].body.text, /SBIN\nCrossed above today's VWAP \(now ₹806\.2\)/);
+  // ten minutes on: too early to say what followed
+  now += 10 * 60000;
+  await w.tick();
+  assert.deepEqual(after, []);
+  // sixteen minutes on: the move in the alert's own direction, once
+  now += 6 * 60000;
+  q.SBIN = { ...q.SBIN, last: 810.23 };
+  await w.tick();
+  await w.tick();
+  assert.equal(after.length, 1);
+  assert.equal(after[0][0], "v1");
+  assert.ok(Math.abs(Number(after[0][1]) - 0.4999) < 0.001);
+  // an alert whose look was missed (the server was away) is closed with nothing, not with a later price
+  alerts.push({ id: "old", symbol: "INFY", dir: "below", price: 1480, firedAt: new Date(now - 3 * 3600000).toISOString(), firedPrice: 1479 });
+  await w.tick();
+  assert.deepEqual(after[1], ["old", null]);
+});
+
 test("outside market hours, without Zerodha, or with nothing waiting, nothing is read", async () => {
   let reads = 0;
   const m = fakeMarket([{ id: "a1", symbol: "SBIN", dir: "above", price: 1, firedAt: null }], { SBIN: 5 });

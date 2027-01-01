@@ -23,6 +23,51 @@ function Equity({ equity }) {
   );
 }
 
+const rOf = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}R` : "n/a");
+const PROOF = { proven: "Proven", losing: "Losing", "not proven": "Not proven" };
+
+/**
+ * The live call on this stock's own 5-minute sessions (1 Jan 2027, docs/architecture/76 point 20): both sides, after charges,
+ * each trade set against the same trade on the other side. Run when asked: it replays forty sessions.
+ */
+export function IntradayTest({ symbol }) {
+  const [st, setSt] = useState({});
+  useEffect(() => setSt({}), [symbol]);
+  const run = () => {
+    setSt({ loading: true });
+    api(`/api/admin/market/backtest/${enc(symbol)}?strategy=livecall`)
+      .then((d) => setSt({ data: d }))
+      .catch((e) => setSt({ error: e.message }));
+  };
+  const d = st.data;
+  return (
+    <div className="bt__intraday">
+      <p className="adm-small">
+        <b>Intraday, both sides.</b> The live call replayed on {symbol}’s last 40 sessions of 5-minute bars, after charges, against the same trades taken on the other side.{" "}
+        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={run} disabled={Boolean(st.loading)}>
+          {st.loading ? "Replaying…" : d ? "Run again" : "Run the test"}
+        </button>
+      </p>
+      <Alert>{st.error}</Alert>
+      {d && !d.available && <p className="vd-note">{d.reason}</p>}
+      {d && d.available && (
+        <>
+          <p className="adm-small">
+            <b>{PROOF[d.proof] || "Not proven"}.</b> {d.text}
+          </p>
+          {d.trades > 0 && (
+            <p className="vd-note" data-tip={`Proven is a profit a session over at least ${d.rule.minDays} sessions with trades, at least ${d.rule.minT} of its own errors clear of nothing. A session is one observation, however many trades it holds. A replay reads the call once every five minutes; it is not a record of anything traded, and one stock's forty sessions are a small sample.`}>
+              A session: the call {rOf(d.call.perSession)}
+              {isNum(d.call.t) ? ` (t ${d.call.t.toFixed(1)})` : ""}, its mirror {rOf(d.mirror.perSession)}, the call over its mirror {rOf(d.edge.perSession)}
+              {isNum(d.edge.t) ? ` (t ${d.edge.t.toFixed(1)})` : ""}. {d.wins} of {d.trades} trades ended in profit. Charges {d.costPct}% a round trip.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function BacktestPanel({ symbol }) {
   const [cost, setCost] = useState("0.3");
   const [all, setAll] = useState({ loading: true });
@@ -79,6 +124,7 @@ export default function BacktestPanel({ symbol }) {
         </label>
       </header>
 
+      <IntradayTest symbol={symbol} />
       {all.data && all.data.source === "demo" && (
         <p className="adm-alert adm-alert--error">
           <b>Demo series.</b> These prices are generated, not real, so the results below only show how the page works — they say nothing about

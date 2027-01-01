@@ -508,6 +508,76 @@ test("the AI decision is given the measured odds as a third input, and works wit
 
 /* ------------------------------------------------------------- price alerts */
 
+test("1 Jan 2027: an alert on a condition of today's session reads its level from the market; what followed is written once", async () => {
+  const { m, st } = desk(noise(300, 1));
+  st.now = at(10, 10);
+  m.quotes = async () => ({ quotes: { SBIN: { last: 798, high: 801.4, low: 792.1, avgPrice: 796.37 } } });
+  m.tickOf = async () => 0.1;
+  // a break of the day's high: a price alert one step beyond the high of now, so the high itself does not fire it
+  const hi = (await m.addAlert(/** @type {any} */ ({ symbol: "SBIN", on: "dayhigh", note: "break" }))).alert;
+  assert.deepEqual([hi.on, hi.dir, hi.price, hi.from, hi.note], ["dayhigh", "above", 801.5, 798, "break"]);
+  const lo = (await m.addAlert(/** @type {any} */ ({ symbol: "SBIN", on: "daylow" }))).alert;
+  assert.deepEqual([lo.on, lo.dir, lo.price], ["daylow", "below", 792]);
+  // a crossing of the day's VWAP: for the side the price is not on now
+  const vw = (await m.addAlert(/** @type {any} */ ({ symbol: "SBIN", on: "vwap" }))).alert;
+  assert.deepEqual([vw.on, vw.dir, vw.price], ["vwap", "below", 796.37]);
+  // an unknown condition is an ordinary price alert and still needs its price
+  await assert.rejects(() => m.addAlert(/** @type {any} */ ({ symbol: "SBIN", on: "rsi" })), /Enter the price/);
+  // before the stock's first trade of the day there is no level to read
+  m.quotes = async () => ({ quotes: { INFY: { last: 1500 } } });
+  await assert.rejects(() => m.addAlert(/** @type {any} */ ({ symbol: "INFY", on: "vwap" })), /no VWAP of the day yet/);
+  m.quotes = async () => ({ quotes: {} });
+  await assert.rejects(() => m.addAlert(/** @type {any} */ ({ symbol: "INFY", on: "dayhigh" })), /could not be read/);
+
+  // what followed: written once, only on a fired alert
+  m.alertAfter(hi.id, 0.4);
+  assert.equal(/** @type {any} */ (m.alerts().alerts.find((/** @type {any} */ a) => a.id === hi.id)).afterPct, undefined, "not fired yet");
+  m.fireAlert(hi.id, 801.6);
+  m.alertAfter(hi.id, 0.4267);
+  m.alertAfter(hi.id, -3);
+  assert.equal(/** @type {any} */ (m.alerts().alerts.find((/** @type {any} */ a) => a.id === hi.id)).afterPct, 0.43);
+  m.fireAlert(lo.id, 791.9);
+  m.alertAfter(lo.id, null);
+  assert.equal(/** @type {any} */ (m.alerts().alerts.find((/** @type {any} */ a) => a.id === lo.id)).afterPct, null, "the look was missed");
+});
+
+test("1 Jan 2027: the live call tested on one stock from the Desk: by session, against its mirror, in the words of the one rule", async () => {
+  const { m, st } = desk(noise(300, 1));
+  st.now = at(16, 10);
+  m._deskTests = new Map();
+  const day = (/** @type {number} */ i, /** @type {number} */ netR, /** @type {number | null} */ mirror, finished = 2) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, trades: [], summary: { finished, netR, wins: netR > 0 ? 1 : 0 }, mirrorNetR: mirror });
+  let asked = 0;
+  /** @type {any} */ let opts = null;
+  // 24 sessions with trades that each lose a little, 2 with no call in play; the mirror makes a little
+  m.replayHistory = async (/** @type {string} */ _s, /** @type {any} */ o) => {
+    asked += 1;
+    opts = o;
+    return { symbol: "SBIN", available: true, reason: "", costPct: 0.12, sessions: [...Array.from({ length: 24 }, (_, i) => day(i, i % 2 ? -0.6 : -0.4, i % 2 ? 0.3 : 0.1)), day(24, 0, null, 0), day(25, 0, null, 0)] };
+  };
+  const r = /** @type {any} */ (await m.intradayTest("SBIN"));
+  assert.deepEqual(opts, { sessions: 40, mirror: true });
+  assert.deepEqual([r.available, r.replayed, r.trades, r.wins, r.costPct], [true, 26, 48, 0, 0.12]);
+  assert.deepEqual([r.call.sessions, r.call.perSession, r.call.total], [24, -0.5, -12]);
+  assert.ok(r.call.t < -20);
+  assert.deepEqual([r.mirror.sessions, r.mirror.perSession, r.mirror.total], [24, 0.2, 4.8]);
+  assert.deepEqual([r.edge.sessions, r.edge.perSession], [24, -0.7]);
+  assert.equal(r.proof, "losing");
+  assert.equal(r.text, "The live call on SBIN: 48 trades in 24 of its last 26 sessions lost 12.00R after charges; the same trades on the other side made 4.80R.");
+  // kept for the day
+  await m.intradayTest("SBIN");
+  assert.equal(asked, 1);
+  // a profit over too few sessions is not proven; a call never in play says so
+  m.replayHistory = async () => ({ symbol: "INFY", available: true, reason: "", costPct: 0.12, sessions: Array.from({ length: 6 }, (_, i) => day(i, 0.5 + i / 10, -0.2)) });
+  assert.equal(/** @type {any} */ (await m.intradayTest("INFY")).proof, "not proven");
+  m.replayHistory = async () => ({ symbol: "TCS", available: true, reason: "", costPct: 0.12, sessions: [day(0, 0, null, 0)] });
+  const none = /** @type {any} */ (await m.intradayTest("TCS"));
+  assert.deepEqual([none.trades, none.proof, none.text], [0, "not proven", "The live call was never in play on TCS in its last 1 sessions."]);
+  m.replayHistory = async () => ({ symbol: "ITC", available: false, reason: "No finished session could be replayed." });
+  assert.deepEqual(await m.intradayTest("ITC"), { symbol: "ITC", available: false, reason: "No finished session could be replayed." });
+  m.mode = () => "demo";
+  assert.match(/** @type {any} */ (await m.intradayTest("LT")).reason, /come with the Zerodha connection/);
+});
+
 test("a price alert is kept, takes its side from the price now, and fires once", async () => {
   const { m, st, docs } = desk(noise(300, 1));
   st.now = at(10, 10);

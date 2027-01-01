@@ -31,7 +31,8 @@ const { withOptions } = require("./picture");
 const { buildVerdict } = require("./verdict");
 const { buildTape, fastRead, barStart, openingRange } = require("./intraday");
 const { FlowEngine } = require("./flow");
-const { lastBarIn, replayDayAsync, combine, defaultCostPct } = require("./replay");
+const { lastBarIn, replayDayAsync, combine, defaultCostPct, mirrorR } = require("./replay");
+const { standOf, RULE: STAND_RULE } = require("./standing");
 const { KiteTicker } = require("./ticker");
 const { Universe } = require("./universe");
 const { IndexList } = require("./indexlist");
@@ -67,6 +68,7 @@ const SIGNAL_KEEP = 4000;
 const ALERT_DOC = "market/alerts.json";
 const ALERT_MAX = 60; // waiting at once
 const ALERT_KEEP = 40; // fired ones kept for the record
+/** @type {Record<string, string>} */ const ALERT_ON = { dayhigh: "high of the day", daylow: "low of the day", vwap: "VWAP of the day" };
 const HOW = ["", "target", "stop", "time"];
 
 // The chart's intervals, as Kite names them. Kite answers at most `chunk` days of each per
@@ -227,6 +229,7 @@ class MarketService {
     /** @type {Map<number, number>} */ this._focus = new Map(); // token → how many pages have it in focus
     /** @type {Map<string, ReadMinuteBarsOut>} */ this._minAt = new Map(); // symbol → { at, day, bars, today }: 1-minute bars
     /** @type {Map<string, { at: number, day: string, out: ReplayDayResult }>} */ this._replayAt = new Map(); // symbol|cost → { at, out }: the day replayed
+    /** @type {Map<string, { day: string, open: boolean, out: object }>} */ this._deskTests = new Map(); // symbol → the live call tested on its own sessions, kept for the day
     if (this.ticker) {
       this.ticker.on("tick", (t) => {
         if (this._focus.has(t.token)) this.flow.update(t.token, t, t.at);
@@ -1406,7 +1409,7 @@ class MarketService {
    * Used by paper trading on history. Finished sessions only (today joins once it has closed).
    * Returns { symbol, available, sessions: [{ date, trades, summary }] }
    */
-  async replayHistory(/** @type {string} */ symbol, /** @type {{ sessions?: number, costPct?: number | string | null }} */ { sessions = 20, costPct } = {}) {
+  async replayHistory(/** @type {string} */ symbol, /** @type {{ sessions?: number, costPct?: number | string | null, mirror?: boolean }} */ { sessions = 20, costPct, mirror = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     if (this.mode() !== "kite") return { available: false, symbol, reason: "Paper trading on history replays 5-minute bars, which come with the Zerodha connection." };
     const want = Math.max(1, Math.min(60, Math.round(Number(sessions) || 20)));
@@ -1434,9 +1437,59 @@ class MarketService {
       if (before.length < 30) continue;
       const analysis = analyze(before, { index: index ? { ...index, candles: index.candles.filter((c) => c.t < date) } : null, inProgress: false, chartBars: 1 });
       const r = await replayDayAsync({ analysis: /** @type {ReplayAnalysis} */ (/** @type {unknown} */ (analysis)), candles: before, bars: byDate.get(date), prior, circuit: null, costPct: cost });
-      if (r.available) out.push({ date, trades: r.trades, summary: r.summary });
+      // `mirror`: each finished trade's result on the other side, over the same bars (replay.js mirrorR)
+      const mirrors = mirror ? (r.trades || []).filter((/** @type {{ why: string | null }} */ t) => t.why !== "open").map((/** @type {any} */ t) => mirrorR(t, byDate.get(date))) : null;
+      if (r.available) out.push({ date, trades: r.trades, summary: r.summary, ...(mirrors ? { mirrorNetR: mirrors.every((x) => x !== null) ? Math.round(mirrors.reduce((s, x) => s + Number(x), 0) * 100) / 100 : null } : {}) });
     }
     return { symbol, available: out.length > 0, reason: out.length ? "" : "No finished session could be replayed.", costPct: cost, sessions: out };
+  }
+
+  /**
+   * The live call tested on one stock, from the Desk (1 Jan 2027, docs/architecture/76 point 20): its last forty finished sessions
+   * replayed on 5-minute bars, both sides, after charges, each trade set against the same trade on the other side. A session is
+   * one observation; the words are those of market/standing.js. Kept for the day: the answer cannot change before the next close.
+   */
+  async intradayTest(/** @type {string} */ symbol) {
+    const day = istDate(this.now());
+    const kept = this._deskTests.get(symbol);
+    if (kept && kept.day === day && kept.open === isMarketHours(this.now())) return kept.out;
+    if (this.mode() !== "kite") return { symbol, available: false, reason: "The intraday test replays 5-minute bars, which come with the Zerodha connection." };
+    const r = await this.replayHistory(symbol, { sessions: 40, mirror: true });
+    if (!r.available) return { symbol, available: false, reason: r.reason };
+    const sessions = r.sessions || [];
+    const rows = /** @type {{ date: string, summary: { finished: number, netR: number, wins: number }, mirrorNetR?: number | null }[]} */ (sessions).filter((s) => s.summary.finished > 0);
+    const of = (/** @type {number[]} */ xs) => {
+      const n = xs.length;
+      const mean = n ? xs.reduce((s, x) => s + x, 0) / n : null;
+      const sd = n > 1 && mean !== null ? Math.sqrt(xs.reduce((s, x) => s + (x - mean) ** 2, 0) / (n - 1)) : 0;
+      return { sessions: n, perSession: mean === null ? null : Math.round(mean * 100) / 100, total: Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100, t: sd > 0 && mean !== null ? Math.round((mean / (sd / Math.sqrt(n))) * 100) / 100 : null };
+    };
+    const call = of(rows.map((s) => s.summary.netR));
+    const both = rows.filter((s) => isNum(s.mirrorNetR));
+    const mirror = of(both.map((s) => Number(s.mirrorNetR)));
+    const edge = of(both.map((s) => s.summary.netR - Number(s.mirrorNetR)));
+    const trades = rows.reduce((s, x) => s + x.summary.finished, 0);
+    const proof = standOf({ sessions: call.sessions, net: call.perSession, t: call.t });
+    const out = {
+      symbol,
+      available: true,
+      costPct: r.costPct,
+      replayed: sessions.length,
+      trades,
+      wins: rows.reduce((s, x) => s + x.summary.wins, 0),
+      call,
+      mirror,
+      edge,
+      proof,
+      rule: STAND_RULE,
+      text: !trades
+        ? `The live call was never in play on ${symbol} in its last ${sessions.length} sessions.`
+        : `The live call on ${symbol}: ${trades} trade${trades === 1 ? "" : "s"} in ${call.sessions} of its last ${sessions.length} sessions ${Number(call.total) > 0 ? "made" : Number(call.total) < 0 ? "lost" : "made"} ${Number(call.total) === 0 ? "nothing" : `${Math.abs(Number(call.total)).toFixed(2)}R`} after charges; the same trades on the other side ${Number(mirror.total) > 0 ? "made" : Number(mirror.total) < 0 ? "lost" : "made"} ${Number(mirror.total) === 0 ? "nothing" : `${Math.abs(Number(mirror.total)).toFixed(2)}R`}.`,
+    };
+    this._deskTests.set(symbol, { day, open: isMarketHours(this.now()), out });
+    const oldest = this._deskTests.keys().next().value;
+    if (this._deskTests.size > 40 && oldest !== undefined) this._deskTests.delete(oldest);
+    return out;
   }
 
   /**
@@ -2781,13 +2834,32 @@ class MarketService {
   }
 
   /** @param input - { symbol, price, dir?: "above" | "below", note? } — without dir, the side is taken from the price now */
-  async addAlert(/** @type {{ symbol: string, price: number, dir: string }} */ input, /** @type {string} */ by = "") {
+  async addAlert(/** @type {{ symbol: string, price?: number, dir?: string, on?: string }} */ input, /** @type {string} */ by = "") {
     const symbol = String((input && input.symbol) || "").trim().toUpperCase();
-    const price = Number(input && input.price);
+    let price = Number(input && input.price);
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
-    if (!(price > 0 && price < 1e7)) throw new MarketError("Enter the price to be told about.", "invalid");
     let dir = input.dir === "above" || input.dir === "below" ? input.dir : "";
     let from = null;
+    // 1 Jan 2027 (docs/architecture/76, point 24): an alert on a condition of today's session. A break of the day's high or low
+    // becomes a price alert one step beyond the high or low of now; a crossing of the day's VWAP keeps a level that moves
+    // (server/alert-watch.js reads it at every look), set for the side the price is not on now.
+    const on = ALERT_ON[String((input && input.on) || "")] ? String(input.on) : "";
+    if (on) {
+      const q = /** @type {Record<string, any>} */ ((await this.quotes([symbol])).quotes[symbol] || {});
+      if (!isNum(q.last) || !(q.last > 0)) throw new MarketError(`The price of ${symbol} could not be read just now.`, "no_price", 409);
+      from = q.last;
+      const level = on === "dayhigh" ? q.high : on === "daylow" ? q.low : q.avgPrice;
+      if (!isNum(level) || !(level > 0)) throw new MarketError(`${symbol} has no ${ALERT_ON[on]} yet: it is known once the stock has traded today.`, "no_level", 409);
+      if (on === "vwap") {
+        dir = q.last > level ? "below" : "above";
+        price = level;
+      } else {
+        dir = on === "dayhigh" ? "above" : "below";
+        const step = (await this.tickOf(symbol)) || 0.05; // one price step beyond, so the high of now does not fire it
+        price = level + (on === "dayhigh" ? step : -step);
+      }
+    }
+    if (!(price > 0 && price < 1e7)) throw new MarketError("Enter the price to be told about.", "invalid");
     if (!dir) {
       try {
         const q = (await this.quotes([symbol])).quotes[symbol];
@@ -2805,7 +2877,7 @@ class MarketService {
     const list = this._alertList();
     if (list.filter((a) => !a.firedAt).length >= ALERT_MAX) throw new MarketError(`You have ${ALERT_MAX} alerts waiting. Remove one first.`, "too_many", 409);
     if (list.some((a) => !a.firedAt && a.symbol === symbol && a.dir === dir && a.price === price)) throw new MarketError("That alert is already set.", "duplicate", 409);
-    /** @type {ListRow2} */ const alert = { id: `${this.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, symbol, dir, price: Math.round(price * 100) / 100, note: String((input && /** @type {{ note?: string }} */ (input).note) || "").trim().slice(0, 120), from: from === null ? null : Math.round(from * 100) / 100, createdAt: new Date(this.now()).toISOString(), by, firedAt: null, firedPrice: null };
+    /** @type {ListRow2} */ const alert = { ...(on ? { on } : {}), id: `${this.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, symbol, dir, price: Math.round(price * 100) / 100, note: String((input && /** @type {{ note?: string }} */ (input).note) || "").trim().slice(0, 120), from: from === null ? null : Math.round(from * 100) / 100, createdAt: new Date(this.now()).toISOString(), by, firedAt: null, firedPrice: null };
     this._saveAlerts([alert, ...list]);
     this._tell("alerts", { id: alert.id, symbol: alert.symbol, what: "added" });
     return { alert, alerts: this._alertList() };
@@ -2840,6 +2912,16 @@ class MarketService {
       this._tell("alerts", { id: a.id, symbol: a.symbol, what: "fired", price: a.firedPrice });
     }
     return { alert: a, first, alerts: this._alertList() };
+  }
+
+  /** What followed a fired alert (server/alert-watch.js): the move a quarter of an hour later, in the alert's own direction; null when that look was missed. */
+  alertAfter(/** @type {string} */ id, /** @type {number | null} */ pct) {
+    const list = this._alertList();
+    const a = list.find((x) => x.id === String(id));
+    if (!a || !a.firedAt || a.afterPct !== undefined) return;
+    a.afterPct = isNum(pct) ? Math.round(/** @type {number} */ (pct) * 100) / 100 : null;
+    this._saveAlerts(list);
+    this._tell("alerts", { id: a.id, symbol: a.symbol, what: "after" });
   }
 
   /** What became of a fired alert's phone message (server/alert-watch.js): taken, or given up with this reason. */
@@ -3043,7 +3125,7 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {{ n: number, wins: number, sum: number, sq: number }} Pool */
 /** @typedef {{ d1: { avgPct: number, upPct: number }, d3: { avgPct: number, upPct: number }, d5: { avgPct: number, upPct: number }, d10: { avgPct: number, upPct: number } }} Forward */
 /** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
-/** @typedef {{ id: string, symbol: string, dir: string, price: number, note: string, from: number | null, createdAt: string, by: string, firedAt: string | null, firedPrice: number | null }} ListRow2 */
+/** @typedef {{ id: string, symbol: string, dir: string, price: number, note: string, from: number | null, createdAt: string, by: string, firedAt: string | null, firedPrice: number | null, on?: string, afterPct?: number | null, sendError?: string, sentAt?: string }} ListRow2 */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<MarketService["quotes"]>>>["quotes"]>["SBIN"]>} QuotesQuotesSBIN */
 /** @typedef {{ value: number, label: string, points: number, max: number, factors: Factor[] }} Score */
 /** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */

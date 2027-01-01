@@ -26,7 +26,13 @@ const { istDate, upTo2 } = require("./figures");
 const nseOpen = isOpenAt;
 
 const rs = (/** @type {number} */ x) => `₹${upTo2(Number(x))}`;
-const reached = (/** @type {PriceAlert} */ a, /** @type {number} */ price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
+// 1 Jan 2027 (docs/architecture/76, point 24): an alert on a crossing of the day's VWAP has a level that moves, so neither the
+// stream's ticks nor the day's high and low are read against the price it was set at: each look reads it against the VWAP of then.
+const moving = (/** @type {PriceAlert} */ a) => a.on === "vwap";
+const reached = (/** @type {PriceAlert} */ a, /** @type {number} */ price) => !moving(a) && price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
+const crossedVwap = (/** @type {PriceAlert} */ a, /** @type {number} */ last, /** @type {number} */ vwap) => last > 0 && vwap > 0 && (a.dir === "above" ? last > vwap : last < vwap);
+const AFTER_MS = 15 * 60000; // "what followed": the price a quarter of an hour after an alert fired
+const AFTER_LATE_MS = 20 * 60000; // later than this the look was missed (the server was away), and nothing is written
 
 class AlertWatch {
   constructor(/** @type {ConstructorArgs} */ { market, notifier, docs = null, now = () => Date.now(), log = console, every = EVERY_MS }) {
@@ -164,7 +170,7 @@ class AlertWatch {
   _word(/** @type {PriceAlert} */ a, /** @type {number} */ price, /** @type {number} */ last) {
     if (this.notifier) {
       const side = `${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}`;
-      const what = price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
+      const what = moving(a) ? `crossed ${a.dir === "above" ? "above" : "below"} today's VWAP (now ${rs(last)})` : price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
       this.unsent.push({ id: a.id, text: this.voice.price({ symbol: a.symbol, what, note: a.note }), tries: 0, next: 0 });
       this._keep();
     }
@@ -202,20 +208,30 @@ class AlertWatch {
     if (this.busy) return [];
     /** @type {PriceAlert[]} */ const fired = [];
     const now = this.now();
-    const waiting = nseOpen(now) && this.market.mode() === "kite" ? this.market.alerts().alerts.filter((/** @type {PriceAlert} */ a) => !a.firedAt) : [];
+    const on = nseOpen(now) && this.market.mode() === "kite";
+    const all = on ? /** @type {PriceAlert[]} */ (this.market.alerts().alerts) : [];
+    const waiting = all.filter((a) => !a.firedAt);
+    // what followed: an alert that fired a quarter of an hour ago and has no "after" yet
+    const owed = typeof this.market.alertAfter === "function" ? all.filter((a) => a.firedAt && a.afterPct === undefined && Number(a.firedPrice) > 0 && now - Date.parse(a.firedAt) >= AFTER_MS) : [];
     if (this.timer || !waiting.length) this._follow(waiting);
-    if (waiting.length) {
+    if (waiting.length || owed.length) {
       this.busy = true;
       try {
         const ids = new Set(waiting.map((/** @type {PriceAlert} */ a) => a.id));
         for (const id of this.edges.keys()) if (!ids.has(id)) this.edges.delete(id);
-        const symbols = [...new Set(waiting.map((/** @type {PriceAlert} */ a) => a.symbol))].slice(0, 100);
+        const symbols = [...new Set([...waiting, ...owed].map((/** @type {PriceAlert} */ a) => a.symbol))].slice(0, 100);
         const q = (await this.market.quotes(symbols)).quotes || {};
+        for (const a of owed) {
+          const last = q[a.symbol] && Number(q[a.symbol].last);
+          const late = now - Date.parse(String(a.firedAt)) > AFTER_LATE_MS;
+          // in the alert's own direction: plus is further the way it fired, minus is back through the level
+          if (late || last > 0) this.market.alertAfter(a.id, late ? null : ((last - Number(a.firedPrice)) / Number(a.firedPrice)) * 100 * (a.dir === "above" ? 1 : -1));
+        }
         for (const a of waiting) {
           const last = q[a.symbol] && Number(q[a.symbol].last);
           if (!(last > 0)) continue;
-          const touch = this._touched(a, q[a.symbol], now);
-          const price = reached(a, last) ? last : touch;
+          const touch = moving(a) ? 0 : this._touched(a, q[a.symbol], now);
+          const price = moving(a) ? (crossedVwap(a, last, Number(q[a.symbol].avgPrice)) ? last : 0) : reached(a, last) ? last : touch;
           const alert = price ? this._fire(a, price, last) : null;
           if (alert) fired.push(alert);
         }
@@ -239,7 +255,7 @@ module.exports = { AlertWatch, nseOpen };
 /** @typedef {InstanceType<typeof import("./notify").Notifier>} Notifier */
 /** @typedef {import("./market/ticker").BookOfDepth} BookOfDepth */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ id: string, symbol: string, dir: string, price: number, note?: string, firedAt: string | null, createdAt: string, firedPrice?: number }} PriceAlert */
+/** @typedef {{ id: string, symbol: string, dir: string, price: number, note?: string, firedAt: string | null, createdAt: string, firedPrice?: number, on?: string, afterPct?: number | null }} PriceAlert */
 /** @typedef {{ market: MarketService, notifier: Pick<Notifier, "send">, docs?: FileDocs | null, now?: () => number, log?: Log, every?: number }} ConstructorArgs */
 /** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number, buyQty?: number, sellQty?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: BookOfDepth | null, at?: number, polled?: boolean, index?: boolean }} Tick */
 /** @typedef {{ last: number, high?: number, low?: number, time?: string | null }} DayRange */

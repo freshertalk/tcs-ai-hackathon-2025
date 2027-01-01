@@ -122,6 +122,32 @@ The numbers are the list's own.
   form on the Screener, two presets use them, and a saved scan keeps them. A stock whose quote lacks the figure does not pass.
   Not among them: the opening-range break and ATR (they need 5-minute bars of 500 stocks on every scan), open-interest build-up
   and delivery (not in the quote). They are conditions to look with, not calls: nothing here has a record.
+- **24. Alerts on conditions, and what followed.** Three conditions of today's session beside the price: a break of the day's
+  high, a break of the day's low (each becomes a price alert one price step beyond the high or low of the moment it is set, so
+  the whole proven path carries it: stream, 15-second look, Telegram, retries), and a crossing of the day's VWAP, whose level
+  moves: the server reads it against the VWAP of every look and the page never fires it. A fired alert gets one more line a
+  quarter of an hour later: how far the price went on, or came back, in the alert's own direction; when that look was missed
+  the line stays empty. Not among them: opening range, volume surge, open interest and RSI (no reading of them at each look).
+- **9. The first stop from the stock's own excursions: measured, not adopted.** On the stored 5-minute sessions (396 stocks, 46
+  sessions left after each stock's own history was built, 14,273 breaks of the first 15 minutes' range, both sides, target at
+  2R, out at 3:15 PM, 0.123% charges) a stop at the 75th percentile of the heat the stock's own earlier winners took was set
+  against a pooled stop of three and of four times the 5-minute ATR. Net a trade: -0.091% (own) against -0.089% and -0.092%
+  (pooled); in units of risk -0.127R against -0.113R and -0.088R. No gain on unseen sessions, so the first stop stays as it
+  is. The owner's own heat is shown on the ticket instead (point 22).
+- **20. The live call tested on one stock from the Desk, intraday and on both sides.** The Desk's "Backtest on this stock" was
+  daily and long only. It now also replays the live call on the stock's last forty sessions of 5-minute bars when asked
+  (the engine of Paper trading on history: each session judged only on what was known before it), after charges, and sets
+  every trade against its mirror: the same moment and price on the other side, the stop and the target as far away, the
+  same rules (`market/replay.js` `mirrorR`). A call that knows something beats its mirror; one that only rides the day's
+  drift does not. A session is one observation, and the word is that of the one rule (20 sessions, t of 3, a profit). The
+  named set-ups of the lab are not among it: the lab tests them over the whole list, not one stock.
+- **23. Size by the day's volatility: measured, nothing changed.** The size of a trade is already the money at risk divided by
+  the distance to the stop, and the stop widens with the stock's own range, so a wilder stock is a smaller trade. The factors
+  set by hand are the cuts on event days (`market/events.js`: 0.75 on a monthly expiry, 0.85 on a weekly one, and those for
+  policy and results days). On the stored sessions the median stock's day range against its own usual was 0.97 on the 8
+  weekly-expiry sessions and 0.97 on the 2 monthly ones, against 1.01 on the other 50: no wider day to justify the cut, on
+  very few sessions. A cut only makes a trade smaller; taking it away would loosen a risk limit, which is the owner's
+  decision and not made here. A cut by India VIX is not added: its history is not among the stored bars.
 - **21. Sides kept apart**: looked at, already so. Stocks of the Day marks the side whose record loses as watch-only while the
   other stays on trial (`daypicks.js`), and the set-ups count a losing side against itself only.
 
@@ -132,8 +158,8 @@ Not done, and why (so that none is taken for done):
 - **1, 15, 16, 18** need sessions the recorder has not yet kept (the order book and tape study, filings, results days): a measure
   cannot be taken on an empty book. **13, 27** need bars that were never stored (stocks outside today's NIFTY 100).
   **28** needs the owner's key for the overseas data. **30** waits for the next session's report (`kite.wait_ms`).
-- **9, 20, 23, 24, 26, 29** are open (and of 12: the opening-range break, ATR, open interest and delivery). Those that change
-  a trading answer (9, 23) must first pass the standing rule on stored sessions.
+- **26, 29** are open (and of 12: the opening-range break, ATR, open interest and delivery). Point 26 is the order path and is not changed
+  without a live session to prove it; point 29 needs the server's own memory profile.
 
 ## Faults found the same evening, and put right
 

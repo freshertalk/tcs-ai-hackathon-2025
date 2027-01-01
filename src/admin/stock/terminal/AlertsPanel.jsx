@@ -4,7 +4,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { inr, isNum, when } from "../analyzer/format";
 import { useAlerts } from "./AlertsContext";
-import { distancePct } from "./alerts";
+import { afterText, alertWords, distancePct, moving } from "./alerts";
+
+// 1 Jan 2027: alerts on a condition of today's session; the level is read from the market when the alert is set
+const ON = { dayhigh: "breaks today’s high", daylow: "breaks today’s low", vwap: "crosses today’s VWAP" };
 
 export default function AlertsPanel({ symbol, onClose }) {
   const al = useAlerts();
@@ -33,7 +36,7 @@ export default function AlertsPanel({ symbol, onClose }) {
     setBusy(true);
     setError("");
     try {
-      await al.add({ symbol: f.symbol.trim().toUpperCase(), price: Number(f.price), dir: f.dir || undefined, note: f.note });
+      await al.add(ON[f.dir] ? { symbol: f.symbol.trim().toUpperCase(), on: f.dir, note: f.note } : { symbol: f.symbol.trim().toUpperCase(), price: Number(f.price), dir: f.dir || undefined, note: f.note });
       setF((x) => ({ ...x, price: "", note: "" }));
     } catch (err) {
       setError(err.message);
@@ -58,10 +61,15 @@ export default function AlertsPanel({ symbol, onClose }) {
           <option value="">reaches</option>
           <option value="above">rises to</option>
           <option value="below">falls to</option>
+          {Object.keys(ON).map((k) => (
+            <option key={k} value={k}>
+              {ON[k]}
+            </option>
+          ))}
         </select>
-        <input type="number" inputMode="decimal" min="0" step="any" value={f.price} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} placeholder="Price" aria-label="Price" />
+        <input type="number" inputMode="decimal" min="0" step="any" value={ON[f.dir] ? "" : f.price} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} placeholder={ON[f.dir] ? "Read from the market" : "Price"} aria-label="Price" disabled={Boolean(ON[f.dir])} />
         <input className="tm-alerts__note" value={f.note} onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} placeholder="Note to yourself (optional)" aria-label="Note" maxLength={120} />
-        <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || !f.symbol.trim() || !(Number(f.price) > 0)}>
+        <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || !f.symbol.trim() || !(ON[f.dir] || Number(f.price) > 0)}>
           {busy ? "Setting…" : "Set alert"}
         </button>
       </form>
@@ -81,10 +89,10 @@ export default function AlertsPanel({ symbol, onClose }) {
             return (
               <li key={a.id}>
                 <span>
-                  <b>{a.symbol}</b> {a.dir === "above" ? "rises to" : "falls to"} <b>{inr(a.price)}</b>
+                  <b>{a.symbol}</b> {alertWords(a)} {!moving(a) && <b>{inr(a.price)}</b>}
                   {a.note && <small>{a.note}</small>}
                 </span>
-                <small>{d !== null ? `${d}% away` : isNum(a.from) ? `set at ${inr(a.from)}` : ""}</small>
+                <small>{moving(a) ? "watched by the server" : d !== null ? `${d}% away` : isNum(a.from) ? `set at ${inr(a.from)}` : ""}</small>
                 <button type="button" aria-label={`Remove the alert on ${a.symbol}`} onClick={() => al.remove(a.id).catch((err) => setError(err.message))}>
                   ×
                 </button>
@@ -101,8 +109,9 @@ export default function AlertsPanel({ symbol, onClose }) {
             {fired.map((a) => (
               <li key={a.id}>
                 <span>
-                  <b>{a.symbol}</b> {a.dir === "above" ? "rose to" : "fell to"} {inr(a.price)}
+                  <b>{a.symbol}</b> {alertWords(a, true)} {!moving(a) && inr(a.price)}
                   {a.note && <small>{a.note}</small>}
+                  {afterText(a) && <small>{afterText(a)}</small>}
                   {a.sendError && <small>The phone message did not go out: {a.sendError}</small>}
                 </span>
                 <small>

@@ -213,6 +213,42 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
   };
 }
 
+/**
+ * The same trade on the other side (1 Jan 2027, docs/architecture/76 point 20): entered at the same moment and price, with the
+ * stop as far away on the other side and the target as far away on its own, walked over the same bars by the same rules (the
+ * stop first, a gap filled at the open, out at the square-off bar's open). A call that knows something beats its mirror; one
+ * that only rides the day's drift, or only pays charges, does not. The mirror is not closed by a flip: it has no call.
+ * @param t     one trade of a replay
+ * @param bars  that session's 5-minute bars
+ * @returns the mirror's result after charges, in the trade's own risk; null when it cannot be walked
+ */
+function mirrorR(/** @type {{ side: string, at: string, entry: number, stop: number, target: number | null, costR: number }} */ t, /** @type {{ t: string, o: number, h: number, l: number, c: number }[]} */ bars) {
+  const risk = Math.abs(t.entry - t.stop);
+  if (!(risk > 0) || !Array.isArray(bars) || !bars.length) return null;
+  const long = t.side !== "long";
+  const dir = long ? 1 : -1;
+  const stop = t.entry - dir * risk;
+  const target = num(t.target) ? t.entry + dir * Math.abs(Number(t.target) - t.entry) : null;
+  let exitHm = "";
+  let exit = null;
+  let seen = false;
+  for (const b of bars) {
+    const start = barStart(b.t);
+    if (start === null) continue;
+    const began = clock(start);
+    if (began < t.at) continue;
+    seen = true;
+    if (!exitHm) exitHm = exitHmFor(new Date(start + IST).toISOString().slice(0, 10));
+    if (began >= exitHm) exit = b.o;
+    else if (long ? b.l <= stop : b.h >= stop) exit = long ? Math.min(stop, b.o) : Math.max(stop, b.o);
+    else if (target !== null && (long ? b.h >= target : b.l <= target)) exit = target;
+    if (exit !== null) break;
+  }
+  if (!seen) return null;
+  if (exit === null) exit = bars[bars.length - 1].c;
+  return r2((dir * (exit - t.entry)) / risk - t.costR) || 0;
+}
+
 /** The whole replay in one go. Pure arithmetic: the same bars always give the same answer. */
 /** Is this the last 5-minute bar of a session? 3:10 PM for an F&O stock since the closing auction (3 Aug 2026), 3:25 PM for the others. */
 const lastBarIn = (/** @type {string} */ t) => String(t || "").slice(11, 16) >= "15:10";
@@ -281,7 +317,7 @@ function combine(/** @type {Row[]} */ rows) {
   return { totals, curve };
 }
 
-module.exports = { lastBarIn, replayDay, replayDayAsync, combine, defaultCostPct, LABEL };
+module.exports = { lastBarIn, replayDay, replayDayAsync, combine, defaultCostPct, LABEL, mirrorR };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").DayBar} DayBar */

@@ -264,6 +264,8 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
   app.get("/api/admin/market/backtest/:symbol", requireAdmin, limiter(120, 60 * 1000), wrap(async (req) => {
     const symbol = symbolOf(req);
     const cost = /** @type {any} */ (req.query.cost);
+    // "livecall": the live call on this stock's own 5-minute sessions, both sides, against its mirror (1 Jan 2027)
+    if (req.query.strategy === "livecall") return market.intradayTest(symbol);
     return req.query.strategy ? market.backtest(symbol, String(req.query.strategy), { costPct: cost }) : market.backtestAll(symbol, { costPct: cost });
   }));
 }

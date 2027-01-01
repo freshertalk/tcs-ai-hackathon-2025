@@ -164,6 +164,8 @@ export function MarketRead({ context, setup, expiries, alerts, setupHref, calend
   const flows = setup && setup.flows;
   const ban = setup && setup.ban && setup.ban.symbols;
   const list = (alerts && alerts.alerts) || [];
+  // an alert on a crossing of the day's VWAP has no fixed price (1 Jan 2027)
+  const alertLine = (a) => (a.on === "vwap" ? `${a.symbol} ${a.dir} today’s VWAP` : `${a.symbol} ${a.dir} ${price(a.price)}`);
   const waiting = list.filter((a) => !a.firedAt);
   const fired = list.filter((a) => a.firedAt).slice(0, 3);
   const next = ((expiries && expiries.exchanges) || []).filter((e) => e.next);
@@ -212,11 +214,11 @@ export function MarketRead({ context, setup, expiries, alerts, setupHref, calend
           v={waiting.length ? `${waiting.length} waiting` : "None waiting"}
           sub={
             fired.length
-              ? `Reached: ${fired.map((a) => `${a.symbol} ${a.dir} ${price(a.price)}`).join("; ")}`
+              ? `Reached: ${fired.map(alertLine).join("; ")}`
               : waiting.length
                 ? waiting
                     .slice(0, 3)
-                    .map((a) => `${a.symbol} ${a.dir} ${price(a.price)}`)
+                    .map(alertLine)
                     .join("; ")
                 : "set one on the Desk"
           }

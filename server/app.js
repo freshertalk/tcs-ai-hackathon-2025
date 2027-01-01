@@ -4361,7 +4361,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       const r = fireWas(id, last);
       if (r && r.first && r.alert) {
         const a = r.alert;
-        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} reached ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
+        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} reached ₹${Number(last).toFixed(2)}, ${a.on === "vwap" ? `${a.dir} today's VWAP` : `${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}`}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
       }
       return r;
     };

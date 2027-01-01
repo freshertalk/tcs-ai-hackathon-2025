@@ -279,3 +279,31 @@ test("the watchlist as one day: every finished call in time order with a running
   assert.deepEqual(combine([]).curve, []);
   assert.equal(combine([/** @type {any} */ ({ symbol: "X", available: false })]).totals.calls, 0);
 });
+
+test("1 Jan 2027: the mirror of a trade: the other side, the same distances, the same rules", () => {
+  const { mirrorR } = require("../market/replay");
+  const bar = (/** @type {string} */ hm, /** @type {number} */ o, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c) => ({ t: `2026-12-01T${hm}:00+05:30`, o, h, l, c });
+  // a long at 100 with its stop at 99 and target at 102, entered at the 10:00 close; the mirror is a short: stop 101, target 98
+  const long = { side: "long", at: "10:00", entry: 100, stop: 99, target: 102, costR: 0.1 };
+  // the long's stop is the mirror's way: the mirror's target (98) is reached
+  assert.equal(mirrorR(long, [bar("09:55", 100, 103, 97, 100), bar("10:00", 100, 100.4, 99.5, 99.6), bar("10:05", 99.6, 99.8, 97.9, 98.2)]), 1.9);
+  // the bar before the entry is not walked (it touched everything)
+  // the long's target is the mirror's stop at 101
+  assert.equal(mirrorR(long, [bar("10:00", 100, 101.2, 99.9, 101)]), -1.1);
+  // a bar that touches both counts as the stop
+  assert.equal(mirrorR(long, [bar("10:00", 100, 101.5, 97.5, 99)]), -1.1);
+  // a gap through the stop is filled at the open
+  assert.equal(mirrorR(long, [bar("10:00", 101.6, 102, 101.4, 101.8)]), -1.7);
+  // neither reached: out at the open of the square-off bar
+  assert.equal(mirrorR(long, [bar("10:00", 100, 100.5, 99.6, 100.2), bar("15:10", 99.4, 99.6, 99.2, 99.3), bar("15:15", 99.3, 99.4, 99, 99.1)]), 0.5);
+  // the bars run out: marked at the last close
+  assert.equal(mirrorR(long, [bar("10:00", 100, 100.5, 99.6, 100.3)]), -0.4);
+  // a short's mirror is a long
+  assert.equal(mirrorR({ side: "short", at: "10:00", entry: 100, stop: 101, target: 98, costR: 0 }, [bar("10:00", 100, 102.1, 99.9, 102)]), 2);
+  // no target (beyond the circuit): only the stop and the clock
+  assert.equal(mirrorR({ ...long, target: null }, [bar("10:00", 100, 100.2, 95, 95.5), bar("15:10", 95.2, 95.3, 95, 95.1)]), 4.7);
+  // nothing to walk
+  assert.equal(mirrorR(long, []), null);
+  assert.equal(mirrorR(long, [bar("09:30", 100, 101, 99, 100)]), null);
+  assert.equal(mirrorR({ ...long, stop: 100 }, [bar("10:00", 100, 101, 99, 100)]), null);
+});
