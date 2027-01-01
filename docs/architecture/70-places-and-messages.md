@@ -29,12 +29,19 @@ WhatsApp and Telegram messages were to be short, exact, warm and fitting for wha
 `server/messages.js` holds every word; `server/trade-notes.js` sees what the orders did; `server/notify.js` sends. No AI writes here: a
 message is never late, costs nothing and never holds a number nobody gave.
 
-- **Order of a message:** what happened and to which stock, the figures, what to do if anything is to be done, one short human line.
-- **Feeling by size** (`feel`): against the trade's own first risk, else the capital, else the price's move. A small loss is called an
-  ordinary cost; a large one asks for a pause, never for the next trade; a large profit is congratulated, with the reminder to keep the
-  usual size; trouble is calm, without a greeting, and names the one thing to do.
-- **Never:** a promise, hurry, "win it back" or a push to trade. `test/messages.test.js` reads every line for such words.
-- **Greeting:** the first calm message of the morning, the afternoon and the evening. An urgent one is never greeted.
+- **Order of a message:** what happened and to which stock, the figures, the one thing to do if anything is to be done, and a last line with
+  the time and, for an alert, "alert only, no order sent". At most six lines.
+- **Tone** (the owner, later the same day: "must be more professional. No personal"): a broker's contract note. No greeting, no praise, no
+  comfort, nothing about feelings, no words of the owner's own quoted back. The first version of that morning had all of these.
+- **An action only where there is one** (`ACTION`), chosen by the size of a result (`feel`: against the trade's own first risk, else the
+  capital, else the price's move): review the trade after a plain loss, hold new entries after a large one, keep the usual size after a large
+  gain. A small result asks for nothing.
+- **Never:** a promise, hurry, "win it back" or a push to trade. `test/messages.test.js` reads one of every kind of message for such words
+  and for personal ones.
+- **Found on a second look and fixed:** an exit filled in pieces was told with the shares of its last piece; an entry and its exit within three
+  seconds were told at their mixed price; a stop order that OPENS a position was taken for its stop-loss; a cancelled stop was still counted in
+  a later message, and a stop for a part of the shares as if it covered them all; the refused exit of a position opened before the server
+  started was told as harmless. Each has a test.
 - **Your own orders** (Kite's and DrishtiAI's): bought or sold short, added, partly closed, closed with its result after charges, the stop
   that rests, the trailing stop, a cancelled stop, a refusal. Figures come from Zerodha's list of the day's trades, read once the fills have been
   quiet for three seconds; when they are not there yet the message waits. A trailing stop is told when it first stands past the entry and then

@@ -70,7 +70,7 @@ test("an exit Zerodha refused at 3:20 is sent again until it goes, and said once
     s.clock.t += 15000;
     await s.ct.eodTick();
     assert.equal(qty(s, "SBIN"), 0, "the third try went");
-    assert.ok(said.some((x) => /^warn\|Closed before Zerodha's square-off: SBIN/.test(x)));
+    assert.ok(said.some((x) => /^warn\|Exit sent before Zerodha's square-off: SBIN/.test(x)));
     // in Kite, at 3:22
     s.sim.instrument("BSE", "INFY", { last: 1500 });
     s.sim.manual({ symbol: "TATASTEEL", side: "SELL", quantity: 40 });
@@ -82,6 +82,38 @@ test("an exit Zerodha refused at 3:20 is sent again until it goes, and said once
     s.clock.t += 15000;
     assert.equal(await s.ct.eodTick(), null);
     assert.equal(s.placed().length, sent, "nothing open: nothing sent");
+  } finally {
+    await s.close();
+  }
+});
+
+test("an exit accepted at 3:20 and rejected a moment later is not told as gone: said once, with the reason, and sent again", async () => {
+  const s = await boot({ clockAt: at("14:00") });
+  try {
+    await s.switchOn();
+    s.ct._flatWaits = [];
+    const said = told(s);
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 20 });
+    const [place, fills] = [s.sim._place.bind(s.sim), s.sim._try];
+    s.sim._place = (/** @type {any} */ v, /** @type {any} */ f, /** @type {any} */ more) => {
+      s.sim._try = () => {};
+      const r = place(v, f, more);
+      s.sim._try = fills;
+      Object.assign(s.sim.order(r.id), { status: "REJECTED", status_message: "RMS: blocked", pending_quantity: 0 });
+      return r;
+    };
+    s.clock.t = at("15:20");
+    for (let i = 0; i < 5; i += 1) {
+      await s.ct.eodTick();
+      s.clock.t += 15000;
+    }
+    assert.equal(qty(s, "SBIN"), 20);
+    assert.equal(said.filter((x) => /Exit sent/.test(x)).length, 0, said.join("\n"));
+    assert.equal(said.filter((x) => /^danger\|An intraday position may still be open\|SBIN: Zerodha rejected the exit: RMS: blocked/.test(x)).length, 1);
+    s.sim._place = place;
+    await s.ct.eodTick();
+    assert.equal(qty(s, "SBIN"), 0);
+    assert.equal(said.filter((x) => /Exit sent/.test(x)).length, 1);
   } finally {
     await s.close();
   }

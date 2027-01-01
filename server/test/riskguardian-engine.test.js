@@ -487,8 +487,9 @@ test("chaos: the stop is refused — retried with back-off, and after the deadli
   const exits = s.audit("exit").filter((/** @type {any} */ a) => a.ok);
   assert.equal(exits.length, 1);
   assert.match(exits[0].why, /could not be placed for 5 seconds/);
-  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => a.level === "danger" && /closed by the engine/.test(a.title)));
+  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => a.level === "danger" && /an exit was sent by the engine/.test(a.title)));
   await s.tick();
+  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => /closed by the engine/.test(a.title)), "said once it is");
   assert.equal(present(s.sim.position("SBIN")).quantity, 0);
   assert.equal(s.sim.live("SBIN").length, 0);
 });

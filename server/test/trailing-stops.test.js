@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const { boot, placeCall, T0 } = require("./chattrade-helpers");
 const S = require("../riskguardian/synthetic");
 const V = require("../riskguardian/venue");
+const { ClosedTrade } = require("../trading/closedtrade");
 
 const OPEN = Date.parse("2026-12-07T03:45:00Z"); // 9:15 AM IST
 const RG = "/api/admin/trading/risk-guardian";
@@ -22,8 +23,8 @@ const calmBars = (/** @type {number} */ price) => {
   return S.fromCloses(Array.from({ length: n }, (_, i) => Math.round(price * (1 + 0.0012 * Math.sin(i / 3)) * 20) / 20), { minutes: 1, start: OPEN, wiggle: price * 0.0004 });
 };
 
-async function start(/** @type {{ on?: boolean, trail?: boolean }} */ { on = true, trail = true } = {}) {
-  const s = await boot();
+async function start(/** @type {{ on?: boolean, trail?: boolean, funds?: number }} */ { on = true, trail = true, ...how } = {}) {
+  const s = await boot(how);
   for (const [, it] of s.sim.inst) s.sim.history("NSE", it.symbol, calmBars(it.last));
   s.rg = s.made.riskGuardian;
   s.trading = s.made.trading;
@@ -506,4 +507,175 @@ test("the owner's word about a position outlives a restart of the server", async
   } finally {
     await s.close();
   }
+});
+
+/* ── 1 Jan 2027, a second look at the day's own work: each of these went wrong before ─────────────────────────────────────────────── */
+/** From now on the exchange rejects what `when` names, a moment after Zerodha has accepted it. */
+const rejects = (/** @type {any} */ s, /** @type {(form: any) => boolean} */ when, message = "RMS: blocked") => {
+  const place = s.sim._place.bind(s.sim);
+  const x = { sent: 0, on: true };
+  s.sim._place = (/** @type {any} */ v, /** @type {any} */ f, /** @type {any} */ more) => {
+    if (!x.on || !when(f)) return place(v, f, more);
+    x.sent += 1;
+    const fills = s.sim._try;
+    s.sim._try = () => {}; // rejected before anything of it can fill
+    const r = place(v, f, more);
+    s.sim._try = fills;
+    const o = s.sim.order(r.id);
+    Object.assign(o, { status: "REJECTED", status_message: message, pending_quantity: 0 });
+    s.sim._emit(o);
+    return r;
+  };
+  return x;
+};
+const said = (/** @type {any} */ s, /** @type {RegExp} */ re) => s.rg.alerts.filter((/** @type {any} */ a) => re.test(a.title));
+
+test("a stop accepted and then rejected is a refusal: said with its reason, tried with growing gaps, not shown as standing", async () => {
+  const s = await start();
+  try {
+    const x = rejects(s, (f) => f.order_type === "SL-M");
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    for (let i = 0; i < 100; i += 1) await s.look(700);
+    assert.ok(x.sent >= 8 && x.sent <= 25, `${x.sent} tries in 70 seconds (it was 100)`);
+    assert.match(said(s, /the stop was REJECTED/)[0].text, /^RMS: blocked\. No stop rests/);
+    assert.equal(s.rg.trackers.get("NSE:SBIN:MIS").cover.covered, 0);
+    x.on = false;
+    for (let i = 0; i < 10 && !s.stops("SBIN").length; i += 1) await s.look(5000);
+    assert.equal(s.stops("SBIN").length, 1, "the first accepted one rests");
+  } finally {
+    await s.close();
+  }
+});
+
+test("an exit accepted and then rejected: the owner is told it is still open, and \"closed\" only when it is", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.look();
+    const x = rejects(s, (f) => f.transaction_type === "SELL" && f.order_type !== "SL-M", "Margin check failed");
+    rejects(s, (f) => f.order_type === "SL-M");
+    s.sim.cancelInKite(s.stops("SBIN")[0].order_id, "cancelled by the exchange");
+    s.sim.price("NSE", "SBIN", 780);
+    for (let i = 0; i < 30; i += 1) await s.look(700);
+    assert.equal(s.qty("SBIN"), 10);
+    assert.ok(x.sent >= 4 && x.sent <= 10, `${x.sent} exits in 21 seconds (it was 30)`);
+    assert.match(said(s, /exit was REJECTED, still open/)[0].text, /^Margin check failed\./);
+    assert.equal(said(s, /an exit was sent/).length, 1);
+    assert.equal(said(s, /closed by the engine/).length, 0);
+    x.on = false;
+    for (let i = 0; i < 6 && s.qty("SBIN"); i += 1) await s.look(5000);
+    await s.look();
+    assert.equal(s.qty("SBIN"), 0, "a later exit is still tried");
+    assert.equal(said(s, /closed by the engine/).length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("at a locked circuit an exit that waits at the limit keeps its place in the queue: the circuit guard's, and the owner's own", async () => {
+  for (const own of [false, true]) {
+    const s = await start();
+    try {
+      s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+      await s.look();
+      s.sim.locked.add("NSE:SBIN");
+      if (own) s.sim.cancelInKite(s.stops("SBIN")[0].order_id, "cancelled by the exchange");
+      s.sim.price("NSE", "SBIN", 720);
+      if (own) s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 10, type: "LIMIT", price: 720 });
+      for (let i = 0; i < 14; i += 1) {
+        if (!own) await /** @type {any} */ (s.ct).circuit.look();
+        await s.look();
+      }
+      const exits = s.sim.orders.filter((/** @type {any} */ o) => o.transaction_type === "SELL" && Number(o.price) === 720);
+      assert.deepEqual(exits.map((/** @type {any} */ o) => o.status), ["OPEN"], own ? "the owner's" : "the circuit guard's");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("shares added beyond the limit of one order get their stop too: an order that only closes may be as large as the position", async () => {
+  const s = await start({ funds: 50000000 });
+  try {
+    s.sim.manual({ symbol: "TATASTEEL", side: "BUY", quantity: 3000 });
+    await s.look();
+    s.sim.manual({ symbol: "TATASTEEL", side: "BUY", quantity: 3000 });
+    await s.look();
+    await s.look();
+    assert.deepEqual(s.stops("TATASTEEL").map((/** @type {any} */ o) => o.quantity), [6000]);
+    await assert.rejects(s.made.trading.modify("regular", s.stops("TATASTEEL")[0].order_id, { confirm: true, clientRef: "too-large-1", quantity: 6001 }, "x"), /your limit of 5000/, "one more than is held is still refused");
+  } finally {
+    await s.close();
+  }
+});
+
+test("the stop the owner cancelled stays cancelled over a change of mode; the next position is trailed", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.look();
+    s.sim.cancelInKite(s.stops("SBIN")[0].order_id);
+    await s.look();
+    await s.mode("off");
+    await s.mode("trail");
+    for (let i = 0; i < 3; i += 1) await s.look();
+    assert.equal(s.stops("SBIN").length, 0);
+    assert.equal(s.rg.waived("NSE:SBIN:MIS"), true);
+    await s.mode("off");
+    s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 10 }); // closed, and bought again, while it was off
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.mode("trail");
+    for (let i = 0; i < 3; i += 1) await s.look();
+    assert.equal(s.stops("SBIN").length, 1, "another trade");
+  } finally {
+    await s.close();
+  }
+});
+
+test("after the schedule's OFF a position that closes raises no false alarm about the stop the clean-up is about to cancel", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.look();
+    s.made.trading.setSwitch(false, "the automatic schedule");
+    await s.look();
+    s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 10 });
+    await s.look();
+    await s.tidy();
+    for (let i = 0; i < 6; i += 1) await s.look();
+    assert.equal(s.live("SBIN").length, 0);
+    assert.equal(said(s, /still resting/).length, 0);
+  } finally {
+    await s.close();
+  }
+});
+
+/** The clean-up of a closed trade on a book made up by hand. */
+const cleanUp = async (/** @type {any[]} */ book, /** @type {any} */ over = {}) => {
+  /** @type {string[]} */ const cancelled = [];
+  const waits = (/** @type {any} */ o) => o.status === "OPEN" || o.status === "TRIGGER PENDING";
+  const desk = /** @type {any} */ ({ log: { warn: assert.fail }, mayTidy: () => true, orders: async () => book, waits, picture: async () => ({ adjusted: 0, book, live: book.filter(waits) }), inTurn: (/** @type {any} */ _k, /** @type {any} */ fn) => fn(), cancel: async (/** @type {any} */ o) => cancelled.push(o.id), notice() {}, ms: Date.parse, ...over });
+  desk.cancelled = cancelled;
+  await new ClosedTrade(desk).look();
+  return cancelled;
+};
+const row = (/** @type {any} */ o) => ({ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", type: "LIMIT", quantity: 10, filled: 0, pending: 0, ...o });
+
+test("an order of the next trade is not withdrawn because the rest of the old entry was cancelled after it", async () => {
+  const at = (/** @type {string} */ t) => `2027-01-04T10:${t}+05:30`;
+  const book = [
+    row({ id: "1", status: "CANCELLED", filled: 5, placedAt: at("00:00"), exchangeAt: at("05:04") }), // filled in part at 10:01, its rest cancelled at 10:05:04
+    row({ id: "2", status: "COMPLETE", side: "SELL", type: "MARKET", filled: 5, placedAt: at("05:00"), exchangeAt: at("05:01") }),
+    row({ id: "3", status: "OPEN", quantity: 7, pending: 7, placedAt: at("05:03"), exchangeAt: at("05:03") }),
+  ];
+  assert.deepEqual(await cleanUp(book), []);
+  book[2].placedAt = at("04:00"); // and one that waited while the trade was open goes
+  assert.deepEqual(await cleanUp(book), ["3"]);
+});
+
+test("Trading switched OFF by hand in the middle of the clean-up: nothing more is sent", async () => {
+  const at = "2027-01-04T10:00:00+05:30";
+  const book = [row({ id: "0", status: "COMPLETE", filled: 10, placedAt: at, exchangeAt: "2027-01-04T10:30:00+05:30" }), ...["1", "2", "3"].map((id) => row({ id, status: "TRIGGER PENDING", side: "SELL", type: "SL-M", pending: 10, placedAt: at }))];
+  let left = 2; // asked once for the look, once before the first cancel
+  assert.deepEqual(await cleanUp(book, { mayTidy: () => (left -= 1) >= 0 }), ["1"]);
 });

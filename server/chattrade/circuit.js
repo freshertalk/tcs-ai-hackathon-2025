@@ -274,7 +274,7 @@ class CircuitGuard {
     const where = `${upTo2(r2(Math.max(0, r.gap)))}% from its ${NAME[h.which]} circuit (${rs(r.limit)})`;
     if (sent && !was.tries) {
       const text = `${symbol} was at ${rs(Number(h.row.last))}, ${where}. This server sent the exit for your ${h.row.quantity > 0 ? "long" : "short"}${isTrap(h.row.quantity, h.which) ? ": at the circuit it could not have been closed" : ""}. Check the fill.`;
-      d.tell({ level: "danger", title: `Closed before the ${NAME[h.which]} circuit: ${symbol}`, text });
+      d.tell({ level: "danger", title: `${symbol}: exit sent, near its ${NAME[h.which]} circuit`, text });
       d.sayAll(text);
     } else if (tries > 1 && !bad) this._once(`again:${key}`, { level: "danger", title: `${symbol} is still open near its ${NAME[h.which]} circuit`, text: `An exit was sent and the position is still there, ${where}. It is tried again until it is closed. Check Kite now.` });
     if (bad && trouble !== was.trouble) {

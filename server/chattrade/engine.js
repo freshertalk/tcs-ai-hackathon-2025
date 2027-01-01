@@ -2284,6 +2284,18 @@ class ChatTrade {
           note(key, { kind: "exit", symbol: p.symbol, ok: false, error: err.message });
         }
       }
+      // 1 Jan 2027: an exit Zerodha accepted can be rejected a moment later; it was told as closed, again at every look, with the position open
+      const went = [...done.values()].filter((x) => x.kind === "exit" && x.ok && x.orderId);
+      if (went.length) {
+        if (this._flatWaits.length) await sleep(Math.min(700, this._flatWaits[0]));
+        const book = await t.orders().catch(() => []);
+        for (const x of went) {
+          const o = book.find((/** @type {{ id: string }} */ b) => String(b.id) === String(x.orderId));
+          if (!o || o.status !== "REJECTED" || Number(o.filled) > 0) continue;
+          kept.add(`${o.exchange}:${o.symbol}`); // a stop put back meanwhile stays
+          note(`exit:${o.exchange}:${o.symbol}`, { kind: "exit", symbol: o.symbol, ok: false, error: `Zerodha rejected the exit: ${o.message || "no reason given"}` });
+        }
+      }
       // a position tried before and not open now is closed: its exit went after all, or its stop fired
       if (net) for (const [key, x] of done) if (x.kind === "exit" && !x.ok && !net.some((p) => key === `exit:${p.exchange}:${p.symbol}`)) note(key, { kind: "exit", symbol: x.symbol, ok: true, note: "closed by now" });
       // the stops of what is closed now, if any still rest
@@ -2469,7 +2481,11 @@ class ChatTrade {
       say(`Square-off at ${first ? c.ourSquareOff.clock : c.nowClock}: ${mode === "live" ? (rgLive ? "left to the Risk Guardian (Live)" : `${closed} positions closed, ${results.live.filter((r) => r.ok && r.kind === "cancel").length} orders cancelled on Zerodha`) : "nothing on Zerodha (the Trading switch is OFF)"}; ${simClosed} simulated positions closed.${failed.length ? ` NOT done: ${trouble}. It is tried again until Zerodha's own square-off. Check Kite now.` : ""}`);
     }
     // the chat is seen only by who has it open: what was closed, and what could not be, is also told on every page
-    if (closed) this._tell({ level: "warn", title: `Closed before Zerodha's square-off: ${gone.map((r) => r.symbol).join(", ")}`, text: `${closed === 1 ? "This intraday position was" : "These intraday positions were"} still open at ${c.nowClock}, so this server sent the exit at the market price.` });
+    // once for each stock: an exit that is sent again is not another close (1 Jan 2027)
+    const toldOf = eod.told || [];
+    const fresh = gone.filter((r) => !toldOf.includes(String(r.symbol)));
+    eod.told = [...toldOf, ...fresh.map((r) => String(r.symbol))];
+    if (fresh.length) this._tell({ level: "warn", title: `Exit sent before Zerodha's square-off: ${fresh.map((r) => r.symbol).join(", ")}`, text: `${fresh.length === 1 ? "This intraday position was" : "These intraday positions were"} still open at ${c.nowClock}, so this server sent the exit at the market price. Check the fill.` });
     const liveFailed = results.live.filter((r) => !r.ok);
     if (liveFailed.length && news) this._tell({ level: "danger", title: "An intraday position may still be open", text: `${liveFailed.map((r) => `${r.symbol || r.kind}: ${r.error}`).join("; ").slice(0, 260)}. It is tried again until Zerodha's own square-off. Check Kite now.` });
     eod.trouble = trouble;

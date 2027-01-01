@@ -362,7 +362,7 @@ class DeskNews {
   _feedsFor(/** @type {string} */ symbol) {
     try {
       const f = this.social && typeof this.social.forSymbol === "function" ? this.social.forSymbol(symbol, { hours: 24 }) : null;
-      return f ? f.items.map((/** @type {Headline} */ i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
+      return f ? f.items.map((i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
     } catch (_) {
       return [];
     }

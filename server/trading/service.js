@@ -186,7 +186,7 @@ class TradingService {
     this.stopOwed = null;
     this.closedTrade = new ClosedTrade({
       log,
-      mayTidy: () => this._maySweep() === "" && this._state().cancelOnClose !== false,
+      mayTidy: () => this.tidies(),
       orders: () => this.orders(),
       waits: (o) => MAY_FILL.has(o.status) && o.status !== "CANCEL PENDING" && !/^AMO/.test(o.status) && o.variety !== "amo" && !o.parentId && this._pendingOf(o) > 0,
       picture: (p) => this._picture(p),
@@ -1770,6 +1770,9 @@ class TradingService {
       if (!e.auto) this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, the Risk Guardian places the stop`, text: `${quantity} filled${at}. The Risk Guardian (Live) works out a stop for them and sends it now; its page shows where it rests.` });
       return;
     }
+    // 1 Jan 2027: no stop follows while the owner has cancelled this position's, or has switched Trading off: that is said, not "it is being placed"
+    const barred = e.auto || !this.guardianTrails || this.guardianTrails() !== true ? "" : this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`) ? "You cancelled the stop of this position, so none is placed for these shares either. To have it trailed again: Risk Guardian, on the Positions page." : !this._state().enabled ? "The Trading switch is OFF, so no stop can be placed from here. Protect the position in Kite." : "";
+    if (barred) return this.notice({ level: "warn", symbol: e.symbol, title: `${e.symbol}: filled, no stop is placed`, text: `${quantity} filled${at}. ${barred}` });
     // 1 Jan 2027: a trailing stop follows by itself: no second press is asked for, and no alarm is raised for the second it takes
     if (!e.auto && this.guardianTrails && this.guardianTrails() === true) return this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, its trailing stop is being placed`, text: `${quantity} filled${at}. The server works out the stop from the way this stock moves and sends it now; you are told if it could not be placed.` });
     if (e.auto) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, your stop is being placed`, text: `${quantity} filled${at}. Your stop at ₹${at0} is on its way to the exchange: you are told the moment it rests there, or if it could not be placed.` });
@@ -2340,7 +2343,13 @@ class TradingService {
     if (input.quantity !== undefined && input.quantity !== "") {
       const q = num(input.quantity);
       // an order already larger than the limit (a stop for a big position) may keep its size or be made smaller (audit L16)
-      const most = q > this._state().maxQty ? Math.max(this._state().maxQty, Number((await this.orders().catch(() => [])).find((/** @type {KiteOrder} */ x) => x.id === String(id))?.quantity) || 0) : this._state().maxQty;
+      let most = this._state().maxQty;
+      if (q > most) {
+        const o = (await this.orders().catch(() => [])).find((/** @type {KiteOrder} */ x) => x.id === String(id));
+        // 1 Jan 2027: and one that only closes what is held may grow with it, as it may be placed for all of it: the stop of a position added
+        // to stayed at its first size, and the shares above it had none
+        most = Math.max(most, Number(o && o.quantity) || 0, o && (await this._reduces({ exchange: o.exchange, symbol: o.symbol, product: o.product, side: o.side, quantity: q })) ? q : 0);
+      }
       if (!(Number.isInteger(q) && q >= 1 && q <= most)) throw new TradingError(`The quantity must be a whole number from 1 to your limit of ${this._state().maxQty}.`);
       form.quantity = String(q);
     }
@@ -3129,7 +3138,7 @@ class TradingService {
             .filter((o) => !held || !typed(o) || this._pendingOf(o) > held || (guarded && !this._isStop(o)))
             .sort((a, b) => rank(b) - rank(a)); // a typed target beside a stop, then resting stops, then working exits
           for (const o of ours) {
-            if (excess <= 0) break;
+            if (excess <= 0 || this._maySweep()) break; // switched OFF by hand meanwhile: nothing more is sent
             const pend = this._pendingOf(o);
             const variety = o.variety || "regular";
             const why = held ? `${symbol}: ${held} held, the closing orders came to ${held + excess}` : `${symbol}: the position is closed`;
@@ -3155,6 +3164,11 @@ class TradingService {
     if (out.cut.length) this.log.warn(`[trading] closing rule: ${out.cut.map((/** @type {Cut} */ c) => `${c.symbol} ${c.kind === "cancel" ? "cancelled" : `cut to ${c.quantity}`} ${c.id}`).join("; ")}`);
     if (out.failed.length) this.log.error(`[trading] closing rule: could not withdraw ${out.failed.map((f) => `${f.symbol} ${f.id} (${f.error})`).join("; ")} — check Kite`);
     return out;
+  }
+
+  /** Would the clean-up of a closed trade act now? */
+  tidies() {
+    return this._maySweep() === "" && this._state().cancelOnClose !== false;
   }
 
   /** Why nothing may be withdrawn by this server's own clock now; "" when it may. */

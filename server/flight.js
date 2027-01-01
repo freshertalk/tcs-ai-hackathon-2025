@@ -564,11 +564,11 @@ class FlightDeck extends EventEmitter {
     if (ch.kind === "target" && !ch.after && st.notify && this.notifier) {
       const msg = this.voice.say(
         [
-          `🎯 *${slot.symbol}: AI target ${ch.n} reached, ${rs(ch.price)}*`,
+          `🔔 *AI TARGET ${ch.n} REACHED · ${slot.symbol}* · ${rs(ch.price)}`,
           `${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})`,
           `The plan was to take profit here${t ? ` (${t.label})` : ""}. The coach says ${a.word}; stop ${rs(a.stop)}.`,
         ],
-        { warm: "target", note: "a reminder, nothing was traded" }
+        { note: "reminder only, no order sent" }
       );
       Promise.resolve()
         .then(() => /** @type {Sender} */ (this.notifier).send(msg, "risk"))
@@ -589,8 +589,8 @@ class FlightDeck extends EventEmitter {
     if (a.state === "exit-now" && st.notify && this.notifier && now - slot.notifiedAt > 10 * 60000) {
       slot.notifiedAt = now;
       const text = this.voice.say(
-        [`🚨 *EXIT NOW: ${slot.symbol}* ${slot.side} ${slot.qty}`, `Now ${rs(a.metrics.last)}, entry ${rs(slot.avg)} (${signed(a.metrics.pnl)}) · stop ${rs(a.stop)}`, a.reasons.exit[0] || "", `Exit: ${a.exit.note}`],
-        { note: "the exit coach's reading, nothing was traded" }
+        [`🛑 *EXIT SIGNAL · ${slot.symbol}* (${slot.side} ${slot.qty})`, `Now ${rs(a.metrics.last)}, entry ${rs(slot.avg)} (${signed(a.metrics.pnl)}) · stop ${rs(a.stop)}`, a.reasons.exit[0] || "", `Exit: ${a.exit.note}`],
+        { note: "exit coach's reading, no order sent" }
       );
       Promise.resolve()
         .then(() => /** @type {Sender} */ (this.notifier).send(text, "risk"))

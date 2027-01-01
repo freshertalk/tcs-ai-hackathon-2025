@@ -45,11 +45,25 @@ by DrishtiAI, and with no reason from Zerodha that points elsewhere, is the owne
 - **Limits.** Delivery stops in Live mode (GTT) are not covered by this rule. A cancel made while the server is down and with the day's
   order book unreadable is seen when the book is read.
 
+### An order that is accepted and then rejected (`_lateRefusals`)
+
+Zerodha takes an order and may reject it a moment later, and then no call fails. Such a stop or exit counts as a refusal: it is told with
+Zerodha's reason, tried again with growing gaps (a stop: about a minute of quick tries, then four a minute; an exit: 1, 2, 5, then 15 seconds)
+and never shown as standing. "Closed by the engine" is said once the position is gone; until then, "an exit was sent".
+
+More rules of the same kind:
+
+- A closing order that waits at the circuit limit of a locked stock is left in its place in the queue, the circuit guard's and the owner's own.
+- An order that only closes may be as large as the position, also above the limit of one order, when it is placed and when it is changed.
+- A stop the owner cancelled stays cancelled over a change of the Guardian's mode and over the Kill Switch, for the same position.
+- When the Guardian reduces or cancels a stop order of the owner's own, because the stops came to more than is held, it says so.
+
 ## 2. What is left after a close (`server/trading/closedtrade.js`)
 
 On every fill, again 1.2 seconds later, and by the clock. A trade is over when both of Zerodha's books say nothing is held. Orders that waited
 while it was open, or were placed before the closing fill, are cancelled, whoever placed them; one placed afterwards is a new trade. It only
-cancels. Not while Trading is OFF by hand, nor with its own switch off.
+cancels. Not while Trading is OFF by hand (looked at before every single cancel), nor with its own switch off. An exit the owner has asked for
+is finished even when the switch goes OFF after its stop was withdrawn: stopping there would leave the position with neither.
 
 ## 3. Controls (`server/trading/controls.js`, `src/admin/controls/`)
 

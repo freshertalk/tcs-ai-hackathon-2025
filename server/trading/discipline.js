@@ -162,25 +162,25 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
     level = "danger";
     title = "Daily stop reached";
     text = `Today is ${signed(pnl)}: the daily stop of ${rs(stop)} (${cfg.stopPct}% of your margin) is reached.`;
-    action = open.length ? "Close what is open and stop trading for today. Tomorrow is a new day." : "Stop trading for today. Tomorrow is a new day.";
+    action = open.length ? "Close the open positions and stop trading for today." : "Stop trading for today.";
   } else if (pnl >= target) {
     state = "target-hit";
     level = "success";
-    title = "Target reached — stop here";
+    title = "Daily target reached";
     text = `Today is ${signed(pnl)}: the target of ${rs(target)} (${cfg.targetPct}% of your margin) is reached.`;
-    action = open.length ? "Book what is open now and stop for the day. More trades now put this gain at risk." : "Stop for the day. Walk away with it.";
+    action = open.length ? "Book the open positions and stop for the day. Further trades put this gain at risk." : "Stop trading for today: the plan is complete.";
   } else if (protecting && pnl <= 0) {
     state = "red-after-green";
     level = "danger";
-    title = "A green day has turned red";
-    text = `You were up ${rs(rec.peak)} today and are now ${signed(pnl)}.`;
-    action = "Stop now. Do not try to win it back today — that is how the principal goes.";
+    title = "Day P&L moved from profit to loss";
+    text = `Today's best was ${signed(rec.peak)}; now ${signed(pnl)}.`;
+    action = "Stop trading for today. Do not trade to recover the loss.";
   } else if (protecting && pnl < Number(floor)) {
     state = "giveback";
     level = "warning";
-    title = `You have given back ${gaveBackPct}% of today's best`;
+    title = `Day profit is down ${gaveBackPct}% from its best`;
     text = `Today's best was ${signed(rec.peak)}; now ${signed(pnl)}. Keep at least ${rs(Number(floor))} (${cfg.keepPct}% of the best).`;
-    action = open.length ? "Book profits or tighten every stop now. Waiting for more is the habit that costs you." : "No more new trades today: keep what is left.";
+    action = open.length ? "Book profit or tighten every stop now." : "No new trades today.";
   } else if (pnl >= 0.8 * target) {
     state = "near-target";
     level = "warning";
@@ -258,8 +258,8 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
       const key = state === "near-target" && rec.peak >= target ? "target-slip" : state;
       if (!rec.last[key] || open.length) raise(key, { kind: state, level, title, text: `${text} ${action}` });
     }
-    if (collecting) raise("collect", { kind: "collect", level: "success", title: "Collect your profit", text: `Today is ${signed(pnl)} with ${open.length} position${open.length === 1 ? "" : "s"} still open. It is yours only after you exit.` });
-    for (const a of posAlerts) raise(`pos:${a.key}`, { kind: "position-giveback", level: "warning", title: `${a.symbol} is giving back its gain`, text: a.text, symbol: a.symbol });
+    if (collecting) raise("collect", { kind: "collect", level: "success", title: "Profit available to book", text: `Day P&L is ${signed(pnl)} with ${open.length} position${open.length === 1 ? "" : "s"} open. It is not realised until ${open.length === 1 ? "it is" : "they are"} closed.` });
+    for (const a of posAlerts) raise(`pos:${a.key}`, { kind: "position-giveback", level: "warning", title: `${a.symbol}: profit is falling from its best`, text: a.text, symbol: a.symbol });
     // a condition that cleared may raise again later as if new: not sooner than a repeat would come (31 Dec 2026: a P&L hovering at a
     // line cleared and raised it every 15 seconds, 61 messages in half an hour where six were meant)
     const holding = new Set([state, ...(collecting ? ["collect"] : []), ...posAlerts.map((a) => `pos:${a.key}`)]);

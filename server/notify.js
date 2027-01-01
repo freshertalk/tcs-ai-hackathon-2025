@@ -1,5 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
+const { sleep } = require("./heal");
 const { Voice, plain } = require("./messages"); // the words of every message (1 Jan 2027)
 // Notifications that reach the owner when no page is open: a Telegram bot.
 //
@@ -30,7 +31,8 @@ class Notifier {
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
-    this.voice = new Voice({ now, docs });
+    this.voice = new Voice({ now });
+    /** @type {number[]} */ this.waits = [3000, 20000]; // a message Telegram did not take is tried again after these
     this.callsProven = () => false; // set by the app: are the live calls proven after costs?
   }
 
@@ -103,11 +105,12 @@ class Notifier {
   /** Send one message. Quietly does nothing when it is not set up, or that kind is switched off. */
   /**
    * @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time
+   * @param tries how often it was tried before
    * @returns {Promise<{ sent: boolean, reason?: string }>}
    */
-  async send(/** @type {string} */ said, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean }} */ { again = false } = {}) {
+  async send(/** @type {string} */ said, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean, tries?: number }} */ { again = false, tries = 0 } = {}) {
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
-    const text = kind === "test" || again || !this.reaches() || (KINDS.includes(kind) && !this.on(kind)) ? String(said) : this.voice.greeted(String(said));
+    const text = String(said);
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
     if (typeof (/** @type {Also} */ (this).also) === "function" && kind !== "test" && !again) Promise.resolve().then(() => /** @type {Required<Also>} */ (/** @type {unknown} */ (this)).also(text, kind)).catch(() => {});
     const d = this._load();
@@ -122,7 +125,7 @@ class Notifier {
         signal: AbortSignal.timeout(10000), // a phone note never holds the price alerts up for minutes
       });
       const j = await res.json().catch(() => null);
-      if (!res.ok || !j || !j.ok) throw new Error((j && j.description) || `Telegram answered ${res.status}`);
+      if (!res.ok || !j || !j.ok) throw Object.assign(new Error((j && j.description) || `Telegram answered ${res.status}`), { final: res.status < 500 && res.status !== 429 });
       const d2 = this._load();
       d2.lastSent = new Date(this.now()).toISOString();
       d2.lastError = "";
@@ -133,12 +136,17 @@ class Notifier {
       d2.lastError = String(err && err.message ? err.message : err).replace(token, "…").slice(0, 200);
       this.docs.write(NAME, d2);
       this.log.log(`[notify] Telegram failed: ${d2.lastError}`);
+      // an order, a stop or a guard is not lost to one dropped connection (1 Jan 2027). Not after a timeout: that one may have arrived.
+      // The price alerts are kept and repeated by their own watch (alert-watch.js).
+      if (!err.final && err.name !== "TimeoutError" && kind !== "alerts" && kind !== "test" && tries < this.waits.length) {
+        sleep(this.waits[tries]).then(() => this.send(said, kind, { again: true, tries: tries + 1 })).catch(() => {});
+      }
       return { sent: false, reason: d2.lastError };
     }
   }
 
   async test() {
-    const r = await this.send(`🙏 Jai Shri Ram! ${BRAND.name} can reach you here.\nYour orders, stops, profits and losses, price alerts, guards and the 3:45 PM report arrive in this chat: the fact first, in a few lines.\nWishing you calm and disciplined trading.`, "test");
+    const r = await this.send(this.voice.say(["✅ *TEST MESSAGE · Telegram is connected*", "Order executions, stop-loss updates, results, price alerts, risk notices and the 3:45 PM day report are sent to this chat."]), "test");
     if (!r.sent) throw new NotifyError(r.reason === "not_configured" ? "Save the bot token and the chat id first." : `Telegram did not accept it: ${r.reason}`, "failed", 502);
     return this.status();
   }

@@ -205,7 +205,7 @@ export function GoalBanner({ goal, onOpen }) {
   const until = snooze[key];
   const visible = show && !(until && Date.now() < until);
   const dayLevel = Boolean(goal) && goal.state !== "ok" && goal.state !== "protect";
-  const head = !goal ? "" : dayLevel ? goal.title : pos.length === 1 ? `${pos[0].symbol} is giving back its gain` : `${pos.length} positions are giving back their gains`;
+  const head = !goal ? "" : dayLevel ? goal.title : pos.length === 1 ? `${pos[0].symbol}: profit is falling from its best` : `${pos.length} positions: profit is falling from its best`;
   const body = !goal ? "" : dayLevel ? `${goal.text} ${goal.action}${pos.length ? ` Also: ${pos.map((p) => p.text).join(" ")}` : ""}` : pos.map((p) => p.text).join(" ");
   const t = dayLevel ? toneOf(goal) : "warning";
   const repeatMs = ((goal && goal.config && goal.config.repeatMin) || 10) * 60000;

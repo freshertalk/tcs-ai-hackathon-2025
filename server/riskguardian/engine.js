@@ -378,8 +378,8 @@ class RiskGuardian extends EventEmitter {
       this._saveSettings(by);
     }
     for (const tr of this.trackers.values()) tr.closing = null;
+    this._saved = this._wishes(); // what the owner decided about a position's stop holds in every mode
     this.trackers.clear(); // each mode starts from what Zerodha shows, not from the other mode's notes
-    this._saved = new Map();
     // 6 Dec 2026: the cleared notes are written at once — left on disk, a restart days later picked old trails up again
     this._persist(this.now(), true);
     // the look in flight did not finish in time: whatever it still sends is added to the list of stops left at Zerodha
@@ -600,7 +600,8 @@ class RiskGuardian extends EventEmitter {
     }
     if (!env.canSend && env.mode === "trail") {
       // said once for each position, not every minute: with the switch OFF nothing here sends, and the owner knows why
-      if (!tr.offSaid) this._say(tr, { level: "warn", title: `${tr.symbol}: no trailing stop, the Trading switch is OFF`, text: "A trailing stop is placed for this position the moment the Trading switch is ON (Controls, on the home page). Until then protect it in Kite.", key: "trail-off", force: true });
+      const rests = tr.cover && tr.cover.covered > 0 ? tr.cover.stop : null;
+      if (!tr.offSaid) this._say(tr, { level: "warn", title: rests ? `${tr.symbol}: its stop is not trailed, the Trading switch is OFF` : `${tr.symbol}: no trailing stop, the Trading switch is OFF`, text: rests ? `The stop at ${rs(rests)} stays at Zerodha and still protects. It is trailed again when the Trading switch is ON (Controls, on the home page).` : "A trailing stop is placed for this position the moment the Trading switch is ON (Controls, on the home page). Until then protect it in Kite.", key: "trail-off", force: true });
       tr.offSaid = true;
       return { ok: false, blocked: true };
     }
@@ -1175,8 +1176,8 @@ class RiskGuardian extends EventEmitter {
     // same entry and the same size. A note left from a trade that closed while the server was down was laid over a new trade
     // in the same stock — its stop stood above the new price and the new position was sold at once.
     const tol = Math.max(0.01, Math.abs(p.average) * 0.0001);
-    const same = saved && saved.state && (saved.day === day || V.carries(p.product)) && M.num(saved.state.entry) && Math.abs(saved.state.entry - p.average) <= tol && saved.state.qty === qty;
-    if (saved && saved.side === side && saved.state && !same) {
+    const same = saved && !saved.wish && saved.state && (saved.day === day || V.carries(p.product)) && M.num(saved.state.entry) && Math.abs(saved.state.entry - p.average) <= tol && saved.state.qty === qty;
+    if (saved && !saved.wish && saved.side === side && saved.state && !same) {
       this._audit("not-restored", { key, symbol: p.symbol, saved: { day: saved.day || null, entry: saved.state.entry, qty: saved.state.qty }, now: { entry: p.average, qty }, why: "the remembered trail belongs to another trade (another day, entry or size): a fresh trail starts from this position" });
       // the GTT the engine placed is still known as its own (it is never loosened from here, and goes when the position does)
       if (saved.gmem && saved.gmem.gtt) tr.gmem = { ...tr.gmem, gtt: saved.gmem.gtt, sentAt: saved.gmem.sentAt || 0 };
@@ -1249,7 +1250,7 @@ class RiskGuardian extends EventEmitter {
     const qty = Math.abs(p.quantity);
     const feed = await this.feeds.read({ key, exchange: p.exchange, symbol: p.symbol, product: p.product, quantity: p.quantity, average: p.average, last: p.last, readAt: now, entryAt: tr.entryAt });
     tr.last = /** @type {number} */ (feed.last);
-    tr.feed = { stale: feed.stale, age: Number.isFinite(feed.age) ? feed.age : null, tick: feed.tick, tickFrom: feed.tickFrom, lot: feed.lot, kind: feed.kind, source: feed.source, bid: feed.bid, ask: feed.ask, squareOffAt: feed.squareOffAt, minutesLeft: feed.minutesLeft };
+    tr.feed = { stale: feed.stale, age: Number.isFinite(feed.age) ? feed.age : null, tick: feed.tick, tickFrom: feed.tickFrom, lot: feed.lot, kind: feed.kind, source: feed.source, bid: feed.bid, ask: feed.ask, squareOffAt: feed.squareOffAt, minutesLeft: feed.minutesLeft, lowerCircuit: feed.lowerCircuit, upperCircuit: feed.upperCircuit };
     const pf = this.paramsFor(p);
     tr.params = pf.params;
     tr.paramsFrom = pf.from;
@@ -1321,6 +1322,7 @@ class RiskGuardian extends EventEmitter {
         }
       }
     }
+    if (!paper) this._lateRefusals(tr, env, now);
     if (!paper) this._ownerCancelled(tr, env.orders.filter((o) => o.exchange === p.exchange && o.symbol === p.symbol && o.product === p.product), now);
     if (only && !tr.waived) this._ownStop(tr, env.orders);
     const held = paper ? tr.paper.qty : qty;
@@ -1331,7 +1333,7 @@ class RiskGuardian extends EventEmitter {
     }
 
     // "trail" never closes a position because a stop was refused: it goes on trying, says so, and closes only when the price passes the stop
-    const cfg = { unprotectedSecs: only ? Infinity : s.engine.unprotectedSecs, moveAll: only, stuckSecs: s.engine.stuckSecs, minImproveTicks: s.engine.minImproveTicks, minImprovePct: s.engine.minImprovePct, minGapMs: s.engine.minGapSecs * 1000, tick: feed.tick, slice: tr.slice };
+    const cfg = { unprotectedSecs: only ? Infinity : s.engine.unprotectedSecs, moveAll: only, stuckSecs: s.engine.stuckSecs, minImproveTicks: s.engine.minImproveTicks, minImprovePct: s.engine.minImprovePct, minGapMs: s.engine.minGapSecs * 1000, tick: feed.tick, slice: tr.slice, queued: (/** @type {{ side: string, type: string, price?: number }} */ o) => this._queued(/** @type {Tracker} */ (tr), o) };
     /** @type {Act[]} */ const actions = [];
     const through = !feed.stale && T.hit(tr.state, /** @type {number} */ (feed.last));
     if (through && tr.hitSince === null) tr.hitSince = now;
@@ -1540,6 +1542,55 @@ class RiskGuardian extends EventEmitter {
     return h;
   }
 
+  /**
+   * 1 Jan 2027: an order Zerodha accepts can be REJECTED a moment later (its risk checks, the exchange), and then no call fails. Such a stop
+   * was placed again at every look, without a word and shown as standing; such an exit was sent again twice a second, each time with "closed
+   * by the engine" on the phone. Both now count as the refusals they are: said with Zerodha's reason, and tried again with growing gaps.
+   */
+  _lateRefusals(/** @type {Tracker} */ tr, /** @type {Env} */ env, /** @type {number} */ now) {
+    const gone = (/** @type {string} */ id) => env.orders.find((o) => String(o.id) === String(id) && o.status === "REJECTED" && !(Number(o.filled) > 0));
+    const said = (/** @type {CopyRow} */ o) => (o.message ? `${String(o.message).replace(/[.\s]+$/, "")}.` : "Zerodha gave no reason.");
+    for (const id of tr.exitIds || []) {
+      const o = gone(id);
+      if (!o) continue;
+      const why = said(o);
+      tr.exitIds = (tr.exitIds || []).filter((x) => x !== id);
+      this._exitFailed(tr, now);
+      this._audit("exit-rejected", { key: tr.key, symbol: tr.symbol, id, tries: tr.exitFails, error: String(o.message || "") });
+      this._say(tr, { level: "danger", title: `${tr.symbol}: the exit was REJECTED, still open`, text: `${why} The position is still open and the exit is tried again. Close it in Kite.`, key: "exit-refused" });
+    }
+    for (const id of tr.mem.ours) {
+      const o = (tr.rejected || []).includes(id) ? null : gone(id);
+      if (!o) continue;
+      const why = said(o);
+      tr.rejected = [...(tr.rejected || []), id].slice(-50);
+      tr.mem = PL.settle(tr.mem, { kind: "place" }, { ok: false, now });
+      this._audit("stop-rejected", { key: tr.key, symbol: tr.symbol, id, tries: tr.mem.failures, error: String(o.message || "") });
+      if (!tr.waived) this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was REJECTED`, text: `${why} No stop rests at Zerodha for this position. Attempt ${tr.mem.failures}; it is tried again, and this server watches the price itself. Check Kite.`, key: tr.mem.failures >= 2 ? "stop-refused-again" : "stop-refused" });
+    }
+  }
+
+  /** An exit that did not go: the first tries follow at once, then the gaps grow (171 orders and as many messages in two minutes, 1 Jan 2027). */
+  _exitFailed(/** @type {Tracker} */ tr, /** @type {number} */ now) {
+    tr.exitFails = now - (tr.exitRetryAt || 0) > 60000 ? 1 : (tr.exitFails || 0) + 1; // another exit, much later, starts afresh
+    tr.exitRetryAt = now + (tr.exitFails > 20 ? 15000 : [0, 0, 1000, 2000, 5000][Math.min(tr.exitFails - 1, 4)]);
+  }
+
+  /**
+   * Does this closing order already wait at the best price there is, the circuit limit itself? Nothing sent in its place can fill sooner; it
+   * only goes to the end of the queue (docs/architecture/68). 1 Jan 2027: this engine withdrew the circuit guard's exit every few seconds.
+   */
+  _queued(/** @type {Tracker} */ tr, /** @type {{ side: string, type: string, price?: number }} */ o) {
+    const f = tr.feed;
+    if (!f) return false;
+    const sell = o.side === "SELL";
+    const limit = Number(sell ? f.lowerCircuit : f.upperCircuit);
+    if (!(limit > 0)) return false;
+    const half = (f.tick > 0 ? f.tick : 0.05) / 2;
+    const at = (/** @type {number} */ x) => x > 0 && (sell ? x <= limit + half : x >= limit - half);
+    return Number(o.price) > 0 ? at(Number(o.price)) : (o.type === "MARKET" || o.type === "SL-M") && at(Number(tr.last));
+  }
+
   /** In Paper the planner sees the real order book as the engine WOULD have left it, plus the pretend orders. */
   _overlay(/** @type {Tracker} */ tr, /** @type {CopyRow[]} */ orders) {
     const over = tr.paper.over;
@@ -1601,6 +1652,8 @@ class RiskGuardian extends EventEmitter {
       }
       const r = await this._do(tr, a, env);
       if (r.ok && a.kind === "cancel") gone.add(/** @type {string} */ (a.id));
+      // an order of the owner's own is not changed in silence
+      if (r.ok && a.trim && env.mode !== "paper") this._say(tr, { level: "warn", title: `${tr.symbol}: your own stop order was ${a.kind === "cancel" ? "cancelled" : "reduced"}`, text: `The stop orders came to more than the ${Math.abs(pos.quantity)} held. ${a.kind === "cancel" ? `Order ${a.id} was cancelled` : `Order ${a.id} is now for ${a.quantity}`}, so that a stop cannot open a position the other way.`, key: `trim-${a.id}` });
       if (r.ok && tr.cover) {
         const c = tr.cover;
         if (a.kind === "place") tr.cover = { ...c, covered: Math.min(c.qty, c.covered + /** @type {number} */ (a.quantity)), stop: c.stop === null ? /** @type {number} */ (a.trigger) : c.stop, by: c.by === "yours" || c.by === "both" ? "both" : "ours" };
@@ -1672,6 +1725,7 @@ class RiskGuardian extends EventEmitter {
         // is refused, the stop and the exit after the deadline alike — so the owner is told to protect the position in Kite.
         if (a.kind === "place" && ipRefused(/** @type {string} */ (r.error))) this._say(tr, { level: "danger", title: `${tr.symbol}: the stop was refused (server address not allowed)`, text: `${r.error} Until this server's address is on the Kite app's IP whitelist (developers.kite.trade), Zerodha refuses every order from here: no stop can be placed and the exit after ${s.engine.unprotectedSecs} seconds is refused too. Protect this position in Kite yourself.`, key: "stop-refused" });
         else if (a.kind === "place") this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was refused`, text: `${r.error || "No answer."} Attempt ${tr.mem.failures}; trying again. ${env.mode === "trail" ? "Until one rests at Zerodha this server watches the price itself and closes the position if it passes the stop. Check Kite." : `If it is still unprotected after ${s.engine.unprotectedSecs} seconds the position is closed.`}`, key: tr.mem.failures >= 2 ? "stop-refused-again" : "stop-refused" });
+        else if (a.kind === "modify" && a.quantity) this._say(tr, { level: "danger", title: `${tr.symbol}: the stop does not cover all the shares`, text: `${r.error || "No answer."} The stop could not be changed to ${a.quantity} shares. It is tried again, and this server watches the price itself. Check Kite.`, key: "stop-short" });
         if (a.kind === "cancel") this._say(tr, { level: "danger", title: `${tr.symbol}: a stop could not be cancelled`, text: `${r.error || "No answer."} Order ${a.id} may still be resting at Zerodha. Check Kite: a stop left behind can open a new position.`, key: "cancel-failed" });
         break; // what follows depended on this one
       }
@@ -1734,7 +1788,7 @@ class RiskGuardian extends EventEmitter {
     } else if (!paper && working.length) {
       // a closing order is already in the market (ours a moment ago, a stop that fired, the owner's own): it gets a few seconds
       if (!tr.waitSince) tr.waitSince = now;
-      const old = working.filter((o) => now - Number(tr.waitSince) >= this.settings().engine.stuckSecs * 1000 || (tr.mem.triggeredAt[o.id] !== undefined && now - tr.mem.triggeredAt[o.id] >= this.settings().engine.stuckSecs * 1000));
+      const old = working.filter((o) => !this._queued(tr, o)).filter((o) => now - Number(tr.waitSince) >= this.settings().engine.stuckSecs * 1000 || (tr.mem.triggeredAt[o.id] !== undefined && now - tr.mem.triggeredAt[o.id] >= this.settings().engine.stuckSecs * 1000));
       for (const o of old) await this._do(tr, { kind: "cancel", id: o.id, variety: o.variety || "regular", why: "a closing order that is not filling is withdrawn before another is sent" }, env);
       return false;
     }
@@ -1792,20 +1846,24 @@ class RiskGuardian extends EventEmitter {
           tr.slice = Math.max(lot, Math.floor(q / 2 / lot) * lot);
           continue;
         }
-        // 1 Jan 2027: the first tries follow at once; then a second, two and five between them (171 orders and as many messages in two minutes)
-        tr.exitFails = now - (tr.exitRetryAt || 0) > 60000 ? 1 : (tr.exitFails || 0) + 1; // another exit, much later, starts afresh
-        tr.exitRetryAt = now + [0, 0, 1000, 2000, 5000][Math.min(tr.exitFails - 1, 4)];
+        this._exitFailed(tr, now);
         this._say(tr, { level: "danger", title: `${tr.symbol}: the exit was refused`, text: `${r.error || "No answer."} ${a.why} — the position is still open. Close it in Kite.`, key: "exit-refused" });
         break;
       }
       sent = true;
-      tr.exitFails = 0;
       if (r.orderId) sentIds.push(String(r.orderId));
       left -= q;
     }
     if (sent) {
       tr.exitAt = now;
-      if (a.critical || a.how === "through") this._say(tr, { level: "danger", title: `${tr.symbol}: closed by the engine`, text: `${a.why}.${paper ? " (Paper: nothing was sent.)" : ""}`, key: `exit-${a.how || "critical"}`, force: true });
+      tr.exitIds = [...(tr.exitIds || []), ...sentIds].slice(-20);
+      const engines = a.critical || a.how === "through";
+      // sent is not filled: "closed" is said when the position is gone (_gone), and a repeat after a rejection is not news
+      if (engines && paper) this._say(tr, { level: "danger", title: `${tr.symbol}: closed by the engine`, text: `${a.why}. (Paper: nothing was sent.)`, key: `exit-${a.how || "critical"}`, force: true });
+      else if (engines && !tr.exitWhy) {
+        tr.exitWhy = a.why;
+        this._say(tr, { level: "danger", title: `${tr.symbol}: an exit was sent by the engine`, text: `${a.why}. Sent at the market price.`, key: `exit-${a.how || "critical"}`, force: true });
+      }
     }
     return sent && left === 0;
   }
@@ -1879,7 +1937,9 @@ class RiskGuardian extends EventEmitter {
         clean = false;
         tr.cancelFails = (tr.cancelFails || 0) + 1;
         // 6 Dec 2026: standing by (another server sends) or halted (the Kill Switch, a mode change) is not a stop left behind
-        if (!r.held && !r.halted) this._say(tr, { level: "danger", title: `${tr.symbol}: a stop is still resting after the position closed`, text: `${r.error || "It could not be cancelled yet."} Cancel order ${a.id} in Kite now: if it triggers it opens a new position.`, key: "leftover" });
+        // after the schedule's OFF the clean-up of a closed trade still cancels it, a moment later: only what stays is said (1 Jan 2027)
+        const tidied = r.blocked && Number(tr.cancelFails) < 4 && typeof this.trading.tidies === "function" && this.trading.tidies();
+        if (!r.held && !r.halted && !tidied) this._say(tr, { level: "danger", title: `${tr.symbol}: a stop is still resting after the position closed`, text: `${r.error || "It could not be cancelled yet."} Cancel order ${a.id} in Kite now: if it triggers it opens a new position.`, key: "leftover" });
         if (r.halted || r.standby) break;
       } else if (a.kind === "gtt-delete") tr.gmem.gtt = null;
     }
@@ -1891,6 +1951,7 @@ class RiskGuardian extends EventEmitter {
     }
     // 6 Dec 2026: the server standing by does not write the trade (the one holding the lease does), nor a trade of an earlier day
     if (env.leased !== false && !tr.noRecord) this._record(tr, row, now, env);
+    if (tr.exitWhy && (tr.exitIds || []).length) this._say(tr, { level: "ok", title: `${tr.symbol}: closed by the engine`, text: `${tr.exitWhy}.`, key: "exit-done", force: true });
     this.feeds.forget(tr.key);
     this.trackers.delete(tr.key);
     this._audit("closed", { key: tr.key, symbol: tr.symbol, quantity: tr.qty, why: actions.length ? "the position is closed: what guarded it was withdrawn" : "the position is closed: nothing was left resting" });
@@ -2256,6 +2317,7 @@ class RiskGuardian extends EventEmitter {
     const stays = s.mode === "trail";
     this._settings = { ...s, mode: stays ? "trail" : "off" };
     this._saveSettings(by);
+    this._saved = this._wishes();
     this.trackers.clear();
     this._say(null, { level: "danger", title: "Kill Switch pressed", text: `${out.text} ${stays ? "Trailing stops stay on for whatever is still open." : "The Risk Guardian is now Off."}`, key: "kill", force: true });
     this._persist(this.now(), true);
@@ -2437,12 +2499,25 @@ class RiskGuardian extends EventEmitter {
     if (!force && now - this._savedAt < 1500) return;
     this._savedAt = now;
     try {
-      const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, paper: t.paper, outSeen: t.outSeen, waived: t.waived || null, forgiven: t.forgiven || [] }));
+      const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, paper: t.paper, outSeen: t.outSeen, waived: t.waived || null, forgiven: t.forgiven || [] })).concat(/** @type {any[]} */ ([...(this._saved || new Map()).values()].filter((t) => t && t.wish && !this.trackers.has(t.key))));
       /** @type {Partial<NonNullable<typeof this.dayRec>>} */ const { fresh, ...day } = this.dayRec || {};
       this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : this._savedDay || null, capital: this._capital, capitalGood: this._capitalGood || null });
     } catch (err) {
       this.log.error("[risk guardian] the state could not be saved:", err && err.message ? err.message : err);
     }
+  }
+
+  /**
+   * 1 Jan 2027: a stop the owner cancelled stays cancelled for as long as the position is open, also over a change of mode or the Kill Switch:
+   * the rest of a position's notes goes, and a fresh trail began with a new stop.
+   * @returns {Map<string, ReadTracker>}
+   */
+  _wishes() {
+    const day = M.istDay(this.now());
+    /** @type {Map<string, ReadTracker>} */ const keep = new Map();
+    for (const [k, t] of this._saved || []) if (t && t.waived && t.day === day && !this.trackers.has(k)) keep.set(k, { ...t, wish: true });
+    for (const t of this.trackers.values()) if (t.waived) keep.set(t.key, { key: t.key, day, side: t.side, outSeen: t.outSeen, waived: t.waived, forgiven: t.forgiven || [], wish: true, state: { qty: t.qty } });
+    return keep;
   }
 
   /** Once, before anything else is done after a start: what was known is read back, to be checked against the broker. */
@@ -2558,7 +2633,7 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["defaults"]>} StateDefaults */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["health"]>} StateHealth */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_overlay"]>>[number]} OverlayRow */
-/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number }} Tracker */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number, exitIds?: string[], exitWhy?: string, rejected?: string[] }} Tracker */
 /** @typedef {import("./trail").State} State */
 /** @typedef {import("./plan").Memory} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger?: number, side?: string, known?: string[] }} Unsure */
@@ -2619,6 +2694,6 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {{ exchange: string, symbol: string, product: string, multiplier?: number }} InstrumentRow */
 /** @typedef {{ accepted: boolean, at: number | string | null, reasons: string[], trades: number | null }} Calibrated what the calibration said of this stock */
 /** @typedef {{ quality: string, sessions: number | null, asOf: number | string | null, pullbacks: number | null }} TrackerProfile */
-/** @typedef {{ stale: boolean, age: number | null, tick: number, tickFrom: string, lot: number, kind: string, source: string, bid: number | null, ask: number | null, squareOffAt: number, minutesLeft: number }} TrackerFeed */
+/** @typedef {{ stale: boolean, age: number | null, tick: number, tickFrom: string, lot: number, kind: string, source: string, bid: number | null, ask: number | null, squareOffAt: number, minutesLeft: number, lowerCircuit?: number | null, upperCircuit?: number | null }} TrackerFeed */
 /** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type?: string, price?: number | null, trigger?: number | null, refPrice?: number | null }} AskOrder the order a person asks to place */
 /** @typedef {import("../types/trading").Trade} Fill2 one fill at the broker */

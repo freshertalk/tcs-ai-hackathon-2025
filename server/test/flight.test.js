@@ -228,8 +228,8 @@ test("every tick is a look (at most four a second); a change to EXIT NOW is reco
   await new Promise((r) => setImmediate(r)); // the message leaves on the next turn of the loop
   assert.equal(sent.length, 1);
   assert.equal(sent[0].kind, "risk");
-  assert.match(sent[0].text, /EXIT NOW: SBIN\* long 100/);
-  assert.match(sent[0].text, /nothing was traded/);
+  assert.match(sent[0].text, /EXIT SIGNAL · SBIN\* \(long 100\)/);
+  assert.match(sent[0].text, /no order sent/);
   const ev = slot.flight.events.filter((e) => e.kind === "signal");
   assert.equal(ev[ev.length - 1].state, "exit-now");
   clock.ms += 5000;
@@ -576,8 +576,8 @@ test("the AI Engine researches the exit levels from the desk's map; only what pa
   assert.equal(ev.length, 1);
   assert.match(ev[0].text, /The AI's target 1 ₹102\.60 is reached .*the plan was to take profit here/);
   await new Promise((r) => setImmediate(r));
-  assert.equal(sent.filter((m) => /AI target 1 reached/.test(m.text)).length, 1);
-  assert.match(sent[0].text, /nothing was traded/);
+  assert.equal(sent.filter((m) => /AI TARGET 1 REACHED/.test(m.text)).length, 1);
+  assert.match(sent[0].text, /no order sent/);
   d._look(surely(slot), { last: 102.7 }, { force: true });
   assert.equal(surely(slot).flight.events.filter((e) => e.kind === "level").length, 1, "told once");
   assert.equal(d._levelsNeed(surely(slot), clock.ms + 1000), "its targets were reached", "now the rest of the trade needs new levels");

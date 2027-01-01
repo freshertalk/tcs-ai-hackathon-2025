@@ -33,20 +33,20 @@ function desk(over = {}) {
 test("bought, protected, locked in, and closed by the trailing stop: one message for each, with the true figures", async () => {
   const d = desk();
   await d.fill("BUY", 10, 800);
-  assert.match(d.sent[0], /Bought 10 SBIN\* at ₹800[\s\S]*No stop at Zerodha yet/);
+  assert.match(d.sent[0], /BUY EXECUTED · SBIN\*\n10 shares at ₹800[\s\S]*No stop-loss at Zerodha yet/);
   await d.stop("SELL", 795);
-  assert.match(d.sent[1], /is protected\*: stop ₹795/);
+  assert.match(d.sent[1], /STOP-LOSS PLACED · SBIN\* · ₹795/);
   await d.stop("SELL", 797);
   assert.equal(d.sent.length, 2, "a stop still under the entry moves in silence");
   await d.stop("SELL", 804);
-  assert.match(d.sent[2], /about ₹40 is locked in/);
+  assert.match(d.sent[2], /about ₹40 secured/);
   await d.stop("SELL", 806);
   assert.equal(d.sent.length, 3, "a minute later: silence");
   d.t += 16 * 60000;
   await d.stop("SELL", 810);
-  assert.match(d.sent[3], /stop moved up to ₹810\*\nAbout ₹100 is locked in now/);
+  assert.match(d.sent[3], /TRAILING STOP RAISED · SBIN\* · ₹810\n.*about ₹100 secured/);
   await d.fill("SELL", 10, 809.5, { type: "SL-M" });
-  assert.match(d.sent[4], /SBIN closed: \+₹\d+\*.*\nTrailing stop hit 10 at ₹809\.5, entry ₹800 · held 16 min\nAfter charges \(estimate\) · \+\d\.\d times the first risk/);
+  assert.match(d.sent[4], /TRAILING STOP EXECUTED · SBIN\* · \*\+₹\d+\*.*\nSold 10 at ₹809\.5 · entry ₹800 · held 16 min\nNet of estimated charges · \+\d\.\d× the initial risk/);
   assert.equal(d.sent.length, 5);
 });
 
@@ -56,18 +56,18 @@ test("a stop that rests before the fill is told goes into the same message", asy
   await d.stop("BUY", 804);
   await d.settle();
   assert.equal(d.sent.length, 1);
-  assert.match(d.sent[0], /Sold short 10 SBIN[\s\S]*Stop ₹804, risk about ₹40/);
+  assert.match(d.sent[0], /SHORT SELL EXECUTED · SBIN[\s\S]*Stop-loss ₹804 · risk about ₹40/);
 });
 
 test("added, part closed, closed: the result is of the whole round trip", async () => {
   const d = desk();
   await d.fill("BUY", 10, 800);
   await d.fill("BUY", 10, 810);
-  assert.match(d.sent[1], /added 10\*, now long 20 at ₹805/);
+  assert.match(d.sent[1], /10 shares at ₹810 · Intraday\nPosition now long 20 at ₹805/);
   await d.fill("SELL", 5, 815);
-  assert.match(d.sent[2], /closed 5, 15 left\*\nAt ₹815 · \+₹\d+ on this part, after charges · still long/);
+  assert.match(d.sent[2], /PART CLOSED · SBIN\* · \+₹\d+\nSold 5 at ₹815 · 15 long remain/);
   await d.fill("SELL", 15, 795);
-  assert.match(d.sent[3], /SBIN closed: −₹1\d\d\*/, "5 × 10 − 15 × 10 = −100, and the charges");
+  assert.match(d.sent[3], /POSITION CLOSED · SBIN\* · \*−₹1\d\d\*/, "5 × 10 − 15 × 10 = −100, and the charges");
 });
 
 test("one order in many pieces, or a list of trades that lags: one message, and only when the figures are there", async () => {
@@ -79,32 +79,32 @@ test("one order in many pieces, or a list of trades that lags: one message, and 
   assert.equal(d.sent.length, 0, "four of ten are in the list");
   d.trades.push({ id: "b", orderId: id, exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", quantity: 6, price: 801, at: "2027-01-04 10:30:01" });
   await d.settle();
-  assert.match(d.sent[0], /Bought 10 SBIN\* at ₹800\.6/);
+  assert.match(d.sent[0], /10 shares at ₹800\.6/);
   // it never comes: said without figures
   await d.fill("SELL", 10, 805, { late: true });
   for (let i = 0; i < 6; i += 1) await d.settle();
-  assert.match(d.sent[1], /your order filled[\s\S]*late/);
+  assert.match(d.sent[1], /ORDER EXECUTED · SBIN[\s\S]*delayed/);
 });
 
 test("more sold than held: closed, and the turn is said loudly", async () => {
   const d = desk();
   await d.fill("BUY", 10, 800);
   await d.fill("SELL", 15, 805);
-  assert.match(d.sent[1], /SBIN closed: \+₹/);
-  assert.match(d.sent[2], /^⚠️ \*SBIN has turned SHORT\*: 5 at ₹805/);
+  assert.match(d.sent[1], /POSITION CLOSED · SBIN\* · \*\+₹/);
+  assert.match(d.sent[2], /^⚠️ \*POSITION REVERSED · SBIN\*\nNow short 5 at ₹805/);
 });
 
 test("shares sold from the demat account are no short sale", async () => {
   const d = desk();
   await d.fill("SELL", 10, 800, { of: { product: "CNC" } });
-  assert.match(d.sent[0], /Sold 10 SBIN from your holdings/);
+  assert.match(d.sent[0], /SELL EXECUTED · SBIN\*\n10 shares at ₹800 · Delivery, from holdings/);
 });
 
 test("a position opened before this was listening: its stop is known from the live book, and its result from the trades", async () => {
   const d = desk();
   d.rows = [{ exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 10, average: 800, overnight: 0 }];
   await d.stop("SELL", 802);
-  assert.match(d.sent[0], /locked in/);
+  assert.match(d.sent[0], /secured/);
 });
 
 test("a refusal is told once; a refused exit is urgent", async () => {
@@ -117,7 +117,7 @@ test("a refusal is told once; a refused exit is urgent", async () => {
   await d.fill("BUY", 10, 800);
   no("r3", "SELL");
   await new Promise((r) => setImmediate(r));
-  assert.match(d.sent[2], /^🛑 \*SBIN: your exit was refused/);
+  assert.match(d.sent[2], /^🛑 \*EXIT ORDER REJECTED · SBIN/);
 });
 
 test("with nobody to tell, nothing is read", async () => {
@@ -132,4 +132,58 @@ test("walk: what was carried into the day has no known cost, and its result is n
   const w = walk([t("a", "SELL", 10, 810)], new Set(["a"]), 10);
   assert.equal(w.after.qty, 0);
   assert.equal(w.trips[0].gross, null);
+});
+
+/* 1 Jan 2027, the second look of the same day: each of these was told wrongly before */
+const piece = (/** @type {any} */ d, /** @type {string} */ id, /** @type {string} */ side, /** @type {number} */ quantity, /** @type {number} */ price) => d.trades.push({ id: `p${d.trades.length}`, orderId: id, exchange: "NSE", symbol: "SBIN", product: "MIS", side, quantity, price, at: "2027-01-04 10:31:00" });
+
+test("an exit that fills in pieces is told for all its shares at their average price, not for the last piece", async () => {
+  const d = desk();
+  await d.fill("BUY", 10, 800);
+  const id = await d.fill("SELL", 10, 810, { late: true });
+  piece(d, id, "SELL", 7, 810);
+  piece(d, id, "SELL", 3, 805);
+  await d.settle();
+  assert.match(d.sent[1], /Sold 10 at ₹808\.5 · entry ₹800/);
+});
+
+test("in and out within three seconds: each side at its own price", async () => {
+  const d = desk();
+  await d.fill("BUY", 10, 800, { hold: true });
+  await d.fill("SELL", 10, 810);
+  assert.equal(d.sent.length, 1);
+  assert.match(d.sent[0], /Sold 10 at ₹810 · entry ₹800/);
+});
+
+test("a stop order that OPENS a position is not taken for the stop of it", async () => {
+  const d = desk();
+  await d.stop("BUY", 805, "b1"); // buy when it breaks above 805
+  await d.fill("BUY", 10, 805.2, { type: "SL-M" });
+  assert.match(d.sent[0], /BUY EXECUTED[\s\S]*No stop-loss at Zerodha yet/);
+});
+
+test("a cancelled stop is not counted on any more, and one put back at once is not told twice", async () => {
+  const d = desk();
+  const gone = (/** @type {string} */ id) => d.notes.order({ order_id: id, status: "CANCELLED", exchange: "NSE", tradingsymbol: "SBIN", product: "MIS", transaction_type: "SELL", order_type: "SL-M", quantity: 10, filled_quantity: 0, trigger_price: 795 });
+  await d.fill("BUY", 10, 800);
+  await d.stop("SELL", 795);
+  gone("s1");
+  await d.stop("SELL", 795, "s2");
+  assert.equal(d.sent.length, 2, "cancelled and placed again within the minute");
+  gone("s2");
+  await d.fill("BUY", 10, 802);
+  assert.match(d.sent[2], /now long 20[\s\S]*No stop-loss at Zerodha yet/);
+  await d.stop("SELL", 796, "s3");
+  assert.match(d.sent[3], /₹796\n.*\n⚠️ It covers 10 of 20 shares/);
+});
+
+test("a refused exit of a position opened before this was listening is urgent too; a refused stop says so", async () => {
+  const d = desk();
+  d.rows = [{ exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 10, average: 800, overnight: 0 }];
+  const no = (/** @type {string} */ id, /** @type {string} */ type) => d.notes.order({ order_id: id, status: "REJECTED", exchange: "NSE", tradingsymbol: "SBIN", product: "MIS", transaction_type: "SELL", order_type: type, quantity: 10, filled_quantity: 0, status_message: type });
+  no("r1", "MARKET");
+  no("r2", "SL-M");
+  await new Promise((r) => setImmediate(r));
+  assert.match(d.sent[0], /^🛑 \*EXIT ORDER REJECTED/);
+  assert.match(d.sent[1], /^🛑 \*STOP-LOSS ORDER REJECTED/);
 });

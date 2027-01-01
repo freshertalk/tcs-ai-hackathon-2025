@@ -1,6 +1,6 @@
 "use strict";
 // What your own orders did, told to your phone (1 Jan 2027): bought or sold short, added, part closed, closed with its profit or loss, the
-// stop that rests, the trailing stop that locks a gain in, an order that was refused. For every order of the account, from DrishtiAI and
+// stop that rests, the trailing stop that secures a gain, an order that was rejected. For every order of the account, from DrishtiAI and
 // from Kite alike: it listens to Zerodha's own order updates and sends nothing to Zerodha.
 //
 //   EXACT        the figures come from Zerodha's list of today's trades, read once when the fills of a stock have been quiet for three
@@ -20,6 +20,7 @@ const QUIET_MS = 3000;
 const TRIES = 5;
 const TRAIL_MS = 15 * 60000;
 const REFUSED_MS = 10 * 60000;
+const BACK_MS = 60000;
 const OVER = new Set(["COMPLETE", "CANCELLED", "REJECTED"]);
 
 /**
@@ -32,10 +33,12 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
   let gross = /** @type {number | null} */ (start ? null : 0);
   /** @type {Trade[]} */ let legs = [];
   let before = /** @type {{ qty: number, avg: number | null } | null} */ (null);
-  /** @type {{ qty: number, gross: number | null, legs: Trade[], avg: number | null, side: string }[]} */ const trips = []; // finished by these orders
+  /** @type {{ qty: number, price: number, gross: number | null, legs: Trade[], avg: number | null, side: string }[]} */ const trips = []; // finished by these orders
+  let [shut, got] = [0, 0]; // what these orders closed of the round trip now open, and what it fetched: one order comes as several trades
+  let [put, paid] = [0, 0]; // and what they opened since the position was last flat
   let done = 0; // shares these orders closed, and what that part made
   let part = /** @type {number | null} */ (0);
-  let [value, count] = [0, 0];
+  let [value, count, closedFor] = [0, 0, 0];
   for (const t of trades) {
     const mine = ids.has(t.orderId);
     if (mine && !before) before = { qty, avg };
@@ -50,6 +53,9 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
       gross = gross === null || made === null ? null : gross + made;
       if (mine) {
         done += n;
+        shut += n;
+        got += n * t.price;
+        closedFor += n * t.price;
         part = part === null || made === null ? null : part + made;
       }
       legs.push({ ...t, quantity: n });
@@ -57,7 +63,8 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
       qty += Math.sign(left) * n;
       left -= Math.sign(left) * n;
       if (!qty) {
-        if (mine) trips.push({ qty: n, gross, legs, avg, side });
+        if (mine) trips.push({ qty: shut, price: got / shut, gross, legs, avg, side });
+        [shut, got, put, paid] = [0, 0, 0, 0];
         legs = [];
         gross = 0;
         avg = null;
@@ -66,10 +73,14 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
     if (left) {
       avg = qty === 0 ? t.price : avg === null ? null : (avg * Math.abs(qty) + t.price * Math.abs(left)) / (Math.abs(qty) + Math.abs(left));
       qty += left;
+      if (mine) {
+        put += Math.abs(left);
+        paid += Math.abs(left) * t.price;
+      }
       legs.push({ ...t, quantity: Math.abs(left) });
     }
   }
-  return { before: before || { qty, avg }, after: { qty, avg }, trips, closed: done, part, price: count ? value / count : 0, count };
+  return { before: before || { qty, avg }, after: { qty, avg }, trips, closed: done, closedAt: done ? closedFor / done : 0, opened: put, openedAt: put ? paid / put : 0, part, price: count ? value / count : 0, count };
 }
 
 /** After charges, by Zerodha's published rates (an estimate); null when the result itself is not known. */
@@ -100,10 +111,11 @@ class TradeNotes {
     this.now = now;
     this.log = log;
     this.quiet = quiet;
+    /** @type {Promise<unknown>} */ this.last = Promise.resolve();
     /** @type {Kept} */ this.d = (docs && docs.read(NAME, null)) || { day: "", open: {}, told: {} };
     /** @type {Map<string, Group>} */ this.groups = new Map();
     /** @type {Map<string, number>} */ this.refused = new Map();
-    /** @type {Set<string>} */ this.stopIds = new Set();
+    /** @type {Map<string, string>} */ this.stopIds = new Map(); // a resting stop order → its stock
   }
 
   /** One of Zerodha's order updates. Never throws. */
@@ -117,11 +129,12 @@ class TradeNotes {
       const key = `${o.exchange || "NSE"}:${o.tradingsymbol}:${o.product || "MIS"}`;
       const stop = /^SL/.test(String(o.order_type || "").toUpperCase());
       if (stop && st === "TRIGGER PENDING") {
-        this.stopIds.add(o.order_id);
-        return this._stop(key, String(o.transaction_type), Number(o.trigger_price));
+        if (this.stopIds.size > 500) this.stopIds.clear();
+        this.stopIds.set(o.order_id, key);
+        return this._stop(key, o);
       }
       if (!OVER.has(st) || this.d.told[o.order_id]) return;
-      if (!filled) return st === "REJECTED" ? this._refusal(key, o) : undefined;
+      if (!filled) return st === "REJECTED" ? this._refusal(key, o, stop) : this._gone(key, o.order_id);
       this.d.told[o.order_id] = 1;
       const g = this.groups.get(key) || /** @type {Group} */ ({ want: {}, stop: false, limit: false, tries: 0, timer: null });
       g.want[o.order_id] = filled;
@@ -141,6 +154,17 @@ class TradeNotes {
     if (g.timer.unref) g.timer.unref();
   }
 
+  /** A stop order was cancelled: nothing said later may still count on it. */
+  _gone(/** @type {string} */ key, /** @type {string} */ id) {
+    if (!this.stopIds.delete(id)) return;
+    const w = this.d.wait && this.d.wait[key];
+    if (w && w.id === id) delete /** @type {Record<string, Wait>} */ (this.d.wait)[key];
+    const p = this.d.open[key];
+    if (!p || p.stopId !== id) return;
+    Object.assign(p, { stop: null, stopId: null, cover: null, lost: { at: p.stop, t: this.now() } });
+    this._keep();
+  }
+
   /** The fills of one stock have come to rest: read the trades and say what became of the position. */
   async settle(/** @type {string} */ key) {
     const g = this.groups.get(key);
@@ -157,7 +181,11 @@ class TradeNotes {
     if (!have && (g.tries += 1) < TRIES) return this._later(key, g);
     if (Object.keys(g.want).length !== ids.size) return this._later(key, g); // another order filled while the list was read
     this.groups.delete(key);
-    if (!have) return this._send(this.voice.note({ level: "ok", title: `${symbol}: your order filled`, text: "Zerodha's list of trades is late, so the figures are on the Positions page." }));
+    if (!have) {
+      delete this.d.open[key]; // what is open now is read from the live book when it is next needed
+      this._keep();
+      return this._send(this.voice.note({ level: "ok", title: `ORDER EXECUTED · ${symbol}`, text: "Zerodha's trade list is delayed. The figures are on the Positions page." }));
+    }
     const order = mine.map((t, i) => ({ t, i })).sort((a, b) => String(a.t.at || "").localeCompare(String(b.t.at || "")) || a.i - b.i).map((x) => x.t);
     const row = this.rows().find((r) => `${r.exchange}:${r.symbol}:${r.product}` === key);
     const w = walk(order, ids, (row && Number(row.overnight)) || 0);
@@ -171,14 +199,15 @@ class TradeNotes {
     if (product === "CNC" && w.after.qty < 0) {
       // shares from the demat account: what they cost is not in today's trades
       delete this.d.open[key];
-      return this._send(this.voice.note({ level: "ok", title: `Sold ${w.count} ${symbol} from your holdings`, text: `At ₹${Math.round(w.price * 100) / 100}. Its profit is on the Journal after the day.` }));
+      this._keep();
+      return this._send(this.voice.note({ icon: "🔵", title: `SELL EXECUTED · ${symbol}`, text: `${w.count} share${w.count === 1 ? "" : "s"} at ₹${Math.round(w.price * 100) / 100} · Delivery, from holdings\nThe profit or loss appears in the Journal after the day closes.` }));
     }
     for (const t of w.trips) {
       const first = was && num(was.first) && num(was.avg) ? Math.abs(/** @type {number} */ (was.avg) - /** @type {number} */ (was.first)) * Math.max(was.most || 0, t.qty) : null;
       const entry = was && num(was.avg) ? was.avg : t.avg;
       const at = t.legs[0] && Date.parse(`${String(t.legs[0].at || "").replace(" ", "T")}+05:30`);
       const end = t.legs.length && Date.parse(`${String(t.legs[t.legs.length - 1].at || "").replace(" ", "T")}+05:30`);
-      this._send(this.voice.closed({ symbol, side: t.side, qty: w.trips.length > 1 ? t.qty : Math.min(w.closed, t.qty) || t.qty, entry: num(t.avg) ? t.avg : entry, price: w.price, net: netOf(t.gross, t.legs), gross: t.gross, by: g.stop ? "stop" : "order", risk: first, capital: this.capital(), minutes: at && end && end >= at ? (end - at) / 60000 : null, day: this.day() }));
+      this._send(this.voice.closed({ symbol, side: t.side, qty: t.qty, entry: num(t.avg) ? t.avg : entry, price: t.price, net: netOf(t.gross, t.legs), gross: t.gross, by: g.stop ? "stop" : "order", risk: first, capital: this.capital(), minutes: at && end && end >= at ? (end - at) / 60000 : null, day: this.day() }));
     }
     if (!w.after.qty) {
       delete this.d.open[key];
@@ -189,42 +218,52 @@ class TradeNotes {
     const turned = w.before.qty && Math.sign(w.before.qty) !== Math.sign(w.after.qty);
     const fresh = !w.before.qty || turned || w.trips.length;
     const kept = !fresh && was ? was : null;
-    const waiting = this.d.wait && this.d.wait[key];
-    const stop = kept && num(kept.stop) ? kept.stop : num(waiting) ? waiting : null;
+    // a stop that came before its entry was told; only the side that closes this position is its stop (a stop order can also open one)
+    const seen = this.d.wait && this.d.wait[key];
+    const waiting = seen && seen.closes === side ? seen : null;
+    const stop = kept && num(kept.stop) ? kept.stop : waiting ? waiting.at : null;
+    const cover = kept && num(kept.stop) ? kept.cover : waiting ? waiting.qty : null;
+    const stopId = kept && num(kept.stop) ? kept.stopId : waiting ? waiting.id : null;
     if (this.d.wait) delete this.d.wait[key];
-    this.d.open[key] = { side, avg, qty: total, most: Math.max(total, (kept && kept.most) || 0), stop, first: kept && num(kept.first) ? kept.first : stop, past: Boolean(kept && kept.past), said: (kept && kept.said) || 0, saidStop: kept ? kept.saidStop : null, at: kept ? kept.at : now };
+    this.d.open[key] = { side, avg, qty: total, most: Math.max(total, (kept && kept.most) || 0), stop, stopId, cover, first: kept && num(kept.first) ? kept.first : stop, past: Boolean(kept && kept.past), said: (kept && kept.said) || 0, saidStop: kept ? kept.saidStop : null, at: kept ? kept.at : now };
     if (turned) this._send(this.voice.reversed({ symbol, side, qty: total, price: w.price, avg }));
-    else if (fresh) this._send(this.voice.opened({ symbol, side, qty: total, price: avg, product, stop, limit: g.limit }));
-    else if (total > Math.abs(w.before.qty)) this._send(this.voice.opened({ symbol, side, qty: w.count - w.closed, price: w.price, total, avg, added: true, product, stop }));
+    else if (fresh) this._send(this.voice.opened({ symbol, side, qty: total, price: avg, product, stop, cover, limit: g.limit }));
+    else if (total > Math.abs(w.before.qty)) this._send(this.voice.opened({ symbol, side, qty: w.opened, price: w.openedAt, total, avg, added: true, product, stop, cover }));
     else {
       const gross = w.part;
       const at = num(w.before.avg) ? w.before.avg : null;
       const leg = /** @type {Trade} */ ({ orderId: "a", exchange: key.slice(0, key.indexOf(":")), symbol, product, quantity: w.closed, price: at || 0, side: side === "long" ? "BUY" : "SELL" });
-      this._send(this.voice.reduced({ symbol, side, qty: w.closed, left: total, price: w.price, net: gross === null || !at ? null : netOf(gross, [leg, { ...leg, orderId: "b", price: w.price, side: side === "long" ? "SELL" : "BUY" }]) }));
+      this._send(this.voice.reduced({ symbol, side, qty: w.closed, left: total, price: w.closedAt, net: gross === null || !at ? null : netOf(gross, [leg, { ...leg, orderId: "b", price: w.closedAt, side: side === "long" ? "SELL" : "BUY" }]) }));
     }
     return this._keep();
   }
 
   /** A stop order rests at Zerodha, or rests somewhere else than before. */
-  _stop(/** @type {string} */ key, /** @type {string} */ orderSide, /** @type {number} */ at) {
+  _stop(/** @type {string} */ key, /** @type {Update} */ o) {
+    const [id, at, covers] = [o.order_id, Number(o.trigger_price), Number(o.quantity) || null];
     if (!(at > 0)) return;
     const symbol = key.slice(key.indexOf(":") + 1, key.lastIndexOf(":"));
-    const closes = orderSide === "SELL" ? "long" : "short";
+    const closes = o.transaction_type === "SELL" ? "long" : "short";
     let p = this.groups.has(key) ? null : this.d.open[key];
     if (!p && !this.groups.has(key)) {
-      const r = this.rows().find((x) => `${x.exchange}:${x.symbol}:${x.product}` === key && x.quantity);
-      if (r && num(r.average) && r.average > 0) p = this.d.open[key] = { side: r.quantity > 0 ? "long" : "short", avg: r.average, qty: Math.abs(r.quantity), most: Math.abs(r.quantity), stop: null, first: null, past: false, said: 0, saidStop: null, at: this.now() };
+      const r = this._row(key);
+      if (r && num(r.average) && r.average > 0) p = this.d.open[key] = { side: r.quantity > 0 ? "long" : "short", avg: r.average, qty: Math.abs(r.quantity), most: Math.abs(r.quantity), stop: null, stopId: null, cover: null, first: null, past: false, said: 0, saidStop: null, at: this.now() };
     }
     if (!p) {
-      this.d.wait = { ...(this.d.wait || {}), [key]: at }; // its entry is being read: the two go in one message
+      this.d.wait = { ...(this.d.wait || {}), [key]: { at, closes, id, qty: covers } }; // its entry is being read: the two go in one message
       return;
     }
-    if (p.side !== closes || p.stop === at) return;
-    const had = p.stop;
+    if (p.side !== closes) return;
+    Object.assign(p, { stopId: id, cover: covers });
+    if (p.stop === at) return this._keep();
+    // cancelled and put back at once (a changed quantity, a changed kind) is the same stop: no second message
+    const back = p.lost && this.now() - p.lost.t < BACK_MS ? p.lost.at : null;
+    p.lost = null;
+    const had = num(p.stop) ? p.stop : back;
     const past = p.side === "long" ? at > p.avg : at < p.avg;
     p.stop = at;
     if (!num(p.first) && !past) p.first = at;
-    const of = { symbol, side: p.side, stop: at, avg: p.avg, qty: p.qty };
+    const of = { symbol, side: p.side, stop: at, avg: p.avg, qty: p.qty, cover: covers };
     const now = this.now();
     const gain = (/** @type {number} */ s) => (p.side === "long" ? s - p.avg : p.avg - s);
     if (past && !p.past) {
@@ -239,19 +278,26 @@ class TradeNotes {
     this._keep();
   }
 
-  _refusal(/** @type {string} */ key, /** @type {Update} */ o) {
+  /** The live book's open position of this stock and product. */
+  _row(/** @type {string} */ key) {
+    return this.rows().find((x) => `${x.exchange}:${x.symbol}:${x.product}` === key && x.quantity);
+  }
+
+  _refusal(/** @type {string} */ key, /** @type {Update} */ o, /** @type {boolean} */ stop) {
     const why = String(o.status_message || "").slice(0, 200);
     const id = `${key}:${o.transaction_type}:${why}`;
     const now = this.now();
     if (now - (this.refused.get(id) || -Infinity) < REFUSED_MS) return;
     if (this.refused.size > 200) this.refused.clear();
     this.refused.set(id, now);
-    const open = this.d.open[key];
-    this._send(this.voice.rejected({ symbol: String(o.tradingsymbol), side: String(o.transaction_type), qty: Number(o.quantity) || 0, why, closing: Boolean(open && (open.side === "long") === (o.transaction_type === "SELL")) }));
+    const row = this._row(key);
+    const open = this.d.open[key] || (row && { side: row.quantity > 0 ? "long" : "short" }); // one opened before this was listening
+    this._send(this.voice.rejected({ symbol: String(o.tradingsymbol), side: String(o.transaction_type), qty: Number(o.quantity) || 0, why, stop, closing: Boolean(open && (open.side === "long") === (o.transaction_type === "SELL")) }));
   }
 
   _send(/** @type {string} */ text) {
-    Promise.resolve()
+    // one after another: "closed" must not arrive after the "opened" that followed it
+    this.last = this.last
       .then(() => this.send(text))
       .catch((err) => this.log.error(`[trade-notes] ${err && err.message ? err.message : err}`));
   }
@@ -268,8 +314,9 @@ module.exports = { TradeNotes, walk };
 /** @typedef {InstanceType<typeof import("./messages").Voice>} Voice */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/trading").Trade} Trade */
-/** @typedef {{ side: string, avg: number, qty: number, most: number, stop: number | null, first: number | null, past: boolean, said: number, saidStop: number | null, at: number }} Open */
-/** @typedef {{ day: string, open: Record<string, Open>, told: Record<string, number>, wait?: Record<string, number> }} Kept */
+/** @typedef {{ side: string, avg: number, qty: number, most: number, stop: number | null, stopId: string | null, cover: number | null, lost?: { at: number | null, t: number } | null, first: number | null, past: boolean, said: number, saidStop: number | null, at: number }} Open */
+/** @typedef {{ day: string, open: Record<string, Open>, told: Record<string, number>, wait?: Record<string, Wait> }} Kept */
+/** @typedef {{ at: number, closes: string, id: string, qty: number | null }} Wait */
 /** @typedef {{ want: Record<string, number>, stop: boolean, limit: boolean, tries: number, timer: NodeJS.Timeout | null }} Group */
 /** @typedef {{ order_id: string, status: string, exchange?: string, tradingsymbol: string, product?: string, transaction_type: string, order_type?: string, quantity: number, filled_quantity?: number, trigger_price?: number, status_message?: string | null }} Update */
 /** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, overnight?: number }} Row */

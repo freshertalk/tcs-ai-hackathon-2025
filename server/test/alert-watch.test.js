@@ -94,7 +94,7 @@ test("a crossing fires once on the server, and the owner gets one Telegram messa
   assert.equal(tg.sent.length, 1);
   assert.match(tg.sent[0].url, /api\.telegram\.org\/bot123456789:/);
   assert.equal(tg.sent[0].body.chat_id, "123456789");
-  assert.match(tg.sent[0].body.text, /SBIN is at ₹801\.5 — at or above ₹800\nbreakout/);
+  assert.match(tg.sent[0].body.text, /^🔔 PRICE ALERT · SBIN\nIs at ₹801\.5 — at or above ₹800\nNote: breakout/);
   // the next look does not fire it again
   assert.deepEqual(await w.tick(), []);
   assert.equal(tg.sent.length, 1);
@@ -132,7 +132,7 @@ test("a touch between two looks is not missed: the day's high and low tell it, a
     ["old"],
     "it waited since before the open: any trade of the day counts"
   );
-  assert.match(told[0], /SBIN\* touched ₹790 — at or below ₹791 \(now ₹795\)\n.+\n\(.* · 10:30 AM · nothing was traded\)$/);
+  assert.match(told[0], /SBIN\*\nTouched ₹790 — at or below ₹791 \(now ₹795\)\n.* · 10:30 AM IST · alert only, no order sent$/);
   t += 15000;
   assert.deepEqual(await w.tick(), [], "the day's high of 803 was made before this alert was set");
   quote.SBIN = { ...quote.SBIN, high: 804.5 };
@@ -239,7 +239,7 @@ test("Telegram settings: the token is encrypted and never shown; bad input is re
   assert.deepEqual(await n.send("locked", "risk"), { sent: false, reason: "switched_off" });
   await n.test();
   assert.equal(tg.sent.length, 1);
-  assert.match(tg.sent[0].body.text, /Jai Shri Ram/);
+  assert.match(tg.sent[0].body.text, /TEST MESSAGE · Telegram is connected/);
   assert.equal(n.set({ remove: true }).configured, false);
 });
 
@@ -271,7 +271,7 @@ test("an alert that an open page marks first still reaches the phone, once", asy
   market.fireAlert("p1", 812); // the page, on the auction's price at 9:08
   await new Promise((r) => setImmediate(r));
   assert.equal(told.length, 1);
-  assert.match(told[0], /SBIN\* is at ₹812 — at or above ₹805/);
+  assert.match(told[0], /SBIN\*\nIs at ₹812 — at or above ₹805/);
   w.now = () => at("2026-11-13T09:16:00");
   await w.tick();
   assert.equal(told.length, 1);
@@ -280,4 +280,26 @@ test("an alert that an open page marks first still reaches the phone, once", asy
   await w.tick();
   await w.tick();
   assert.equal(told.length, 2);
+});
+
+test("an order's message that Telegram dropped is tried again; a refused, timed-out or price-alert one is not", async () => {
+  const run = async (/** @type {any} */ answer, kind = "trades") => {
+    /** @type {string[]} */ const asked = [];
+    /** @type {string[]} */ const copied = [];
+    const n = new Notifier({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-notify-"))), secrets: /** @type {any} */ (secrets), log: /** @type {any} */ ({ log() {} }), fetchImpl: /** @type {any} */ (async (/** @type {string} */ _u, /** @type {any} */ o) => (asked.push(JSON.parse(o.body).text), answer(asked.length))) });
+    n.set({ token: `12345678:${"A".repeat(35)}`, chatId: "1234" });
+    Object.assign(n, { waits: [1, 1], also: async (/** @type {string} */ t) => copied.push(t) });
+    await n.send("a message", kind);
+    await new Promise((r) => setTimeout(r, 40));
+    return [asked.length, copied.length];
+  };
+  const ok = { ok: true, status: 200, json: async () => ({ ok: true }) };
+  const down = () => {
+    throw new TypeError("fetch failed");
+  };
+  assert.deepEqual(await run((/** @type {number} */ n) => (n < 3 ? down() : ok)), [3, 1], "WhatsApp got its copy once");
+  assert.deepEqual(await run(down), [3, 1], "three times, then no more");
+  assert.deepEqual(await run(() => ({ ok: false, status: 400, json: async () => ({ ok: false, description: "chat not found" }) })), [1, 1]);
+  assert.deepEqual(await run(() => Promise.reject(Object.assign(new Error("slow"), { name: "TimeoutError" }))), [1, 1]);
+  assert.deepEqual(await run(down, "alerts"), [1, 1]);
 });

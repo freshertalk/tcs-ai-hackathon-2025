@@ -65,7 +65,7 @@ test("long and short, towards the upper and the lower circuit: warned first, the
       assert.match(said[0], new RegExp(`^warn\\|SBIN is .*% from its ${limit} circuit\\|.*this server closes it\\.$`));
       await look(s, steps[3]);
       assert.equal(qty(s, "SBIN"), 0, `${side} ${limit}`);
-      assert.match(said[1], new RegExp(`^danger\\|Closed before the ${limit} circuit: SBIN`));
+      assert.match(said[1], new RegExp(`^danger\\|SBIN: exit sent, near its ${limit} circuit`));
       const sent = s.placed();
       assert.equal(sent.length, 1);
       // on the side that locks it in the order is priced at the limit itself, inside the band

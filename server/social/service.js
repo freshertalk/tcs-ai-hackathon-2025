@@ -23,6 +23,7 @@
 const crypto = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const { readSource, cleanValue, KINDS } = require("./feeds");
+const { peek } = require("../docs");
 const { SECTORS, buildIndex, enrich, aggregate, readingOf, deskBrief } = require("./extract");
 
 const SETTINGS = "social/settings.json";
@@ -75,6 +76,7 @@ class SocialService extends EventEmitter {
     this.now = now;
     this.market = market;
     this.ai = ai;
+    /** @type {{ of: ReadItem[], map: Map<string, { it: ReadItem, r: ReadingOfOut }[]> } | null} */ this._stocks = null;
     this.log = log;
     this._index = null;
     this._busy = null;
@@ -200,6 +202,34 @@ class SocialService extends EventEmitter {
   _feed() {
     const f = this.docs.read(FEED, null) || {};
     return { items: Array.isArray(f.items) ? f.items : [], polledAt: f.polledAt || null, aiAt: f.aiAt || null, ai: f.ai || { hour: "", batches: 0 } };
+  }
+
+  /** The same to look at only, never to be changed: no copy of the whole feed is made (docs.js, peek). */
+  _seen() {
+    const f = peek(this.docs, FEED, null) || {};
+    return { items: Array.isArray(f.items) ? f.items : [], polledAt: f.polledAt || null, aiAt: f.aiAt || null, ai: f.ai || { hour: "", batches: 0 } };
+  }
+
+  /**
+   * The relevant items of the feed by stock, in the feed's own order. Made once for each state of the feed: the lists of stocks ask for one
+   * stock after another, and each of them copied and read the whole feed (1.7 s in which the server answered nobody, 1 Jan 2027).
+   * @returns {Map<string, { it: ReadItem, r: ReadingOfOut }[]>}
+   */
+  _byStock() {
+    const items = this._seen().items;
+    if (this._stocks && this._stocks.of === items) return this._stocks.map;
+    /** @type {Map<string, { it: ReadItem, r: ReadingOfOut }[]>} */ const map = new Map();
+    for (const it of items) {
+      const r = readingOf(it);
+      if (!r.relevant) continue;
+      for (const sym of new Set(r.symbols)) {
+        const rows = map.get(sym);
+        if (rows) rows.push({ it, r });
+        else map.set(sym, [{ it, r }]);
+      }
+    }
+    this._stocks = { of: items, map };
+    return map;
   }
 
   async _indexNow() {
@@ -349,13 +379,13 @@ class SocialService extends EventEmitter {
 
   /** How many market-related items the AI has organised since `ms`. */
   aiReadSince(/** @type {number} */ ms) {
-    return this._feed().items.filter((/** @type {ReadItem} */ it) => it.ai && it.ai.relevant && Date.parse(it.ai.at || 0) >= ms).length;
+    return this._seen().items.filter((/** @type {ReadItem} */ it) => it.ai && it.ai.relevant && Date.parse(it.ai.at || 0) >= ms).length;
   }
 
   /* ---------------------------------------------------------------------------- reading */
   /** The live feed, newest first. */
   feed(/** @type {{ since?: string, limit?: number, type?: string, sector?: string, relevant?: boolean, symbol?: string, q?: string }} */ { since = "", limit = 80, type = "", sector = "", relevant = false, symbol = "", q = "" } = {}) {
-    const f = this._feed();
+    const f = this._seen();
     const lim = Math.max(1, Math.min(200, Number(limit) || 80));
     const needle = String(q || "").toLowerCase().trim();
     const out = f.items.filter((/** @type {ReadItem} */ it) => {
@@ -374,7 +404,7 @@ class SocialService extends EventEmitter {
   /** The organised picture for the last `hours`, with the AI brief when one is fresh. */
   digest(/** @type {{ hours?: number }} */ { hours = 24 } = {}) {
     const s = this._raw();
-    const f = this._feed();
+    const f = this._seen();
     const agg = aggregate(f.items, { now: this.now(), hours: Math.max(1, Math.min(96, Number(hours) || 24)), watch: s.watch });
     const b = this.docs.read(BRIEF, null);
     const six = aggregate(f.items, { now: this.now(), hours: 6, watch: s.watch });
@@ -387,7 +417,7 @@ class SocialService extends EventEmitter {
     if (have && !refresh && this.now() - Date.parse(have.at) < 20 * 60000) return have;
     if (!this.ai || !this.ai.social || !this.ai.social.ready()) throw Object.assign(new Error("The brief needs the AI model: save the Anthropic key (the default model is Claude Sonnet 5.5) on the AI page."), { status: 409 });
     const s = this._raw();
-    const f = this._feed();
+    const f = this._seen();
     const agg = aggregate(f.items, { now: this.now(), hours: 6, watch: s.watch });
     const items = f.items
       .filter((/** @type {ReadItem} */ it) => Date.parse(it.at || it.seenAt) >= this.now() - 6 * 3600000)
@@ -409,7 +439,7 @@ class SocialService extends EventEmitter {
    */
   signal() {
     const s = this._raw();
-    const f = this._feed();
+    const f = this._seen();
     const agg = aggregate(f.items, { now: this.now(), hours: 6, watch: s.watch });
     if (agg.items < 3) return null;
     const b = this.docs.read(BRIEF, null);
@@ -431,12 +461,8 @@ class SocialService extends EventEmitter {
   /** What the news and posts of the last day say about one stock (for its Intraday plan and TradeAI). */
   forSymbol(/** @type {string} */ symbol, /** @type {{ hours?: number }} */ { hours = 24 } = {}) {
     const sym = String(symbol || "").toUpperCase();
-    const f = this._feed();
     const since = this.now() - hours * 3600000;
-    const rows = f.items
-      .filter((/** @type {ReadItem} */ it) => Date.parse(it.at || it.seenAt) >= since)
-      .map((/** @type {ReadItem} */ it) => ({ it, r: readingOf(it) }))
-      .filter((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => x.r.relevant && x.r.symbols.includes(sym));
+    /** @type {any[]} */ const rows = (this._byStock().get(sym) || []).filter(({ it }) => Date.parse(it.at || it.seenAt) >= since);
     if (!rows.length) return null;
     const net = rows.reduce((/** @type {number} */ a, /** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => a + x.r.sentiment, 0) / rows.length;
     return {
@@ -451,7 +477,7 @@ class SocialService extends EventEmitter {
 
   status() {
     const s = this._raw();
-    const f = this._feed();
+    const f = this._seen();
     return { sources: s.sources.length, on: s.sources.filter((/** @type {ReadSource | RawSource} */ x) => x.enabled !== false).length, failing: s.sources.filter((/** @type {ReadSource | RawSource} */ x) => x.enabled !== false && x.state.error).length, items: f.items.length, polledAt: f.polledAt, aiAt: f.aiAt, aiOn: this._aiMode(s) !== "off", aiMode: this._aiMode(s), aiBriefAuto: s.aiBriefAuto === true, aiToday: this._aiToday(f.ai), aiReady: Boolean(this.ai && this.ai.social && this.ai.social.ready()), model: this._modelName() };
   }
 

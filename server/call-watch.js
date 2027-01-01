@@ -93,7 +93,7 @@ class CallWatch {
     if (was && was !== call.state && (call.state === "long" || call.state === "short")) {
       const p = call.plan;
       const plan = p ? `Entry ${rs(p.entry)}, stop ${rs(p.stop)}${num(p.target) ? `, target ${rs(p.target)}` : ""}.\n` : "";
-      this._say("calls", symbol, this._words(`${call.state === "long" ? "▲" : "▼"} *${symbol}: the live call turned ${call.state.toUpperCase()}*`, `${plan}${record}`), call.state);
+      this._say("calls", symbol, this._words(`${call.state === "long" ? "▲" : "▼"} *LIVE CALL ${call.state.toUpperCase()} · ${symbol}*`, `${plan}${record}`), call.state);
       return;
     }
     const side = call.state === "wait-long" ? "long" : call.state === "wait-short" ? "short" : "";
@@ -107,11 +107,11 @@ class CallWatch {
     this.lastPx.set(symbol, { at: now, last: px.last });
     const from = before && now - before.at <= 60000 ? before.last : side === "long" ? px.low : px.high;
     if (!(side === "long" ? px.high >= trigger && from <= trigger : px.low <= trigger && from >= trigger)) return;
-    if (this._say("calls", symbol, this._words(`${side === "long" ? "▲" : "▼"} *${symbol} touched its ${side} trigger ${rs(trigger)}* (now ${rs(px.last)})`, `The call still waits: it is not a trade yet.\n${record}`), "touch")) this.d.touched[`${symbol}:${side}`] = true;
+    if (this._say("calls", symbol, this._words(`${side === "long" ? "▲" : "▼"} *TRIGGER TOUCHED · ${symbol}* · ${side} ${rs(trigger)} (now ${rs(px.last)})`, `The call still waits: it is not a trade yet.\n${record}`), "touch")) this.d.touched[`${symbol}:${side}`] = true;
   }
 
   _words(/** @type {string} */ head, /** @type {string} */ body) {
-    return this.voice.say([head, body], { warm: "call", note: "nothing was traded" });
+    return this.voice.say([head, body], { next: "call", note: "alert only, no order sent" });
   }
 
   /** @param what which thing about the stock it says @returns true when it was sent, false when that or the day has had its share */

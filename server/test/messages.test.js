@@ -1,22 +1,42 @@
 "use strict";
-// Every message that reaches the phone (1 Jan 2027): the fact first, short, warm, and never a push.
+// Every message that reaches the phone (1 Jan 2027): the fact first, short, professional, and never a push.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { Voice, WARM, feel, plain, urgent } = require("../messages");
+const { Voice, ACTION, feel, plain } = require("../messages");
 
 const at = (/** @type {string} */ t) => Date.parse(`2027-01-04T${t}+05:30`);
 const voice = (t = "10:30:00") => new Voice({ now: () => at(t) });
 const surely = (/** @type {any} */ x) => x;
 const ex = { symbol: "SBIN", side: "long", qty: 10, entry: 800, price: 808 };
 
-test("no closing line promises, hurries, pushes a trade or tells a loser to win it back", () => {
-  for (const [kind, list] of Object.entries(WARM))
-    for (const line of list) {
-      assert.doesNotMatch(line, /guarantee|sure ?shot|hurry|quick|don't miss|last chance|win (it|them) back|recover|revenge|double|buy now|sell now|must (buy|sell|trade)|will (rise|fall|go up|go down)|risk[- ]free/i, `${kind}: ${line}`);
-      assert.ok(line.length <= 110, `${kind} is short: ${line}`);
-    }
-  for (const k of ["loss", "loss-big"]) for (const line of WARM[k]) assert.doesNotMatch(line, /next trade|well done|congrat/i);
+/** One of every kind of message, in every size of result. */
+const every = () => {
+  const v = voice();
+  const pos = { symbol: "SBIN", side: "long", qty: 10, price: 800, product: "MIS" };
+  const day = { date: "2027-01-04", profit: 1500, loss: 200, charges: 100, trades: 3, wins: 2, score: 82 };
+  const out = [v.opened(pos), v.opened({ ...pos, stop: 795, limit: true }), v.opened({ ...pos, side: "short", added: true, total: 20, avg: 801 }), v.opened({ ...pos, product: "CNC" }), v.reversed(pos)];
+  for (const net of [null, 2100, 900, 200, 0, -200, -900, -2100]) for (const by of ["order", "stop"]) out.push(v.closed({ ...ex, net, risk: 1000, by }), v.reduced({ symbol: "SBIN", side: "long", qty: 5, left: 5, price: 810, net }));
+  for (const closing of [true, false]) for (const stop of [true, false]) out.push(v.rejected({ symbol: "SBIN", side: "SELL", qty: 10, closing, stop }));
+  const stop = { symbol: "SBIN", side: "long", stop: 804, avg: 800, qty: 10 };
+  out.push(v.stopPlaced(stop), v.stopMoved({ ...stop, first: true }), v.stopMoved(stop));
+  for (const level of ["danger", "warn", "ok", "info"]) out.push(v.note({ level, title: "A title", text: "A text." }));
+  for (const room of [2, -1]) out.push(v.nearStop({ symbol: "SBIN", side: "long", last: 797, stop: 795, room }));
+  for (const tone of [-0.5, 0, 0.5]) out.push(v.news({ symbols: ["SBIN"], held: true, tone, impact: "high", title: "A headline", source: "A paper" }));
+  for (const net of [5000, 0, -5000]) out.push(v.dayReport({ ...day, net }));
+  return [...out, v.price({ symbol: "SBIN", what: "is at ₹800" }), ...Object.values(ACTION)];
+};
+
+test("no message promises, hurries, pushes a trade or tells a loser to win it back", () => {
+  for (const m of every()) assert.doesNotMatch(m, /guarantee|sure ?shot|hurry|don't miss|last chance|win (it|them) back|recover|revenge|double|buy now|sell now|must (buy|sell|trade)|will (rise|fall|go up|go down)|risk[- ]free/i, m);
 });
+
+test("every message is professional: no greeting, praise, comfort or feeling, and never more than six short lines", () => {
+  for (const m of every()) {
+    assert.doesNotMatch(m, /good (morning|afternoon|evening|night)|jai |shri|ram\b|namaste|dear|congrat|well done|bravo|proud|happy|sorry|worry|hurts?\b|feel|breath|water|rest well|calm|kind\b|luck|wish|thank|please|\byour day\b|your words|[🙏🎉🏆🤝🫂🌅💪❤😊👏]|!/iu, m);
+    assert.ok(m.split("\n").length <= 6 && m.split("\n").every((x) => x.length <= 130), m);
+  }
+});
+
 
 test("how big a result is: against the first risk, else the capital, else the price's own move", () => {
   assert.equal(feel({ net: 0 }), "flat");
@@ -28,79 +48,59 @@ test("how big a result is: against the first risk, else the capital, else the pr
   assert.equal(feel({ net: -50, movePct: -2.4 }), "loss-big");
 });
 
-test("a closed trade: the result in the first line, the prices in the second, then the one human line its size asks for", () => {
+test("a closed trade: the result in the first line, the prices in the second, an action only after a large or plain loss or a large gain", () => {
   const t = voice().closed({ ...ex, net: 62, risk: 40, minutes: 47, day: 310, capital: 50000 }).split("\n");
-  assert.equal(t[0], "🎉 *SBIN closed: +₹62* (+1.00%)");
-  assert.equal(t[1], "Sold 10 at ₹808, entry ₹800 · held 47 min");
-  assert.equal(t[2], "After charges (estimate) · +1.6 times the first risk · today +₹310");
-  assert.ok(WARM.profit.includes(t[3]));
-  assert.equal(t[4], "(DrishtiAI · 10:30 AM)");
-  const big = voice().closed({ ...ex, price: 780, net: -210, risk: 40 });
-  assert.ok(WARM["loss-big"].some((x) => big.includes(x)) && urgent(big), "a heavy loss is steady and never greeted");
-  const stop = voice().closed({ ...ex, price: 796, net: -44, risk: 44, by: "stop" });
-  assert.match(stop, /Stop-loss hit 10 at ₹796/);
-  assert.ok(WARM["stop-loss"].some((x) => stop.includes(x)));
-  assert.match(voice().closed({ ...ex, net: 62, by: "stop", risk: 80 }), /Trailing stop hit/);
+  assert.deepEqual(t, ["🟢 *POSITION CLOSED · SBIN* · *+₹62* (+1.00%)", "Sold 10 at ₹808 · entry ₹800 · held 47 min", "Net of estimated charges · +1.6× the initial risk · day P&L +₹310", "DrishtiAI · 10:30 AM IST"]);
+  assert.ok(voice().closed({ ...ex, price: 780, net: -210, risk: 40 }).includes(ACTION["loss-big"]));
+  assert.ok(voice().closed({ ...ex, price: 820, net: 210, risk: 40 }).includes(ACTION["profit-big"]));
+  assert.match(voice().closed({ ...ex, price: 796, net: -44, risk: 44, by: "stop" }), /^🔴 \*STOP-LOSS EXECUTED · SBIN\* · \*−₹44\*/);
+  assert.match(voice().closed({ ...ex, net: 62, by: "stop", risk: 80 }), /^🟢 \*TRAILING STOP EXECUTED/);
   assert.match(voice().closed({ ...ex, side: "short", price: 792, net: 60 }), /\(\+1\.00%\)\nBought back 10 at ₹792/);
-  assert.match(voice().closed({ ...ex, entry: null }), /its profit or loss is on the Positions page/i);
+  assert.match(voice().closed({ ...ex, entry: null }), /^⚪ \*POSITION CLOSED · SBIN\*\n.*\nThe profit or loss is on the Positions page\./);
 });
 
-test("a new position says its risk, and says plainly when no stop rests yet", () => {
-  assert.match(voice().opened({ symbol: "SBIN", side: "long", qty: 10, price: 800, product: "MIS", stop: 795 }), /^🟢 \*Bought 10 SBIN\* at ₹800\nIntraday\n🛡 Stop ₹795, risk about ₹50\n/);
-  const bare = voice().opened({ symbol: "SBIN", side: "short", qty: 10, price: 800, product: "MIS" });
-  assert.match(bare, /^🔴 \*Sold short 10 SBIN\*[\s\S]*No stop at Zerodha yet/);
-  assert.ok(WARM.entryBare.some((x) => bare.includes(x)));
-  assert.match(voice().opened({ symbol: "SBIN", side: "long", qty: 5, price: 804, total: 15, avg: 801.33, added: true }), /added 5\*, now long 15 at ₹801\.33/);
+
+test("a new position says its risk, says plainly when no stop rests yet, and never counts a stop for more shares than it covers", () => {
+  const long = { symbol: "SBIN", side: "long", qty: 10, price: 800, product: "MIS" };
+  assert.match(voice().opened({ ...long, stop: 795 }), /^🔵 \*BUY EXECUTED · SBIN\*\n10 shares at ₹800 · Intraday\n🛡 Stop-loss ₹795 · risk about ₹50\n/);
+  assert.match(voice().opened({ ...long, stop: 795, cover: 4 }), /Stop-loss ₹795 for 4 of 10 · risk about ₹20/);
+  assert.match(voice().opened({ ...long, side: "short" }), /^🔵 \*SHORT SELL EXECUTED · SBIN\*[\s\S]*No stop-loss at Zerodha yet/);
+  assert.match(voice().opened({ symbol: "SBIN", side: "long", qty: 5, price: 804, total: 15, avg: 801.33, added: true }), /5 shares at ₹804\nPosition now long 15 at ₹801\.33/);
 });
 
-test("the trailing stop: locked first, then followed; a short's stop moves down", () => {
+
+test("the trailing stop: past the entry first, then followed; a short's stop moves down", () => {
   const of = { symbol: "SBIN", side: "long", stop: 804, avg: 800, qty: 10 };
-  assert.match(voice().stopMoved({ ...of, first: true }), /about ₹40 is locked in\*\nThe trailing stop moved to ₹804, past your entry ₹800/);
-  assert.match(voice().stopMoved({ ...of, side: "short", stop: 796 }), /stop moved down to ₹796/);
-  assert.match(voice().stopPlaced({ ...of, stop: 795 }), /is protected\*: stop ₹795\nLong 10 at ₹800 · at most about ₹50 at risk/);
+  assert.match(voice().stopMoved({ ...of, first: true }), /^🛡 \*TRAILING STOP RAISED · SBIN\* · ₹804\nLong 10 at ₹800 · about ₹40 secured before charges\nIn a fast market/);
+  assert.match(voice().stopMoved({ ...of, side: "short", stop: 796 }), /TRAILING STOP LOWERED · SBIN\* · ₹796/);
+  assert.match(voice().stopPlaced({ ...of, stop: 795 }), /^🛡 \*STOP-LOSS PLACED · SBIN\* · ₹795\nLong 10 at ₹800 · risk about ₹50\n/);
+  assert.match(voice().stopPlaced({ ...of, stop: 795, cover: 4 }), /risk about ₹20\n⚠️ It covers 4 of 10 shares\./);
 });
 
-test("refusals: an entry is no harm, an exit is urgent", () => {
-  assert.match(voice().rejected({ symbol: "SBIN", side: "BUY", qty: 10, why: "Insufficient funds." }), /order refused\*\nBUY 10\. Insufficient funds\.\nNo worry/);
-  const x = voice().rejected({ symbol: "SBIN", side: "SELL", qty: 10, closing: true });
-  assert.ok(urgent(x));
-  assert.match(x, /still open/);
+
+test("rejections: an entry changed nothing, an exit is urgent, a stop asks for a look", () => {
+  assert.match(voice().rejected({ symbol: "SBIN", side: "BUY", qty: 10, why: "Insufficient funds." }), /^⚠️ \*ORDER REJECTED · SBIN\*\nBUY 10 · Insufficient funds\.\nNothing was bought or sold\./);
+  assert.match(voice().rejected({ symbol: "SBIN", side: "SELL", qty: 10, closing: true }), /^🛑 \*EXIT ORDER REJECTED[\s\S]*still open/);
+  assert.match(voice().rejected({ symbol: "SBIN", side: "SELL", qty: 10, closing: true, stop: true }), /^🛑 \*STOP-LOSS ORDER REJECTED/);
 });
 
-test("news: its tone, and a held stock's bad news asks for the stop", () => {
+
+test("news: its tone, and a held stock's negative news asks for a look at the stop", () => {
   const n = { symbols: ["SBIN"], held: true, tone: -0.5, impact: "high", title: "A headline", source: "A paper", link: "https://example.com/a" };
-  assert.match(voice().news(n), /^🔴 \*SBIN\* \(you hold it\): worrying news, high impact\nA headline\nA paper · https:\/\/example\.com\/a\n.*its stop is in place/);
-  assert.match(voice().news({ ...n, held: false, tone: 0.5 }), /^🟢 \*SBIN\*: good news/);
+  assert.match(voice().news(n), /^📰 \*NEWS · SBIN\* \(open position\) · negative, high impact\nA headline\nA paper · https:\/\/example\.com\/a\nOpen position: check that its stop-loss is in place\./);
+  assert.match(voice().news({ ...n, held: false, tone: 0.5 }), /^📰 \*NEWS · SBIN\* · positive/);
 });
 
-test("the day: every kind of day has its own closing line", () => {
-  const d = { date: "2027-01-04", net: 1200, profit: 1500, loss: 200, charges: 100, trades: 3, wins: 2, score: 82, capital: 200000 };
-  assert.match(voice().dayReport(d), /^📒 \*Your day, Mon, 4 Jan: \+₹1,200\*\n3 trades, 2 won · made ₹1,500, lost ₹200, charges ₹100\nProcess score 82\n/);
-  const ends = (/** @type {any} */ over, /** @type {string} */ kind) => assert.ok(WARM[kind].some((x) => voice().dayReport({ ...d, ...over }).includes(x)), kind);
-  ends({}, "close-good");
-  ends({ net: 5000 }, "close-big");
-  ends({ net: -900 }, "close-bad");
-  ends({ net: -9000 }, "close-worst");
-  ends({ net: 0, trades: 0 }, "close-none");
+
+test("the day report: the figures, and a review after a day of loss", () => {
+  const d = { date: "2027-01-04", net: 1200, profit: 1500, loss: 200, charges: 100, trades: 3, wins: 2, score: 82 };
+  assert.match(voice().dayReport(d), /^📊 \*DAY REPORT · Mon, 4 Jan\* · \*\+₹1,200\*\n3 trades · 2 profitable\nProfit ₹1,500 · loss ₹200 · charges ₹100\nProcess score 82\nDrishtiAI/);
+  assert.ok(voice().dayReport({ ...d, net: -900 }).includes(ACTION["close-bad"]));
+  assert.match(voice().dayReport({ ...d, net: 0, trades: 0, score: null }), /\*\nNo trades today\.\nDrishtiAI/);
 });
 
-test("the first calm message of each part of the day is greeted, an urgent one never", () => {
-  let t = at("09:20:00");
-  const v = new Voice({ now: () => t });
-  assert.equal(v.greeted("🛑 *x*"), "🛑 *x*");
-  assert.equal(v.greeted("✅ a"), "🙏 Good morning! Jai Shri Ram.\n✅ a");
-  assert.equal(v.greeted("✅ b"), "✅ b");
-  t = at("13:00:00");
-  assert.match(v.greeted("✅ c"), /Good afternoon/);
-});
-
-test("the same kind of moment is not closed with the same words twice running", () => {
-  const v = voice();
-  for (const k of Object.keys(WARM)) if (WARM[k].length > 1) assert.notEqual(v.warm(k), v.warm(k), k);
-  assert.equal(v.warm("nothing like it"), "");
-});
 
 test("Telegram shows no stars; a headline's own stay", () => {
-  assert.equal(plain("🎉 *SBIN closed: +₹62* (+1%)\n*a*, 5*3*2 (*b*)"), "🎉 SBIN closed: +₹62 (+1%)\na, 5*3*2 (b)");
+  assert.equal(plain("🟢 *SBIN closed: +₹62* (+1%)\n*a*, 5*3*2 (*b*)"), "🟢 SBIN closed: +₹62 (+1%)\na, 5*3*2 (b)");
   assert.equal(surely(plain)(null), "null");
 });

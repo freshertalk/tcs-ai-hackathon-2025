@@ -514,7 +514,7 @@ class Autopilot {
     };
     this._save(rec);
     if (g.allowed && !practice && this.notifier && this.settings().notify) {
-      const text = new Voice({ now: this.now }).say([`🤖 *Autopilot proposal: ${sc.side === "long" ? "BUY" : "SELL"} ${g.qty} ${symbol}* near ₹${price}`, `Stop ₹${plan.stop} · target ₹${plan.targets[0]} (${g.rr}×) · risk ₹${g.riskRs}`, `${sc.label}. Open the terminal and press Review; nothing is sent until you place it.`], { warm: "call" });
+      const text = new Voice({ now: this.now }).say([`🔔 *AUTOPILOT PROPOSAL · ${sc.side === "long" ? "BUY" : "SELL"} ${g.qty} ${symbol}* near ₹${price}`, `Stop ₹${plan.stop} · target ₹${plan.targets[0]} (${g.rr}×) · risk ₹${g.riskRs}`, `${sc.label}. Open the terminal and press Review; no order is sent until it is placed there.`], { next: "call" });
       this.notifier.send(text, "alerts").catch(() => {});
     }
     return g.allowed;

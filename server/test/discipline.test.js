@@ -50,7 +50,7 @@ test("target reached: a success reminder to stop, told once when flat and repeat
   ]);
   assert.equal(steps[0].standing.state, "target-hit");
   assert.equal(steps[0].standing.level, "success");
-  assert.match(steps[0].standing.action, /Book what is open now and stop/);
+  assert.match(steps[0].standing.action, /Book the open positions and stop/);
   assert.equal(steps[0].fresh.length, 1);
   assert.equal(steps[2].fresh.length, 0, "flat after the target: not repeated");
   const open = day([
@@ -65,7 +65,7 @@ test("the daily stop: a danger reminder", () => {
   const [s] = day([["11:00", [pos("RELIANCE", -50, 1300, -1900)]]]);
   assert.equal(s.standing.state, "stop-hit");
   assert.equal(s.standing.level, "danger");
-  assert.match(s.standing.action, /Close what is open/);
+  assert.match(s.standing.action, /Close the open positions/);
 });
 
 test("giving profits back: once the day was up 1%, falling below half of the best raises a reminder, repeated while it holds", () => {
@@ -93,8 +93,8 @@ test("a green day turning red is called out — the habit the owner named", () =
     ["13:00", [pos("SBIN", 100, 800, -300)]],
   ]);
   assert.equal(steps[1].standing.state, "red-after-green");
-  assert.match(steps[1].standing.text, /You were up ₹2,000 today and are now −₹300/);
-  assert.match(steps[1].standing.action, /Do not try to win it back/);
+  assert.match(steps[1].standing.text, /Today's best was \+₹2,000; now −₹300/);
+  assert.match(steps[1].standing.action, /Do not trade to recover the loss/);
 });
 
 test("close to the target: a reminder to trail and book, not to add", () => {

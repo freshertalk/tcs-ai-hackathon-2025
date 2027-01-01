@@ -17,7 +17,9 @@ const V = require("./venue");
 
 const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
 const SETTLING = new Set(["OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
-const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0, moveAll: false };
+const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0, moveAll: false, queued: /** @type {((o: Shape) => boolean) | null} */ (null) };
+
+const BACKOFF = [250, 500, 1000, 2000, ...Array(16).fill(4000), 15000]; // about a minute of tries, then four a minute: the day's orders are not used up on one stop
 
 const pendingOf = (/** @type {Shape} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
 const isStop = (/** @type {Shape} */ o) => o.type === "SL" || o.type === "SL-M";
@@ -74,7 +76,8 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
   // 2. a stop that has triggered and rests unfilled (the price ran past its limit or its protection)
   const triggered = closing.filter((o) => o.status === "OPEN" && known(o));
   for (const o of triggered) if (mem.triggeredAt[o.id] === undefined) mem.triggeredAt[o.id] = now;
-  const stuck = triggered.filter((o) => now - mem.triggeredAt[o.id] >= cfg.stuckSecs * 1000);
+  // 1 Jan 2027: one that waits at a locked circuit is at the best price there is: cancelled and sent again, it lost its place in the queue
+  const stuck = triggered.filter((o) => now - mem.triggeredAt[o.id] >= cfg.stuckSecs * 1000 && !(cfg.queued && cfg.queued(o)));
   if (stuck.length) {
     for (const o of stuck) actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the stop was triggered but has not filled" });
     actions.push({ kind: "exit", quantity: qty, critical: true, why: `the stop was triggered and did not fill within ${cfg.stuckSecs} seconds: closing at the market` });
@@ -99,10 +102,10 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
       if (SETTLING.has(o.status)) continue; // an order in mid-change is left until it settles
       const p = pendingOf(o);
       if (p <= excess) {
-        actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the position is smaller than the stops that guard it" });
+        actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", trim: !ours(o), why: "the position is smaller than the stops that guard it" });
         excess -= p;
       } else {
-        actions.push({ kind: "modify", id: o.id, variety: o.variety || "regular", quantity: (o.quantity || p) - excess, why: "the position is smaller than its stop: the stop is cut to match" });
+        actions.push({ kind: "modify", id: o.id, variety: o.variety || "regular", quantity: (o.quantity || p) - excess, trim: !ours(o), why: "the position is smaller than its stop: the stop is cut to match" });
         excess = 0;
       }
     }
@@ -173,7 +176,7 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
 }
 
 /** What the memory looks like after an action was carried out (ok) or refused (not ok). Pure. */
-function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type {{ ok: boolean, orderId?: string, now: number, backoffMs?: number[] }} */ { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = /** @type {{ ok: boolean, now: number }} */ ({})) {
+function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type {{ ok: boolean, orderId?: string, now: number, backoffMs?: number[] }} */ { ok, orderId = "", now, backoffMs = BACKOFF } = /** @type {{ ok: boolean, now: number }} */ ({})) {
   const m = /** @type {Memory} */ ({ ...newMemory(), ...mem, ours: [...(mem.ours || [])], mods: { ...(mem.mods || {}) }, sentAt: { ...(mem.sentAt || {}) } });
   if (!ok) {
     if (action.kind === "place" || (action.kind === "modify" && action.quantity)) {
@@ -267,7 +270,7 @@ module.exports = { LIVE, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, p
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger: number, side?: string }} Unsure */
 /** @typedef {Partial<typeof DEFAULTS>} Cfg */
 /** @typedef {{ pos: Pos | null, orders?: CopyRow[], want?: StopOrderOut | null, mem?: Mem | null, tag?: string, cfg?: Cfg, now: number }} PlanArgs */
-/** @typedef {{ kind: string, quantity?: number, side?: string, type?: string, trigger?: number, price?: number | null, why?: string, id?: string | number, variety?: string, critical?: boolean, level?: string, title?: string, text?: string, key?: string, wrongSide?: boolean }} Action */
+/** @typedef {{ kind: string, quantity?: number, side?: string, type?: string, trigger?: number, price?: number | null, why?: string, id?: string | number, variety?: string, critical?: boolean, level?: string, title?: string, text?: string, key?: string, wrongSide?: boolean, trim?: boolean }} Action */
 /** @typedef {{ qty: number, covered: number, stop: number | null, by: string, leaving?: number }} Cover */
 /** @typedef {Mem & { ours: string[], adopted: string[], mods: Record<string, number>, sentAt: Record<string, number>, triggeredAt: Record<string, number>, failures: number, retryAt: number }} Memory a memory with every list present */
 /** @typedef {{ gtt?: number | null, sentAt?: number, unprotectedSince?: number | null, failures?: number, retryAt?: number, unsure?: Unsure | null }} GttMem the memory of a position guarded by a GTT */

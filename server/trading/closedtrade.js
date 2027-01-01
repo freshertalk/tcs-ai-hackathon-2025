@@ -94,13 +94,16 @@ class ClosedTrade {
     const ofOld = (/** @type {Order} */ o) => Boolean(was && was.ids.has(String(o.id)));
     /** @type {Order[]} */ let go;
     if (side === 0) {
-      const closed = Math.max(...pic.book.filter((o) => keyOf(o) === key && Number(o.filled) > 0).map((o) => d.ms(String(o.exchangeAt || o.placedAt || ""))).filter(Number.isFinite), -Infinity);
+      // the exchange's time on an order that filled whole is its last fill; on one filled in part and then cancelled it is the cancel, which came
+      // later than the close and made an order of the NEXT trade look older than it (1 Jan 2027)
+      const closed = Math.max(...pic.book.filter((o) => keyOf(o) === key && Number(o.filled) > 0).map((o) => d.ms(String((o.status === "COMPLETE" && o.exchangeAt) || o.placedAt || ""))).filter(Number.isFinite), -Infinity);
       go = mine.filter((o) => ofOld(o) || d.ms(String(o.placedAt || "")) < closed);
     } else {
       // turned over: what closed the old position would now add to the new one. The order that turned it, filled in part, is the owner's new trade
       go = was && was.side === -side ? mine.filter((o) => ofOld(o) && !(Number(o.filled) > 0) && (o.side === "BUY" ? 1 : -1) === side) : [];
     }
     for (const o of go) {
+      if (!d.mayTidy()) break; // switched OFF by hand meanwhile: nothing more is sent
       try {
         await d.cancel(o, `${symbol}: the position is closed`);
         out.cancelled.push({ id: String(o.id), symbol });

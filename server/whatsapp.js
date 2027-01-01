@@ -1,6 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
-const { Voice, feel } = require("./messages"); // the words of a message, and the feeling in it (1 Jan 2027)
+const { Voice } = require("./messages"); // the words of a message (1 Jan 2027)
 // WhatsApp Trading — like WhatsApp banking, for this desk. It runs on the server, so it works with
 // the laptop closed and no page open.
 //
@@ -80,7 +80,7 @@ function toWhatsApp(/** @type {unknown} */ md) {
 const big = (/** @type {number} */ v) => (!Number.isFinite(v) ? "—" : v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)} L` : String(v));
 const hashPin = (/** @type {string} */ pin, /** @type {string} */ salt) => crypto.scryptSync(String(pin), salt, 32).toString("hex");
 
-const HELP = `🙏 Jai Shri Ram! ${BRAND.name} is with you on WhatsApp.
+const HELP = `*${BRAND.name} · WhatsApp commands*
 *Ask*
 STATUS — switch, risk guard, today's P&L
 POS — every open position in detail
@@ -103,7 +103,7 @@ class WhatsAppService {
     this.secrets = secrets;
     this.fetch = fetchImpl;
     this.now = now;
-    this.voice = new Voice({ now, docs });
+    this.voice = new Voice({ now });
     this.log = log;
     this.market = market;
     this.trading = trading;
@@ -243,7 +243,7 @@ class WhatsAppService {
   }
 
   async test() {
-    const r = await this.send(`🙏 Jai Shri Ram! ${BRAND.name} can reach you on WhatsApp.\nYour orders, stops, results and alerts arrive here, the fact first. Reply HELP for the commands.`, { kind: "reply" });
+    const r = await this.send(this.voice.say(["✅ *TEST MESSAGE · WhatsApp is connected*", "Order executions, stop-loss updates, results, price alerts and risk notices are sent to this number. Reply HELP for the commands."]), { kind: "reply" });
     if (!r.sent) throw new WhatsAppError(r.reason === "not_configured" ? "Fill in every field and switch it on first." : `WhatsApp did not accept it: ${r.reason}`, "failed", 502);
     return this.status();
   }
@@ -426,7 +426,7 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
         adv = null;
       }
     }
-    const lines = [`🙏 *${BRAND.name} update* ${f.at} IST`, `Open: ${f.positions.length} · P&L ${total(f.positions)}${f.funds ? ` · margin left ${inr(f.funds.available).replace("+", "")}` : ""}`];
+    const lines = [`📊 *POSITIONS UPDATE* · ${f.at} IST`, `Open: ${f.positions.length} · P&L ${total(f.positions)}${f.funds ? ` · margin left ${inr(f.funds.available).replace("+", "")}` : ""}`];
     for (const p of f.positions) {
       lines.push("");
       lines.push(`${p.side === "long" ? "▲" : "▼"} *${p.symbol}* ${p.side} ${p.quantity} @ ${px(p.average)} → ${px(p.last)} (${inr(p.pnl)}${p.pnlPct !== null ? `, ${p.pnlPct > 0 ? "+" : ""}${p.pnlPct}%` : ""}) ${p.product}`);
@@ -444,30 +444,8 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
     if (f.market) lines.push("", `Market: ${f.market.tide || "—"}${Number.isFinite(f.market.tideScore) ? ` (${/** @type {number} */ (f.market.tideScore) > 0 ? "+" : ""}${f.market.tideScore})` : ""}${Number.isFinite(f.market.vix) ? ` · VIX ${f.market.vix}` : ""}`);
     if (adv && adv.ok && adv.watch) lines.push(`Watch: ${adv.watch}`);
     if (ai && !(adv && adv.ok)) lines.push("", "(The AI did not answer; these are the desk's own figures.)");
-    if (ai && f.positions.every((p) => Number.isFinite(p.pnl))) {
-      const sum = f.positions.reduce((n, p) => n + Number(p.pnl), 0);
-      const mood = feel({ net: sum, capital: f.funds ? f.funds.available : null });
-      lines.push("", this.voice.warm(/small|flat/.test(mood) ? "up-flat" : sum > 0 ? "up-good" : "up-bad"));
-    }
     lines.push("", "Reply POS · PNL · QUOTE SBIN · ASK … · HELP. Nothing is traded without your YES and PIN.");
     return lines.join("\n");
-  }
-
-  /** The closing line that suits the day: by its result against the margin of the account. "" when it cannot be read. */
-  async _dayFeeling() {
-    try {
-      if (!this.trading.status().connected) return "";
-      const { net } = await this.trading.positions();
-      const rows = net.filter((/** @type {Shape2} */ p) => p.pnl !== 0 || p.quantity !== 0);
-      if (!rows.length) return "close-none";
-      if (!rows.every((/** @type {Shape2} */ p) => Number.isFinite(p.pnl))) return "";
-      const made = rows.reduce((/** @type {number} */ s, /** @type {Shape2} */ p) => s + p.pnl, 0);
-      const f = await this.trading.funds().catch(() => null);
-      const size = feel({ net: made, capital: f && f.equity ? f.equity.net : null });
-      return size === "flat" ? "close-flat" : size === "profit-big" ? "close-big" : size === "loss-big" ? "close-worst" : made > 0 ? "close-good" : "close-bad";
-    } catch (_) {
-      return "";
-    }
   }
 
   async _pnl(/** @type {string} */ T) {
@@ -661,12 +639,12 @@ Daily: ${v.summary}
       if (t.mins >= 560 && t.mins < 575 && d.morning !== t.date) {
         this._note({ morning: t.date });
         const st = await this._status();
-        return await this.send(this.voice.say([`🌅 Good morning! Jai Shri Ram 🙏`, st, `Updates every ${d.every || 30} min while positions are open. Reply HELP for commands.`], { warm: "morning" }));
+        return await this.send(this.voice.say(["📊 *PRE-MARKET STATUS*", st, d.updates === false ? "Position updates are OFF. Reply UPDATES ON to receive them." : `Position updates: every ${d.every || 30} min while a position is open. Reply HELP for commands.`]));
       }
       if (t.mins >= 935 && t.mins < 960 && d.closing !== t.date) {
         this._note({ closing: t.date });
         const day = await this._pnl("PNL");
-        return await this.send(this.voice.say([`🔔 The market is closed. Good evening! 🙏`, day, "The Trade Analysis report follows at 3:45 PM."], { warm: await this._dayFeeling() }));
+        return await this.send(this.voice.say(["📊 *MARKET CLOSED*", day, "The Trade Analysis report follows at 3:45 PM."]));
       }
       if (!marketOpen(this.now()) || d.updates === false || !this.trading.status().connected) return null;
       const due = !d.lastUpdate || this.now() - Date.parse(d.lastUpdate) >= (d.every || 30) * 60000;

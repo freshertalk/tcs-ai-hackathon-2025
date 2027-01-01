@@ -390,6 +390,24 @@ test("the brief, the signal for the AI Engine and one stock's news", async () =>
   assert.ok(social.aiReadSince(0) >= 1);
 });
 
+test("one stock's news is the same as from reading the whole feed for it, and follows the feed", async () => {
+  const { social } = boot();
+  await social.poll();
+  const whole = (/** @type {string} */ sym) => social._feed().items.filter((/** @type {any} */ it) => { const r = readingOf(it); return r.relevant && r.symbols.includes(sym); });
+  const symbols = new Set(social._feed().items.flatMap((/** @type {any} */ it) => readingOf(it).symbols));
+  assert.ok(symbols.size);
+  const check = () => {
+    for (const sym of /** @type {Set<string>} */ (symbols)) {
+      const n = social.forSymbol(sym, { hours: 1e5 });
+      assert.deepEqual(n ? [n.mentions, n.items.map((x) => x.title)] : [0, []], [whole(sym).length, whole(sym).slice(0, 5).map((/** @type {any} */ x) => x.title)], sym);
+    }
+  };
+  check();
+  social.setSettings({ aiMode: "all" });
+  await social.process(); // the AI's readings take the place of the rules'
+  check();
+});
+
 /* ------------------------------------------------------------------------- the watcher and its uses */
 
 test("the watcher: one round reads and organises; the AI brief by itself only when switched on", async () => {

@@ -29,8 +29,8 @@ test("a call that turns to a real side is told once, with its plan and its hones
   d.calls = { SBIN: call("wait-long"), INFY: call("long") };
   assert.deepEqual(await d.look(), []);
   d.calls = { SBIN: call("long", { plan: { entry: 801.2, stop: 797, target: 808 } }), INFY: call("wait") };
-  assert.deepEqual(await d.look(1), ["▲ SBIN: the live call turned LONG"]);
-  assert.match(d.sent[0][1], /\nEntry ₹801\.2, stop ₹797, target ₹808\.\nRecord of these calls: not proven after costs\.\n.+\n\(.* · 10:01 AM · nothing was traded\)$/);
+  assert.deepEqual(await d.look(1), ["▲ LIVE CALL LONG · SBIN"]);
+  assert.match(d.sent[0][1], /\nEntry ₹801\.2, stop ₹797, target ₹808\.\nRecord of these calls: not proven after costs\.\n.+\n.* · 10:01 AM IST · alert only, no order sent$/);
   assert.equal(d.sent[0][0], "calls");
   assert.deepEqual(await d.look(1), [], "it stays long: nothing new");
   d.calls.SBIN = call("wait");
@@ -39,7 +39,7 @@ test("a call that turns to a real side is told once, with its plan and its hones
   assert.deepEqual(await d.look(1), [], "again within 20 minutes");
   d.w = d.make(); // a restart in between
   d.calls.SBIN = call("short");
-  assert.deepEqual(await d.look(20), ["▼ SBIN: the live call turned SHORT"]);
+  assert.deepEqual(await d.look(20), ["▼ LIVE CALL SHORT · SBIN"]);
   d.calls.SBIN = { available: false, reason: "old" };
   assert.deepEqual(await d.look(30), []);
   const own = desk(/** @type {any} */ ({ callWord: () => "right 6 of 10, +0.1R after costs" }));
@@ -56,7 +56,7 @@ test("a waiting call's own trigger, touched between two looks, is told once a da
   d.px = { SBIN: { last: 789, high: 800, low: 788 } };
   assert.deepEqual(await d.look(), [], "the short trigger is not what it waits for");
   d.px = { SBIN: { last: 803, high: 805.5, low: 800 } };
-  assert.deepEqual(await d.look(1), ["▲ SBIN touched its long trigger ₹805 (now ₹803)"]);
+  assert.deepEqual(await d.look(1), ["▲ TRIGGER TOUCHED · SBIN · long ₹805 (now ₹803)"]);
   assert.match(d.sent[0][1], /still waits: it is not a trade yet/);
   assert.deepEqual(await d.look(25), []);
 });
@@ -67,7 +67,7 @@ test("a position near its stop: once on coming near, again only after it had roo
   d.pos = /** @type {any} */ ([{ ...p, last: 797.5 }]);
   assert.deepEqual(await d.look(), []);
   d.pos = /** @type {any} */ ([p]);
-  assert.deepEqual(await d.look(1), ["⚠️ SBIN (long) is ₹1 from its stop"]);
+  assert.deepEqual(await d.look(1), ["⚠️ NEAR STOP · SBIN (long)"]);
   assert.deepEqual(await d.look(30), [], "it stays there");
   d.pos = /** @type {any} */ ([{ ...p, last: 799 }]);
   await d.look(1);
@@ -75,7 +75,7 @@ test("a position near its stop: once on coming near, again only after it had roo
     { ...p, last: 795.5 },
     { key: "k2", symbol: "TCS", side: "short", last: 3009.5, stop: 3010, risk: 10 },
   ]);
-  assert.deepEqual(await d.look(1), ["⚠️ SBIN (long) is at or past its stop", "⚠️ TCS (short) is ₹0.5 from its stop"]);
+  assert.deepEqual(await d.look(1), ["⚠️ AT OR PAST STOP · SBIN (long)", "⚠️ NEAR STOP · TCS (short)"]);
 });
 
 test("twelve a day of each kind; calls never use up the messages about stops; nothing outside the session or when nobody is there", async () => {
@@ -151,11 +151,11 @@ test("a touch never keeps back the turn that follows it, a turn never the opposi
   d.px = { SBIN: { last: 802, high: 802, low: 800 } };
   await d.look();
   d.px = { SBIN: { last: 805.2, high: 805.5, low: 803 } };
-  assert.deepEqual(await d.look(2), ["▲ SBIN touched its long trigger ₹805 (now ₹805.2)"]);
+  assert.deepEqual(await d.look(2), ["▲ TRIGGER TOUCHED · SBIN · long ₹805 (now ₹805.2)"]);
   d.calls = { SBIN: W("long") };
-  assert.deepEqual(await d.look(3), ["▲ SBIN: the live call turned LONG"], "the message that matters was swallowed by the touch");
+  assert.deepEqual(await d.look(3), ["▲ LIVE CALL LONG · SBIN"], "the message that matters was swallowed by the touch");
   d.calls = { SBIN: W("short") };
-  assert.deepEqual(await d.look(5), ["▼ SBIN: the live call turned SHORT"], "the phone still said LONG while the desk said SHORT");
+  assert.deepEqual(await d.look(5), ["▼ LIVE CALL SHORT · SBIN"], "the phone still said LONG while the desk said SHORT");
   d.calls = { SBIN: W("wait") };
   await d.look(1);
   d.calls = { SBIN: W("short") };
