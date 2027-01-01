@@ -44,7 +44,7 @@ const LEARN_FROM = 16 * 60;
 const KEEP_DAYS = 400;
 const MAX_AUTO = 30;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const { num, r2, r3, clamp, istDate, with2 } = require("./figures");
+const { num, r2, r3, clamp, istDate, with2, tradedOn } = require("./figures");
 const { onBand: tick2 } = require("./market/ticks"); // the step of the stock's price band
 const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
@@ -417,7 +417,9 @@ class Morning {
     } catch (_) {
       qs = {};
     }
-    const q = target === today ? qs[symbol] || null : null;
+    // 1 Jan 2027: until a stock has traded today Zerodha's quote is the last session's: its last trade was called the auction's price, and its
+    // open "today's open"
+    const q = target === today && tradedOn(qs[symbol], today, prior[prior.length - 1]) ? qs[symbol] || null : null;
     const qi = target === today ? qs[INDEX] || null : null;
     const prevClose = prior[prior.length - 1].official || ctx.prevClose; // what is shown, and what a quote's own prevClose is
 
@@ -472,7 +474,13 @@ class Morning {
       openSource = "today's open";
       last = q && num(q.last) && q.last > 0 ? q.last : bars.length ? bars[bars.length - 1].c : open;
       done = /** @type {Bar[]} */ (/** @type {unknown} */ (bars.filter((b) => slotOfClock(b.t) >= 0 && slotOfClock(b.t) < k).sort((a, b) => slotOfClock(a.t) - slotOfClock(b.t))));
-      k = Math.min(k, done.length);
+      // by the clock (1 Jan 2027): a stock that opened at 9:30 was given, at 9:36, a call "at 9:20 AM". Only the newest bar may be a moment late
+      const have = new Set(done.map((b) => slotOfClock(/** @type {any} */ (b.t))));
+      for (let i = 0; i < k; i += 1) {
+        if (have.has(i)) continue;
+        if (i < k - 1) return /** @type {MakeResult} */ ({ reason: "This stock opened late or has minutes without a trade this morning: there is no morning call for it." });
+        k = i;
+      }
       if (qi && num(qi.open) && qi.open > 0 && num(qi.prevClose) && qi.prevClose > 0) {
         mktGapPct = ((qi.open - qi.prevClose) / qi.prevClose) * 100;
         mktSource = "the Nifty's open";

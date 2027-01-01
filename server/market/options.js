@@ -67,6 +67,18 @@ const buildup = (/** @type {number | null} */ dPrice, /** @type {number | null} 
   return "long unwinding";
 };
 
+/** The forward the options themselves trade at, K + (call − put) grown to the expiry: the middle one of the five strikes nearest the price; null when they do not agree. */
+function parity(/** @type {{ strike: number, ce: Leg | null, pe: Leg | null }[]} */ rows, /** @type {number} */ spot, /** @type {number} */ T) {
+  const fs = [...rows]
+    .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot))
+    .slice(0, 5)
+    .filter((r) => r.ce && r.pe && Number(r.ce.last) > 0 && Number(r.pe.last) > 0)
+    .map((r) => r.strike + (Number(/** @type {Leg} */ (r.ce).last) - Number(/** @type {Leg} */ (r.pe).last)) * Math.exp(RATE * T))
+    .sort((a, b) => a - b);
+  const f = fs.length ? fs[Math.floor(fs.length / 2)] : null;
+  return f !== null && Math.abs(f / spot - 1) < 0.02 ? f : null;
+}
+
 /**
  * @param spot     the underlying's last price
  * @param future - { last, prevClose, oi, prevOi } of the expiry's future (or the nearest), or null
@@ -79,8 +91,11 @@ const buildup = (/** @type {number | null} */ dPrice, /** @type {number | null} 
  */
 function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = null, expiry, now, lot = 1, rows = [], dayAtrPct = null, prevOiAt = null }) {
   if (!(spot > 0) || !rows.length) return /** @type {BuildOptionChainResult} */ ({ available: false, reason: "No option prices to read." });
-  const F = future && future.last > 0 ? future.last : spot;
   const T = yearsTo(expiry, now);
+  // 1 Jan 2027: a weekly expiry has no future of its own. Priced on the monthly one, calls and puts of one strike had two volatilities
+  // (18.7% and none, where both are 12%), and skew, delta and the day's move were out with them. The options say their own forward.
+  const own = future && future.last > 0 && (!future.expiry || future.expiry === expiry);
+  const F = own ? /** @type {Future} */ (future).last : (future && future.expiry ? parity(rows, spot, T) : null) || (future && future.last > 0 ? future.last : spot);
   const daysToExpiry = Math.max(0, Math.round(((Date.parse(`${expiry}T15:30:00+05:30`) - now) / 86400000) * 10) / 10);
   const strikes = rows.map((r) => r.strike).sort((a, b) => a - b);
   const atm = strikes.reduce((b, k) => (Math.abs(k - spot) < Math.abs(b - spot) ? k : b), strikes[0]);
@@ -225,7 +240,7 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
 module.exports = { buildOptionChain, impliedVol, black76, yearsTo, buildup };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ last: number, prevClose?: number | null, oi: number | null, prevOi: number | null, volume?: number | null }} Future */
+/** @typedef {{ last: number, prevClose?: number | null, oi: number | null, prevOi: number | null, volume?: number | null, expiry?: string }} Future */
 /** @typedef {{ spot: number, future?: Future | null, expiry: string, now: number, lot?: number, rows?: { strike: number, ce: Leg | null, pe: Leg | null }[], dayAtrPct?: number | null, prevOiAt?: string | null }} BuildOptionChainArgs */
 /** @typedef {{ strike: number, ce: Ce | null, pe: Ce | null, atm: boolean }} Shape */
 /** @typedef {{ last: number | null, change: number | null, oi: number | null, oiChange: number | null, volume: number | null, iv: number | null, delta: number | null, buildup: string | null }} Ce */

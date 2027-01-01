@@ -2843,7 +2843,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (/** @type {string} */ kind) => oiStudy.worth(kind, "today");
-  morningTen.flagOf = barOf;
+  // 1 Jan 2027: nor a stock whose price scale changes that morning (a split, a bonus): its close, levels and expected open were the old ones
+  morningTen.flagOf = (/** @type {string} */ symbol) => barOf(symbol) || (filings && filings.rescaledOn && filings.rescaledOn(symbol, morningTen.target()) ? { text: "A split, bonus or rights issue takes effect that morning." } : null);
+  // the evening's stored bars, so that the list stands before the morning's login; not on a stock's ex-date, whose older prices Zerodha restates
+  daypicks.storedDaily = (/** @type {string} */ symbol) => (filings && filings.exDay && filings.exDay(symbol, morningTen.target()) ? null : daily500.days(symbol));
   morningTen.oiWorth = (/** @type {string} */ kind) => oiStudy.worth(kind, "next");
   // the three lists that pick stocks for a day, read as one: a stock has one status on every page, and where they disagree it has no rank
   const oneList = new OneList({ sources: /** @type {Args<typeof OneList>["sources"]} */ (/** @type {unknown} */ ([daypicks, morningTen, picks])), session: () => morningTen.target(), now: opts.now, log: opts.log || console });
@@ -4623,6 +4626,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     trading,
     scanner,
     setupLab,
+    daypicks,
+    morningTen,
     openForecast,
     horizon,
     ahead,

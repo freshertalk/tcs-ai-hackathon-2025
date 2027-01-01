@@ -37,13 +37,15 @@ const SWEEP_FROM = 8 * 60 + 30;
 const KEEP_DAYS = 400;
 const MAX_AUTO = 40;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const { num, r2, istDate } = require("./figures");
+const { num, r2, istDate, tradedOn } = require("./figures");
+/** Was it made on bars that reach the session before its own? */
+const onLast = (/** @type {{ date: string, prevDate?: string }} */ r) => !r.prevDate || r.prevDate >= prevTradingDay(r.date);
 const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 // trading days by NSE's own holiday list (28 Dec 2026; weekends only before, so the day before a holiday named the wrong session)
-const { isTradingDay: weekday, nextTradingDay: nextWeekday } = require("./market/nse-holidays");
+const { isTradingDay: weekday, nextTradingDay: nextWeekday, prevTradingDay } = require("./market/nse-holidays");
 /** The session a forecast made now is for: today until the close on a trading day, else the next trading day. */
 function targetOf(/** @type {number} */ nowMs) {
   const today = istDate(nowMs);
@@ -292,7 +294,11 @@ class OpenForecast {
     const now = this.now();
     const today = istDate(now);
     const min = minuteOfDay(now);
-    const due = [...this._recs().values()].filter((r) => !r.actual && !r.void && (r.date < today || (r.date === today && min >= SCORE_MIN)));
+    const open = [...this._recs().values()].filter((r) => !r.actual && !r.void && (r.date < today || (r.date === today && min >= SCORE_MIN)));
+    // 1 Jan 2027: one made on bars that end before the last session (no login that evening) is not a forecast of this gap: two sessions'
+    // movement was scored against it, and learned as the stock's own habit
+    for (const r of open) if (!onLast(r)) this._save({ ...r, void: true });
+    const due = open.filter(onLast);
     if (!due.length) return 0;
     let scored = 0;
     const live = typeof this.market.mode === "function" && this.market.mode() === "kite";
@@ -347,7 +353,7 @@ class OpenForecast {
       old.forEach((id) => this._recs().delete(id));
       this.docs.removeItems(COLLECTION, old);
     }
-    const L = learnFrom([...this._recs().values()], { now });
+    const L = learnFrom([...this._recs().values()].filter(onLast), { now });
     this.docs.write(LEARN, L);
     this._learn = L;
     const lines = lessonsOf(L);
@@ -397,7 +403,7 @@ class OpenForecast {
   peek(/** @type {string} */ symbol) {
     const now = this.now();
     const r = this._recs().get(`${targetOf(now)}|${symbol}`);
-    if (!r || r.void) return null;
+    if (!r || r.void || !onLast(r)) return null;
     return { date: r.date, gapPct: r.gapPct, predicted: r.predicted, low: r.band.low, high: r.band.high, halfPct: r.band.halfPct, usualMissPct: r.usualMissPct, cue: r.cue ? r.cue.source : "none", madeAt: r.madeAt, actual: r.actual ? r.actual.open : null };
   }
 
@@ -414,7 +420,8 @@ class OpenForecast {
     } catch (err) {
       problem = err.message || "The forecast could not be made.";
     }
-    let cur = this._recs().get(`${target}|${symbol}`) || null;
+    const made = this._recs().get(`${target}|${symbol}`) || null;
+    let cur = made && !made.void && (min < FREEZE_MIN || target !== today || onLast(made)) ? made : null;
     // the open is known and this forecast is still waiting: score now rather than at the next minute
     if (cur && !cur.actual && target === today && min >= SCORE_MIN && now - this._scoreAt > 30000) {
       this._scoreAt = now;
@@ -434,8 +441,9 @@ class OpenForecast {
     if (target === today && min >= FREEZE_MIN && typeof this.market.mode === "function" && this.market.mode() === "kite" && !(cur && cur.actual)) {
       try {
         const q = ((await this.market.quotes([symbol])).quotes || {})[symbol];
-        if (q && num(q.last) && q.last > 0 && phase === "auction") preopen = { price: q.last, at: new Date(now).toISOString() };
-        if (q && num(q.open) && q.open > 0 && phase === "open") todayOpen = q.open;
+        const now1 = tradedOn(q, today, null);
+        if (now1 && num(q.last) && q.last > 0 && phase === "auction") preopen = { price: q.last, at: new Date(now).toISOString() };
+        if (now1 && num(q.open) && q.open > 0 && phase === "open") todayOpen = q.open;
       } catch (_) {
         /* not essential */
       }

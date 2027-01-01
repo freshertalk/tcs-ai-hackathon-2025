@@ -449,6 +449,8 @@ class DayPicks {
   _preScore(/** @type {string} */ symbol, /** @type {St} */ st, /** @type {Shape} */ q, /** @type {number} */ slot) {
     if (!st || !q || !num(q.last) || !(q.last >= D.ELIGIBLE.price) || !(st.turnoverCr >= D.ELIGIBLE.turnoverCr) || !(st.atrPct >= D.ELIGIBLE.atrPct)) return null;
     if ((num(q.upperCircuit) && q.upperCircuit > 0 && q.last >= q.upperCircuit * 0.995) || (num(q.lowerCircuit) && q.lowerCircuit > 0 && q.last <= q.lowerCircuit * 1.005)) return null;
+    // daily figures of another price scale (a split or a bonus the filings did not name) read as a fall of half: no call on them (1 Jan 2027)
+    if (num(q.prevClose) && q.prevClose > 0 && Math.abs(st.prevClose / q.prevClose - 1) > 0.05) return null;
     const move = num(q.open) && q.open > 0 ? Math.abs(q.last / q.open - 1) * 100 : 0;
     const gap = num(q.open) && st.prevClose ? Math.abs(q.open / st.prevClose - 1) * 100 : 0;
     const range = num(q.high) && num(q.low) ? ((q.high - q.low) / q.last) * 100 : 0;

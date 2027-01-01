@@ -41,7 +41,7 @@ function planOne(/** @type {ListRow[]} */ list, /** @type {string} */ name, /** 
   }
   const futs = mine.filter((x) => x.y === "FUT" && x.e >= today).sort((a, z) => (a.e < z.e ? -1 : 1));
   const fut = futs.find((x) => x.e === exp) || futs[0] || null;
-  return { name, spot: INDEX_SPOT[name] || name, exp, fut: fut ? fut.s : null, lot: (ofExp[0] && ofExp[0].l) || 1, strikes: pick, ce, pe, centre: ks[ai] };
+  return { name, spot: INDEX_SPOT[name] || name, exp, fut: fut ? fut.s : null, futExp: fut ? fut.e : null, lot: (ofExp[0] && ofExp[0].l) || 1, strikes: pick, ce, pe, centre: ks[ai] };
 }
 
 /** Has the price moved 3 or more strikes away from where the plan was centred? */
@@ -78,7 +78,7 @@ function reading(/** @type {Plan} */ plan, /** @type {number} */ spotLast, /** @
   }));
   let sum = null;
   try {
-    const c = buildOptionChain({ spot: spotLast, future: fq && fq.last > 0 ? { last: fq.last, prevClose: fq.prevClose, oi: fq.oi, prevOi: null } : null, expiry: plan.exp, now, lot: plan.lot, rows });
+    const c = buildOptionChain({ spot: spotLast, future: fq && fq.last > 0 ? { last: fq.last, prevClose: fq.prevClose, oi: fq.oi, prevOi: null, expiry: plan.futExp || undefined } : null, expiry: plan.exp, now, lot: plan.lot, rows });
     if (c && c.available) {
       sum = {
         pcr: c.pcr,
@@ -182,7 +182,7 @@ module.exports = { VERSION, INDEX_SPOT, planOne, offCentre, keysOf, reading, emp
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../optrecorder").QuotesOut} QuotesOut */
 /** @typedef {{ n: string, y: string, e: string, k: number, s: string, l: number }} ListRow */
-/** @typedef {{ name: string, spot: string, exp: string, fut: string, lot: number, strikes: number[], ce: PlanOneCe, pe: PlanOnePe, centre: number, date: string }} Plan */
+/** @typedef {{ name: string, spot: string, exp: string, fut: string, futExp?: string | null, lot: number, strikes: number[], ce: PlanOneCe, pe: PlanOnePe, centre: number, date: string }} Plan */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof planOne>>["ce"]>} PlanOneCe */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof planOne>>["pe"]>} PlanOnePe */
 /** @typedef {NonNullable<ReturnType<typeof emptyDay>> & { slots?: number[], missed?: number, failed?: number }} EmptyDayOut */

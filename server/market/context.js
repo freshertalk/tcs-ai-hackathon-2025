@@ -121,7 +121,8 @@ function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: Context
   const sectors = plan.sectors.map(([key, name]) => ({ name, ...item(key, name, quotes[key]) })).filter((s) => s.available);
   const up = sectors.filter((s) => s.changePct > 0.1).length;
   const down = sectors.filter((s) => s.changePct < -0.1).length;
-  const breadth = { up, down, flat: sectors.length - up - down, total: sectors.length };
+  const known = sectors.filter((s) => num(s.changePct)).length; // one with no previous close is not "unchanged" (1 Jan 2027)
+  const breadth = { up, down, flat: known - up - down, total: known };
   sectors.sort((a, b) => b.changePct - a.changePct);
 
   /* -------------------------------------------------------------- the tide */

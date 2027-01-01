@@ -5,7 +5,7 @@
 // x1.3 from 2:15 PM, on 23 expiries of 2024 and 2025 (t = 5.5) and x1.25 on 11 of 2026, kept aside. The NIFTY itself: x1.5 from 2:15 PM
 // (t = 3.4), the BANK NIFTY x1.27. WEEKLY expiries: no difference for the stocks, at most x1.1 for the NIFTY, not proven.
 
-const { isTradingDay } = require("./nse-holidays");
+const { isTradingDay, nextTradingDay } = require("./nse-holidays");
 
 const REACH = [[555, 1], [615, 1.09], [675, 1.12], [735, 1.16], [795, 1.23], [855, 1.32], [915, 1.35]];
 const NATIONAL = new Set(["01-26", "05-01", "08-15", "10-02", "12-25"]); // closed every year, also in a year whose holiday list is not out yet
@@ -29,6 +29,11 @@ function isMonthlyExpiry(/** @type {string} */ date) {
   if (!cache.has(month)) cache.set(month, byRule(month));
   return cache.get(month) === date;
 }
+/** Are the futures' positions moving to the next contract that day? The last three sessions of the month's contract. */
+function rolling(/** @type {string} */ date) {
+  const next = nextTradingDay(date);
+  return [date, next, nextTradingDay(next)].some(isMonthlyExpiry);
+}
 /** The exchange's own monthly dates take the place of the rule. */
 function learn(/** @type {(string | null | undefined)[]} */ dates) {
   for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(/** @type {string} */ (d).slice(0, 7), /** @type {string} */ (d));
@@ -45,4 +50,4 @@ const noteAt = (/** @type {number} */ now) => {
   return min < 930 && isMonthlyExpiry(new Date(now + IST).toISOString().slice(0, 10)) ? NOTE : "";
 };
 
-module.exports = { NOTE, noteAt, REACH, byRule, isMonthlyExpiry, learn, learned };
+module.exports = { NOTE, noteAt, REACH, byRule, isMonthlyExpiry, rolling, learn, learned };

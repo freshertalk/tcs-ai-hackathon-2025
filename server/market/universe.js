@@ -70,6 +70,17 @@ function calendarFrom(candles, niftyQuote, today) {
 }
 
 /**
+ * The session the figures are of: the last one begun, or d0 while none has begun since (1 Jan 2027: on a Saturday, or after the close,
+ * the board named the day itself and the screener the day before the last session, and called the prices "today's live").
+ */
+function figuresOf(/** @type {CalendarFromOut} */ cal, /** @type {number} */ now) {
+  if (!cal.after) return cal.d0;
+  const today = istDate(now);
+  const t = new Date(now + IST);
+  return NH.isTradingDay(today) && t.getUTCHours() * 60 + t.getUTCMinutes() >= 555 ? today : NH.prevTradingDay(today);
+}
+
+/**
  * Bring one stored series to "the close of d0", and say whether the live price is a new bar.
  * @param rec - { d: date of the last stored close, c: [closes] }
  * @param q - { last, prevClose, time }
@@ -420,12 +431,12 @@ class Universe {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
       live,
-      session: cal ? (cal.after ? istDate(this.market.now()) : cal.d0) : null,
+      session: cal ? figuresOf(cal, this.market.now()) : null,
       period,
       covered: symbols.length,
       quoted,
       withRsi: rows.filter((/** @type {Shape2} */ r) => r.rsi !== null).length,
-      breadth: { advances: up, declines: down, unchanged: rows.length - up - down },
+      breadth: { advances: up, declines: down, unchanged: rows.filter((/** @type {Shape2} */ r) => num(r.changePct)).length - up - down },
       nifty: quotes["NIFTY 50"] ? { last: r2(quotes["NIFTY 50"].last), changePct: r2(quotes["NIFTY 50"].changePct) } : null,
       // the index itself, as the first row of NSE's table
       index: meta ? indexRow(meta, quotes) : null,
@@ -450,6 +461,7 @@ class Universe {
     const nifty = await this.market.daily("NIFTY 50");
     const cal = calendarFrom(nifty.candles, quotes["NIFTY 50"], istDate(this.market.now()));
     if (!cal) throw new Error("The trading calendar could not be read from the Nifty's history.");
+    const live = cal.after && NH.isOpenAt(this.market.now());
 
     /** @type {Row[]} */ const rows = [];
     const skipped = { noQuote: 0, outOfDate: 0, tooShort: 0 };
@@ -504,8 +516,8 @@ class Universe {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
       period,
-      session: cal.d0,
-      live: cal.after,
+      session: live ? cal.d0 : figuresOf(cal, this.market.now()), // live: the day of the previous close
+      live,
       considered,
       matched: rows.length,
       truncated: rows.length > MAX_ROWS,
@@ -531,6 +543,7 @@ class Universe {
     const nifty = await this.market.daily("NIFTY 50");
     const cal = calendarFrom(nifty.candles, quotes["NIFTY 50"], istDate(this.market.now()));
     if (!cal) throw new Error("The trading calendar could not be read from the Nifty's history.");
+    const live = cal.after && NH.isOpenAt(this.market.now());
     const rows = [];
     const skipped = { noQuote: 0, outOfDate: 0 };
     const mend = [];
@@ -557,7 +570,7 @@ class Universe {
     }
     this._heal(mend);
     rows.sort((a, b) => (b.avgTurnoverCr || 0) - (a.avgTurnoverCr || 0));
-    return { ready: true, at: new Date(this.market.now()).toISOString(), session: cal.d0, live: cal.after, considered, matched: rows.length, truncated: rows.length > MAX_ROWS, rows: rows.slice(0, MAX_ROWS), skipped, mending: mend.length, conditions: conds.map(S.describe), status: this.status() };
+    return { ready: true, at: new Date(this.market.now()).toISOString(), session: live ? cal.d0 : figuresOf(cal, this.market.now()), live, considered, matched: rows.length, truncated: rows.length > MAX_ROWS, rows: rows.slice(0, MAX_ROWS), skipped, mending: mend.length, conditions: conds.map(S.describe), status: this.status() };
   }
 }
 

@@ -894,3 +894,133 @@ test("plan: a stop is wanted for what no exit of the owner's closes", () => {
   assert.deepEqual(go([]).actions.map((a) => [a.kind, a.quantity]), [["place", 20]]);
   assert.equal(go([order({ side: "BUY" })]).actions[0].quantity, 20, "an entry that waits closes nothing");
 });
+
+/* ------------------------------------------------------------------ 1 January 2027: who looks after the position now */
+
+/** The owner approves an exit of 100 SBIN bought at 800, at 796. */
+async function approved(/** @type {any} */ s, rule = "trade") {
+  const eg = s.made.exitGuard;
+  const pos = { key: "NSE:SBIN:MIS", symbol: "SBIN", exchange: "NSE", product: "MIS", side: "long", qty: 100, avg: 800, entryAt: s.clock.t };
+  s.sim.price("NSE", "SBIN", 796);
+  const w = { pos, mem: null, quote: { last: 796, bid: 795.95, ask: 796.05, at: s.clock.t }, last: null };
+  eg.watch.set(pos.key, w);
+  const p = eg._propose(w, { best: 800, bestAt: null, run: 0, pull: 4, need: 1, R: 4, spike: false, score: 0, wanted: 0, checks: [], reasons: [], mode: "x", givebackPct: 0 }, s.clock.t, null, { rule, reasons: ["x"], shield: { tradeCap: 100, stop: 797 } });
+  return { eg, p, press: () => eg.approve(p.id, { clientRef: "press-0001-aa", seen: p.price.touch }, "owner@test") };
+}
+
+test("an approved exit that misses, with the price past the stop it was made from: the Risk Guardian closes the position at once", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick();
+  await s.tick();
+  // as at Zerodha: a selling stop above the price is refused
+  const route = s.sim._route.bind(s.sim);
+  s.sim._route = async (/** @type {any} */ u, /** @type {any} */ m, /** @type {any} */ f) => (m === "PUT" && f && /^SL/.test(String(f.order_type || "")) && Number(f.trigger_price) >= must(s.sim.inst.get("NSE:SBIN")).last ? /** @type {any} */ ({ ok: false, status: 400, json: async () => ({ status: "error", message: "Trigger price for stoploss sell orders should be lower than the last traded price", error_type: "InputException" }) }) : route(u, m, f));
+  const { eg, press } = await approved(s);
+  s.sim.price("NSE", "SBIN", 795.5); // steps under the limit: the exit rests
+  await press();
+  s.sim.price("NSE", "SBIN", 789);
+  for (let i = 0; i < 8 && s.qty("SBIN"); i += 1) {
+    s.clock.t += 1500;
+    await eg.tick();
+    await s.rg.tick();
+  }
+  assert.equal(s.qty("SBIN"), 0, "it fell on with no stop while the old one was asked for again and again");
+  assert.equal(s.sim.live("SBIN").length, 0);
+});
+
+test("an exit Zerodha refused is handed back at once: the position has its stop at the next look", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick();
+  await s.made.trading.cancel("regular", s.stops("SBIN")[0].order_id, { clientRef: "xg-indepth-0201" }, "owner@test");
+  const { press } = await approved(s, "stop");
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular/, times: 1, status: 400, message: "Order rejected", type: "OrderException" });
+  await assert.rejects(press());
+  assert.equal(s.rg.state().handovers.length, 0);
+  await s.tick();
+  assert.equal(s.stops("SBIN").length, 1);
+});
+
+test("the day's profit floor is kept when the engine is Off over a restart", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 600);
+  await s.tick();
+  for (const px of [804, 808, 812, 816, 820]) await s.price("SBIN", px);
+  const peak = must(s.rg.state().day).peak;
+  await s.rg.setMode("off", {}, "owner@test");
+  s.rg.stop();
+  const e = s.newEngine();
+  await e.setMode("live", { confirm: LIVE_WORDS, owner: true }, "owner@test"); // the first thing asked of it
+  s.sim.price("NSE", "SBIN", 806);
+  s.clock.t += 3000;
+  await e.tick();
+  assert.equal(must(e.state().day).peak, peak);
+});
+
+test("the Kill Switch pressed while a switch to Live waits: the engine stays Off", async (t) => {
+  const s = await boot({});
+  t.after(s.close);
+  await s.switchOn();
+  let free = () => {};
+  s.rg._busy = new Promise((r) => (free = () => r(undefined))).then(() => {
+    s.rg._busy = null;
+  });
+  const live = s.rg.setMode("live", { confirm: LIVE_WORDS, owner: true }, "owner@test");
+  const refused = assert.rejects(live, /was not changed/);
+  const kill = s.rg.kill("owner@test");
+  free();
+  await Promise.all([refused, kill]);
+  assert.equal(s.rg.settings().mode, "off");
+});
+
+test("a position above the risk limit whose reduction is refused once is reduced a little later, once; its stop is looked after in between", async (t) => {
+  for (const answer of [{ status: 400, message: "Order rejected", type: "OrderException" }, { status: 503, message: "Gateway", type: "NetworkException" }]) {
+    const s = await boot({ live: true, funds: 100000 });
+    t.after(s.close);
+    s.buy("SBIN", 900);
+    await s.tick();
+    s.sim.fail({ method: "POST", path: /^\/orders\/regular/, times: 1, ...answer });
+    for (let i = 0; i < 20; i += 1) await s.tick(2000);
+    const allowed = must(must(s.rg.trackers.get("NSE:SBIN:MIS")).risk).allowed;
+    assert.ok(allowed < 900);
+    assert.equal(s.qty("SBIN"), allowed, `after ${answer.status}`);
+    assert.equal(s.stops("SBIN").reduce((/** @type {any} */ n, /** @type {any} */ o) => n + o.pending_quantity, 0), allowed);
+  }
+});
+
+test("a reduction waits for the owner's own target and never withdraws it", async (t) => {
+  const s = await boot({ live: true, funds: 100000 });
+  t.after(s.close);
+  s.buy("SBIN", 900);
+  await s.made.trading.exit({ exchange: "NSE", symbol: "SBIN", product: "MIS", type: "LIMIT", price: 812, quantity: 300, confirm: true, clientRef: "xg-indepth-0301" }, "owner@test");
+  for (let i = 0; i < 20; i += 1) await s.tick(2000);
+  const mine = s.sim.live("SBIN").filter((o) => o.order_type === "LIMIT");
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].pending_quantity, 300);
+  assert.equal(s.stops("SBIN").reduce((/** @type {any} */ n, /** @type {any} */ o) => n + o.pending_quantity, 0) + 300, s.qty("SBIN"), "everything held is covered");
+});
+
+test("a closing exit Zerodha keeps refusing: asked again within five seconds, told once a minute, and sent as soon as it is taken", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick();
+  let told = 0;
+  s.rg.notify = () => (told += 1);
+  await s.rg.setSettings({ alerts: { telegram: true } }, "owner@test");
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular/, times: 1e6, status: 400, message: "IP not allowed", type: "PermissionException" });
+  must(s.rg.trackers.get("NSE:SBIN:MIS")).closing = { how: "square-off", why: "x" };
+  const before = s.posts().length;
+  for (let i = 0; i < 171; i += 1) await s.tick(700);
+  await new Promise((r) => setTimeout(r, 20));
+  const sent = s.posts().length - before;
+  assert.ok(sent >= 20 && sent <= 30, `${sent} orders in two minutes`);
+  assert.ok(told <= 3, `${told} messages`);
+  s.sim.faults = [];
+  for (let i = 0; i < 9 && s.qty("SBIN"); i += 1) await s.tick(700);
+  assert.equal(s.qty("SBIN"), 0);
+});

@@ -311,20 +311,32 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  /** Tell the Risk Guardian (when it offers the hand-over): { offered, ok, why }. Never throws. */
-  async _rgSay(/** @type {string} */ kind, /** @type {string | Payload} */ payload) {
-    const rg = /** @type {Record<string, (x: string | Payload) => Promise<Stored>> | null} */ (/** @type {unknown} */ (this.riskGuardian));
-    if (!rg || typeof rg[kind] !== "function") return { offered: false, ok: false, why: "" };
+  /** The price now: Zerodha's, or 0 when it cannot be read. */
+  async _lastOf(/** @type {{ symbol: string }} */ x) {
     try {
-      const r = await rg[kind](payload);
-      return { offered: true, ok: !(r && r.ok === false), why: (r && (r.why || r.message || r.reason)) || "" };
-    } catch (err) {
-      return { offered: true, ok: false, why: err && err.message ? err.message : String(err) };
+      const q = this.market ? (await this.market.quotes([x.symbol])).quotes[x.symbol] : null;
+      return q && Number(q.last) > 0 ? Number(q.last) : 0;
+    } catch (_) {
+      return 0;
     }
   }
 
-  _rgDone(/** @type {string} */ orderId) {
+  /** Tell the Risk Guardian (when it offers the hand-over): { offered, ok, live, why }. Never throws. */
+  async _rgSay(/** @type {string} */ kind, /** @type {string | Partial<Payload>} */ payload) {
+    const rg = /** @type {Record<string, (x: string | Partial<Payload>) => Promise<Stored>> | null} */ (/** @type {unknown} */ (this.riskGuardian));
+    if (!rg || typeof rg[kind] !== "function") return { offered: false, ok: false, live: false, why: "" };
+    try {
+      const r = await rg[kind](payload);
+      return { offered: true, ok: !(r && r.ok === false), live: Boolean(r && r.ok !== false && !r.noop), why: (r && (r.why || r.message || r.reason)) || "" };
+    } catch (err) {
+      return { offered: true, ok: false, live: false, why: err && err.message ? err.message : String(err) };
+    }
+  }
+
+  /** Without an order id (the exit never went out) the hand-over is ended by its position (1 Jan 2027: it stood for 32 seconds, and no stop was moved). */
+  _rgDone(/** @type {string | null} */ orderId, /** @type {{ exchange: string, symbol: string, product: string } | null} */ x = null) {
     if (orderId) this._rgSay("exitDone", orderId).catch(() => {});
+    else if (x) this._rgSay("exitDone", { exchange: x.exchange, symbol: x.symbol, product: x.product }).catch(() => {});
   }
 
   _handOver(/** @type {{ exchange: string, symbol: string, product: string }} */ x, /** @type {string | null} */ orderId, /** @type {string} */ by) {
@@ -731,7 +743,7 @@ class ExitGuard extends EventEmitter {
       throw refuse(`The Risk Guardian did not hand over its stop-loss (order ${plan.reuse.id})${hand.why ? `: ${hand.why}` : ""}. Nothing was sent.`, "guardian_stop", 409);
     }
     if (p.state !== "live") {
-      if (plan.reuse) this._rgDone(plan.reuse.id);
+      this._rgDone(plan.reuse ? plan.reuse.id : null, pos);
       throw refuse(`This proposal is ${WORD[p.state] || p.state}. Nothing was sent.`, "not_live", 409);
     }
     const placedAt = this.now();
@@ -769,7 +781,7 @@ class ExitGuard extends EventEmitter {
       }
       const message = `${err && err.message ? err.message : "The order could not be sent."} ${plan.reuse ? "Your waiting order is as it was." : "No order is in the market."}`;
       this._end(p, "failed", { why: message });
-      if (plan.reuse) this._rgDone(plan.reuse.id);
+      this._rgDone(plan.reuse ? plan.reuse.id : null, pos);
       throw new ExitGuardError(message, (err && err.code) || "send_failed", (err && err.status) || 502);
     }
     if (!orderId) {
@@ -1087,7 +1099,7 @@ class ExitGuard extends EventEmitter {
     const held = await this._held(t);
     if (!held.ok) return this._taskRetry(t, "the positions could not be read");
     const by = `${t.by} (exit guard${t.recovered ? ", after a restart" : ""})`;
-    await this._handOver(t, id, by); // the Risk Guardian keeps off the order while it is changed
+    const hand = await this._handOver(t, id, by); // the Risk Guardian keeps off the order while it is changed
     if (t.kind === "cancel" || held.qty === 0) {
       try {
         await this.trading.cancel(String(t.variety), id, { clientRef: this._taskRef(t) }, by);
@@ -1095,6 +1107,23 @@ class ExitGuard extends EventEmitter {
         return this._taskRetry(t, err && err.message ? err.message : "Zerodha did not answer");
       }
       return this._taskDone(t, held.qty === 0 ? `Order ${t.id} was withdrawn: the position is closed${t.kind === "restore" ? `, so your ${was.kind} was not put back (it would open a new position)` : ""}.` : `Order ${t.id}, left working when the server restarted, was cancelled: its follow-up had stopped. The position is still open.`);
+    }
+    // 1 Jan 2027: the price is already at or past that stop. Zerodha takes no stop there, and while it was asked again and again the
+    // Risk Guardian, kept off by the hand-over, did not close the position either: it fell on with no stop at all. Live, it gets the
+    // position back with the book clear; otherwise the owner is told, and the stop goes back if the price does
+    if ((was.type === "SL" || was.type === "SL-M") && Number(was.trigger) > 0) {
+      const last = await this._lastOf(t);
+      if (last > 0 && (t.side === "long" ? last <= Number(was.trigger) : last >= Number(was.trigger))) {
+        const past = `the price (${rs(last)}) is already past its ${rs(Number(was.trigger))}`;
+        if (!hand.live) return this._taskRetry(t, `${past}: close this position yourself if it is to be out`);
+        try {
+          await this.trading.cancel(String(t.variety), id, { clientRef: this._taskRef(t) }, by);
+        } catch (err) {
+          if (!ExitGuard.uncertain(err)) this._rgDone(id);
+          return this._taskRetry(t, err && err.message ? err.message : "Zerodha did not answer");
+        }
+        return this._taskDone(t, `Your ${was.kind} was not put back: ${past}. Order ${t.id} was withdrawn, and the Risk Guardian closes the position.`);
+      }
     }
     /** @type {Back} */ const back = { type: was.type, confirm: true, clientRef: this._taskRef(t) };
     if (was.type === "LIMIT" || was.type === "SL") back.price = was.price;
@@ -1104,6 +1133,7 @@ class ExitGuard extends EventEmitter {
     try {
       await this.trading.modify(String(t.variety), id, back, by);
     } catch (err) {
+      if (!ExitGuard.uncertain(err)) this._rgDone(id); // a plain refusal: the position is the Risk Guardian's until the next try
       return this._taskRetry(t, err && err.message ? err.message : "Zerodha did not answer");
     }
     return this._taskDone(t, `Your ${was.kind} (order ${t.id}) was put back ${back.quantity ? `for the ${held.qty} still held` : "as it was"}${t.tries > 1 ? `, after ${t.tries} tries` : ""}.`, { restored: true });

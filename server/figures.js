@@ -36,4 +36,14 @@ const upTo2 = (/** @type {number | null | undefined} */ x) => (num(x) ? two.form
 /** With two decimals always: "1,23,456.50". */
 const with2 = (/** @type {number | null | undefined} */ x) => (num(x) ? twoAlways.format(x) : "—");
 
-module.exports = { upTo2, with2, num, r1, r2, r3, r4, z1, z2, z3, z4, round1, round2, round3, round4, clamp, pct, istDate };
+/**
+ * Is this quote of that day's trading? By its last trade's time; or by an open unlike the last session's, when its daily bar is given.
+ * @param {{ time?: string | number | null, open?: number } | null | undefined} q @param {string} day @param {{ o?: number } | null} before
+ */
+function tradedOn(q, day, before) {
+  if (!q) return false;
+  if (!q.time || String(q.time).slice(0, 10) === day) return true;
+  return Boolean(before && num(before.o) && num(q.open) && q.open > 0 && Math.abs(q.open - Number(before.o)) > 1e-9);
+}
+
+module.exports = { tradedOn, upTo2, with2, num, r1, r2, r3, r4, z1, z2, z3, z4, round1, round2, round3, round4, clamp, pct, istDate };

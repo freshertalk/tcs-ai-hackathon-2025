@@ -954,10 +954,11 @@ class MarketService {
     const tr = token ? this.ticker.recent(token) : [];
     if (tr.length < 5) return null;
     const [endAt, last] = tr[tr.length - 1];
+    const now = Math.max(this.now(), endAt); // 1 Jan 2027: back from now, not from the last tick: a fall of four minutes ago was "in the last minute"
     const ago = (/** @type {number} */ ms) => {
       let p = null;
       for (const [t, v] of tr) {
-        if (t <= endAt - ms) p = v;
+        if (t <= now - ms) p = v;
         else break;
       }
       return p;
@@ -1717,7 +1718,7 @@ class MarketService {
     const name = OPTION_NAME[symbol] || symbol;
     const spotSym = SPOT_OF[name] || symbol;
     const now = this.now();
-    const key = `${name}|${expiry || "near"}`;
+    const key = `${name}|${expiry || "near"}|${strikes}`; // 1 Jan 2027: with its width: PCR, max pain and the walls depend on it, and it was whoever asked first
     if (!this._chainAt) this._chainAt = new Map();
     const hit = this._chainAt.get(key);
     if (hit && now - hit.at < (isMarketHours(now) ? 30000 : 600000)) return hit.out;
@@ -1748,7 +1749,7 @@ class MarketService {
     const ai = ks.reduce((b, k, /** @type {number} */ i) => (Math.abs(k - spot) < Math.abs(ks[b] - spot) ? i : b), 0);
     const pick = new Set(ks.slice(Math.max(0, ai - strikes), ai + strikes + 1));
     const legs = ofExp.filter((x) => pick.has(x.k));
-    const futs = mine.filter((x) => x.y === "FUT" && x.e >= today).sort((a, b) => (a.e < b.e ? -1 : 1));
+    const futs = mine.filter((x) => x.y === "FUT" && (x.e > today || (x.e === today && !closedToday))).sort((a, b) => (a.e < b.e ? -1 : 1));
     const fut = futs.find((x) => x.e === exp) || futs[0] || null;
     const keys = [...legs.map((x) => `NFO:${x.s}`), ...(fut ? [`NFO:${fut.s}`] : [])];
     const raw = await this._call((k) => k.quotes(keys));
@@ -1757,7 +1758,12 @@ class MarketService {
     const day = sessionDay(now);
     const all = (this.store.docs && this.store.docs.read(OI_DOC, {})) || {};
     let snap = all[`${name}|${exp}`];
-    if (!snap || snap.day !== day) snap = { day, at: null, oi: {}, prevDay: snap ? snap.day : null, prevAt: snap ? snap.at : null, prev: snap ? snap.oi : null };
+    if (!snap || snap.day !== day) {
+      // 1 Jan 2027: "since the last session" only from a reading of the last session at its close (from 3 PM on, or later). Whatever
+      // had been saved last stood in, days old: an OI that fell today was told as one that rose, and the build-up the other way round
+      const good = snap && snap.at && snap.day === prevTradingDay(day) && Date.parse(snap.at) >= Date.parse(`${snap.day}T15:00:00+05:30`);
+      snap = { day, at: null, oi: {}, prevDay: good ? snap.day : null, prevAt: good ? snap.at : null, prev: good ? snap.oi : null };
+    }
     const prevOi = (/** @type {string} */ ts) => (snap.prev && Number.isFinite(snap.prev[ts]) ? snap.prev[ts] : null);
     /** @type {Record<string, unknown>} */ const nowOi = {};
     for (const x of [...legs, ...(fut ? [fut] : [])]) {
@@ -1787,7 +1793,8 @@ class MarketService {
       dayAtrPct = null;
     }
     const fq = fut ? raw[`NFO:${fut.s}`] : null;
-    const chain = buildOptionChain({ spot, future: fq ? { last: fq.last, prevClose: fq.prevClose, oi: fq.oi, prevOi: prevOi(fut.s) } : null, expiry: exp, now, lot: (legs[0] && legs[0].l) || 1, rows, dayAtrPct, prevOiAt: snap.prevAt });
+    const futPrev = fut && prevOi(fut.s) === null ? await this._futOiAtClose(fut.t, day) : null;
+    const chain = buildOptionChain({ spot, future: fq ? { last: fq.last, prevClose: fq.prevClose, oi: fq.oi, prevOi: prevOi(fut.s) ?? futPrev, expiry: fut.e } : null, expiry: exp, now, lot: (legs[0] && legs[0].l) || 1, rows, dayAtrPct, prevOiAt: snap.prevAt });
     const out = { ...chain, symbol, underlying: name, spotSymbol: spotSym, expiries: expiries.slice(0, 6), futureSymbol: fut ? fut.s : null, futureExpiry: fut ? fut.e : null, source: "kite", at: new Date(now).toISOString() };
     if (this._chainAt.size > 60) this._chainAt.clear();
     this._chainAt.set(key, { at: now, out });
@@ -1819,6 +1826,21 @@ class MarketService {
       return { symbol: x.n, future: x.s, token: x.t, expiry: x.e, lot: x.l, last: q.last ?? null, prevClose: q.prevClose ?? null, oi: q.oi ?? null, volume: q.volume ?? null };
     });
     return { available: true, at: new Date(now).toISOString(), expiry: futs[0].e, rows };
+  }
+
+  /** A future's open interest at the close of the session before `day`, from its own daily candles: asked once a day; null when not known. */
+  async _futOiAtClose(/** @type {number} */ token, /** @type {string} */ day) {
+    if (!this._futOi || this._futOi.day !== day) this._futOi = { day, by: new Map() };
+    const by = this._futOi.by;
+    if (!by.has(token)) {
+      try {
+        const rows = (await this.futureDaily(token, { days: 12 })).filter((/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10) === prevTradingDay(day) && isNum(b.oi));
+        by.set(token, rows.length ? Number(rows[rows.length - 1].oi) : null);
+      } catch (_) {
+        return null; // asked again with the next reading
+      }
+    }
+    return by.get(token) ?? null;
   }
 
   /** One contract's daily candles WITH open interest (futures), the last `days` calendar days. Read-only. */

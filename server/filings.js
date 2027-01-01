@@ -412,6 +412,14 @@ class Filings {
   exOn(/** @type {string} */ date) {
     return this.onDay("action", date);
   }
+  /** Does the stock's price scale change that day (a split, a bonus, rights, a demerger)? Then the levels of the days before do not hold. */
+  rescaledOn(/** @type {string} */ symbol, /** @type {string} */ date) {
+    return this._load().items.some((/** @type {Item} */ i) => i.kind === "action" && i.day === date && i.sym === symbol && /SPLIT|SUB-?\s?DIVISION|BONUS|CONSOLIDATION|RIGHTS|DEMERGER|ARRANGEMENT/i.test(i.title));
+  }
+  /** Has the stock an ex-date of any kind that day? */
+  exDay(/** @type {string} */ symbol, /** @type {string} */ date) {
+    return this._load().items.some((/** @type {Item} */ i) => i.sym === symbol && i.kind === "action" && i.day === date);
+  }
   /** The symbols with a filing of that kind for that day: "action" (ex-dates) or "board" (board meetings, results among them). */
   onDay(/** @type {string} */ kind, /** @type {string} */ date) {
     return [...new Set(this._load().items.filter((/** @type {Item} */ i) => i.kind === kind && i.day === date && i.sym).map((/** @type {Item} */ i) => i.sym))].sort();

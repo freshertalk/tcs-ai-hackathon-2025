@@ -22,6 +22,7 @@
 // It reads only. It cannot place, change or cancel an order, and it never asks an AI model.
 
 const S = require("./market/setup");
+const { rolling } = require("./market/expiryday");
 const { deadline } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
@@ -207,18 +208,23 @@ class TradeSetup {
     this._built = { board, fp, out };
     return out;
   }
-  /** @param {{ at: string, expiry: string, rows: Row3[] }} [board] @param {Fp} [fp] */
+  /**
+   * 1 Jan 2027: not from a reading of the last three sessions of a contract: the positions rolling
+   * over are read as sold out (a market of fresh longs was told as 40 of 40 stocks covering shorts).
+   * @param {{ at: string, expiry: string, rows: Row3[] }} [board] @param {Fp} [fp]
+   */
   _buildsOf(board, fp) {
     let live = null;
     let prev = null;
-    if (board && fp && fp.rows) {
+    if (board && fp && fp.rows && !rolling(istDate(Date.parse(board.at)))) {
       const rows = board.rows.map((r) => {
         const p = fp.rows[r.symbol];
         return p && p.future === r.future ? { symbol: r.symbol, last: r.last, prevClose: num(r.prevClose) ? r.prevClose : p.close, oi: r.oi, prevOi: p.oi } : null;
       }).filter(Boolean);
       live = S.buildups(/** @type {Parameters<typeof S.buildups>[0]} */ (rows));
     }
-    if (fp && fp.rows) prev = S.buildups(Object.entries(fp.rows).map(([symbol, p]) => ({ symbol, last: p.close, prevClose: p.prevClose, oi: p.oi, prevOi: p.prevOi })));
+    const last = fp && fp.rows && Object.values(fp.rows)[0];
+    if (fp && last && !rolling(last.date)) prev = S.buildups(Object.entries(fp.rows).map(([symbol, p]) => ({ symbol, last: p.close, prevClose: p.prevClose, oi: p.oi, prevOi: p.prevOi })));
     return { live: live && live.known ? live : null, prev: prev && prev.known ? prev : null };
   }
 
@@ -263,6 +269,7 @@ class TradeSetup {
       flows: st.flows || null,
       build,
       prevBuild: prev,
+      buildNote: !build && !prev && rolling(istDate(this.now())) ? "Not shown in the last three sessions to the monthly expiry: positions moving to the next contract look like positions closed." : null,
       buildBasis: build ? `now, against each future's open interest at the last close (${(st.futPrev && Object.values(st.futPrev.rows || {})[0])?.date || "the last session"})` : prev ? "the last finished session against the one before" : null,
       delivery: (st.delivery && st.delivery.list) || [],
       deliveryAsOf: st.delivery ? st.delivery.asOf : null,

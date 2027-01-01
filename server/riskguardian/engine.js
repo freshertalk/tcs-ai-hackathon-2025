@@ -312,11 +312,14 @@ class RiskGuardian extends EventEmitter {
     // stop placed after "Paper" was chosen, missing from the list of stops left behind). From here it sends nothing more, and
     // it is let finish before the mode changes.
     this._epoch += 1;
+    const mine = this._epoch;
     const halt = { at: this.now(), why: `the mode is changing to ${mode}` };
     this._halt = halt;
     let settled = true;
     try {
       settled = await this._settle(16000);
+      // 1 Jan 2027: the Kill Switch pressed while this waited stays pressed (the engine was Live again a moment after it)
+      if (this._epoch !== mine) throw new GuardianError("The Risk Guardian was switched again (or the Kill Switch was pressed) while this was waiting: the mode was not changed. Look at it, and choose again.", "superseded", 409);
       return await this._switchMode(mode, by, settled);
     } finally {
       if (this._halt === halt) this._halt = null;
@@ -330,6 +333,7 @@ class RiskGuardian extends EventEmitter {
     const s = this.settings();
     if (mode === s.mode) return s;
     const from = s.mode;
+    this._recover(this.now()); // 1 Jan 2027: what a restart left unread is read first: the day's lock and its profit floor were written over with nothing
     this._settings = { ...s, mode };
     this._saveSettings(by);
     this._audit("mode", { by, from, to: mode, why: mode === "live" ? `the owner switched to Live and typed ${LIVE_WORDS}` : `the owner switched to ${mode}` });
@@ -1274,8 +1278,14 @@ class RiskGuardian extends EventEmitter {
       return;
     }
 
+    if (tr.state.book && (held < 2 || (tr.book && held < tr.book.held))) {
+      // it went out after all (an answer that never came), or the owner took some off
+      delete tr.state.book;
+      tr.book = null;
+    }
     // the size against the per-trade risk limit: the size gives way, never the stop (not while an exit is handed over)
-    if (!hand && !tr.sized && !tr.state.fallback && this._capital > 0 && tr.cover && tr.cover.covered >= held) {
+    const cutNow = now >= (tr.cutAt || 0); // between two tries the stop is looked after as usual
+    if (!hand && cutNow && !tr.sized && !tr.state.fallback && this._capital > 0 && tr.cover && tr.cover.covered >= held) {
       const maxRisk = (this._capital * pf.riskPct) / 100;
       const allowed = T.sizeFor({ entry: p.average, stop: /** @type {number} */ (tr.state.initialStop), maxRisk: maxRisk / tr.multiplier, costPerShare: cost, lot: feed.lot });
       tr.risk = { maxRisk: M.round2(maxRisk), allowed, pct: pf.riskPct };
@@ -1283,13 +1293,13 @@ class RiskGuardian extends EventEmitter {
         const cut = held - allowed;
         const text = `${held} ${p.symbol} risk about ${rs((Math.abs(p.average - /** @type {number} */ (tr.state.initialStop)) + cost) * held * tr.multiplier)} at the adaptive stop; the limit is ${rs(maxRisk)} (${pf.riskPct}% of capital), which allows ${allowed}.`;
         if (s.engine.oversize === "reduce") actions.push({ kind: "exit", quantity: cut, how: "resize", why: `larger than the risk limit allows at the adaptive stop: reduced by ${cut}. The stop is not pulled in to fit.` });
-        this._say(tr, { level: "warn", title: `${p.symbol}: larger than the risk limit allows`, text: `${text} ${s.engine.oversize === "reduce" ? (paper ? `It would be reduced by ${cut} (Paper: nothing sent).` : `It is being reduced by ${cut}.`) : "Reduce it yourself, or raise the limit (the setting is on ‘alert only’)."}`, key: "oversize", force: true });
+        if (!tr.cutFails) this._say(tr, { level: "warn", title: `${p.symbol}: larger than the risk limit allows`, text: `${text} ${s.engine.oversize === "reduce" ? (paper ? `It would be reduced by ${cut} (Paper: nothing sent).` : `It is being reduced by ${cut}.`) : "Reduce it yourself, or raise the limit (the setting is on ‘alert only’)."}`, key: "oversize", force: true });
       }
-      tr.sized = true;
+      if (!actions.length) tr.sized = true; // else once the cut has gone out (1 Jan 2027: one refusal, and the position stayed five times the limit all day)
     }
-    if (!hand && tr.state.book && !actions.length) {
+    if (!hand && cutNow && tr.state.book && !actions.length) {
+      if (!tr.book) tr.book = { held };
       actions.push({ kind: "exit", quantity: Math.min(tr.state.book.qty, held - 1), how: "book", why: `partial booking at +${tr.params.bookAt}R: ${tr.state.book.qty} booked, the rest trailed` });
-      delete tr.state.book;
     }
 
     if (!actions.length) {
@@ -1378,6 +1388,7 @@ class RiskGuardian extends EventEmitter {
     for (const a of actions) {
       if (a.kind === "exit") {
         const done = await this._exit(tr, pos, a, orders.filter((o) => !gone.has(o.id)), env);
+        if (a.how === "resize" || a.how === "book") this._cutDone(tr, a.how, done, now);
         if (!done) break;
         continue;
       }
@@ -1464,10 +1475,23 @@ class RiskGuardian extends EventEmitter {
    * Closes (part of) a position at the market. Never while another closing order of any kind is still working for it:
    * two closing orders that both fill would open a position the other way. Returns true when the exit was sent.
    */
+  /** A cut (to the risk limit, or the partial booking): done once it went out, tried again a little later when it did not. */
+  _cutDone(/** @type {Tracker} */ tr, /** @type {string} */ how, /** @type {boolean} */ done, /** @type {number} */ now) {
+    tr.cutFails = done ? 0 : (tr.cutFails || 0) + 1;
+    tr.cutAt = done ? 0 : now + [2000, 5000, 15000, 30000, 60000][Math.min(Number(tr.cutFails) - 1, 4)];
+    if (!done) return;
+    if (how === "resize") tr.sized = true;
+    else {
+      if (tr.state) delete tr.state.book;
+      tr.book = null;
+    }
+  }
+
   async _exit(/** @type {Tracker} */ tr, /** @type {Pos} */ pos, /** @type {Act} */ a, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
     const { now } = env;
     const paper = env.mode === "paper";
     const closeSide = pos.quantity > 0 ? "SELL" : "BUY";
+    if (!paper && now < (tr.exitRetryAt || 0)) return false; // refused again and again: a moment between two tries (below)
     if (!paper) {
       // 6 Dec 2026: an exit the Exit Guard is working for this position is left to it — nothing is cancelled or sent beside it
       const hand = this._handFor(tr.key, now);
@@ -1498,6 +1522,8 @@ class RiskGuardian extends EventEmitter {
         const r = await this._do(tr, { kind: "cancel", id: o.id, variety: o.variety || "regular", why: "a target the price is not at: withdrawn, so that the position can be closed now" }, env);
         if (!r.ok) return false;
       }
+    } else if (!paper && working.length && (a.how === "resize" || a.how === "book")) {
+      return false; // a target or an exit of the owner's is at work: a cut waits for it and never withdraws it
     } else if (!paper && working.length) {
       // a closing order is already in the market (ours a moment ago, a stop that fired, the owner's own): it gets a few seconds
       if (!tr.waitSince) tr.waitSince = now;
@@ -1559,10 +1585,14 @@ class RiskGuardian extends EventEmitter {
           tr.slice = Math.max(lot, Math.floor(q / 2 / lot) * lot);
           continue;
         }
-        this._say(tr, { level: "danger", title: `${tr.symbol}: the exit was refused`, text: `${r.error || "No answer."} ${a.why} — the position is still open. Close it in Kite.`, key: "exit-refused", force: true });
+        // 1 Jan 2027: the first tries follow at once; then a second, two and five between them (171 orders and as many messages in two minutes)
+        tr.exitFails = now - (tr.exitRetryAt || 0) > 60000 ? 1 : (tr.exitFails || 0) + 1; // another exit, much later, starts afresh
+        tr.exitRetryAt = now + [0, 0, 1000, 2000, 5000][Math.min(tr.exitFails - 1, 4)];
+        this._say(tr, { level: "danger", title: `${tr.symbol}: the exit was refused`, text: `${r.error || "No answer."} ${a.why} — the position is still open. Close it in Kite.`, key: "exit-refused" });
         break;
       }
       sent = true;
+      tr.exitFails = 0;
       if (r.orderId) sentIds.push(String(r.orderId));
       left -= q;
     }
@@ -2009,6 +2039,7 @@ class RiskGuardian extends EventEmitter {
       out.text = st.connected ? "The Trading switch is OFF, so nothing could be sent. The engine is Off. Close your positions in Kite." : "Zerodha is not connected, so nothing could be sent. The engine is Off. Close your positions in Kite.";
     }
     const s = this.settings();
+    this._recover(this.now());
     this._settings = { ...s, mode: "off" };
     this._saveSettings(by);
     this.trackers.clear();
@@ -2066,7 +2097,17 @@ class RiskGuardian extends EventEmitter {
    * 6 Dec 2026: the Exit Guard is done with that order — the position is looked after as usual again (an order that is again a resting stop is adopted).
    * @returns {{ ok: boolean, found?: boolean, reason?: string }}
    */
-  exitDone(/** @type {string} */ orderId) {
+  exitDone(/** @type {string | { exchange: string, symbol: string, product: string }} */ orderId) {
+    if (orderId && typeof orderId === "object") {
+      // the exit never went out, so there is no id: the hand-over of that position ends if nothing of it is at work (1 Jan 2027)
+      const k = `${String(orderId.exchange).toUpperCase()}:${String(orderId.symbol).toUpperCase()}:${String(orderId.product).toUpperCase()}`;
+      const h = this._handover.get(k);
+      if (!h || h.ids.size) return { ok: true, found: false };
+      this._handover.delete(k);
+      this._audit("handover-done", { key: k, why: "the Exit Guard sent nothing: the position is looked after as usual again" });
+      this.cue();
+      return { ok: true, found: true };
+    }
     const id = orderId === null || orderId === undefined ? "" : String(orderId).trim();
     if (!id) return { ok: false, reason: "No order id." };
     let found = false;
@@ -2184,7 +2225,7 @@ class RiskGuardian extends EventEmitter {
     try {
       const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, paper: t.paper }));
       /** @type {Partial<NonNullable<typeof this.dayRec>>} */ const { fresh, ...day } = this.dayRec || {};
-      this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : null, capital: this._capital, capitalGood: this._capitalGood || null });
+      this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : this._savedDay || null, capital: this._capital, capitalGood: this._capitalGood || null });
     } catch (err) {
       this.log.error("[risk guardian] the state could not be saved:", err && err.message ? err.message : err);
     }
@@ -2302,7 +2343,7 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["defaults"]>} StateDefaults */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["health"]>} StateHealth */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_overlay"]>>[number]} OverlayRow */
-/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number }} Tracker */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number }} Tracker */
 /** @typedef {import("./trail").State} State */
 /** @typedef {import("./plan").Memory} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger?: number, side?: string, known?: string[] }} Unsure */

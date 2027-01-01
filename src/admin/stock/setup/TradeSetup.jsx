@@ -106,7 +106,8 @@ function OptionSide({ title, x }) {
   );
 }
 
-function Builds({ b, onOpen }) {
+function Builds({ b, note, onOpen }) {
+  if (!b && note) return <p className="ts-dim">{note}</p>;
   if (!b) return <p className="ts-dim">The futures' open interest is being read (once a day from Kite's history, then live).</p>;
   return (
     <div className="ts-builds">
@@ -486,7 +487,7 @@ export default function TradeSetup({ onOpen }) {
             </button>
           </div>
         </div>
-        <Builds b={builds} onOpen={onOpen} />
+        <Builds b={builds} note={d.buildNote} onOpen={onOpen} />
       </section>
       </PagePart>
 

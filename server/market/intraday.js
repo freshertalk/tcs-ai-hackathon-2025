@@ -180,7 +180,14 @@ function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | nul
   const e9 = warm ? I.ema(closes, 9)[k] : null;
   const e21 = warm ? I.ema(closes, 21)[k] : null;
   const rsi = closes.length >= 16 ? I.rsi(closes, 14)[k] : null;
-  const back = (/** @type {number} */ n) => (k - n >= 0 ? pct(px, closes[k - n]) : null);
+  // by the clock (1 Jan 2027): Zerodha has no bar for a minute without a trade, so five bars back may be twenty minutes ago
+  const starts = bars.map((b) => barStart(b.t));
+  const back = (/** @type {number} */ n) => {
+    const end = starts[k];
+    if (end === null) return k - n >= 0 ? pct(px, closes[k - n]) : null;
+    for (let i = k - 1; i >= 0; i -= 1) if (Number(starts[i]) <= end - n * 60000) return pct(px, closes[i]);
+    return null;
+  };
 
   let structure = "not enough bars yet";
   let swingLow = null;

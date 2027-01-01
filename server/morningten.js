@@ -67,6 +67,7 @@ const weekday = (/** @type {string} */ date) => {
 const breathe = () => new Promise((r) => setImmediate(r));
 const signed = (/** @type {number} */ x, /** @type {number} */ d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
 const times = (/** @type {number} */ x) => (num(x) ? `${x.toFixed(1)} times` : "—");
+const { rolling } = require("./market/expiryday");
 const { onBand: tick } = require("./market/ticks"); // the step of the stock's price band
 
 /**
@@ -372,7 +373,7 @@ class MorningTen {
         const a = c[c.length - 1];
         const b = c[c.length - 2];
         const w = c[Math.max(0, c.length - 6)];
-        const near = Math.round((Date.parse(`${f.expiry}T00:00:00Z`) - Date.parse(`${session}T00:00:00Z`)) / DAY);
+        const near = rolling(session) ? 0 : 99;
         const oiPct = b.oi > 0 ? ((a.oi - b.oi) / b.oi) * 100 : null;
         const pricePct = b.c > 0 ? ((a.c - b.c) / b.c) * 100 : null;
         const bu = buildUp({ pricePct: /** @type {number} */ (pricePct), oiPct: /** @type {number} */ (oiPct), near });
