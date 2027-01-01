@@ -353,3 +353,20 @@ test("the microphone listens for English or Hindi, as chosen in the answer menu"
   fireEvent.click(screen.getByRole("button", { name: "Speak your question" }));
   expect(made[made.length - 1].lang).toBe("hi-IN");
 });
+
+test("while a question is being read the page says so, and a second one waits in the box instead of being sent beside it", async () => {
+  let answer = null;
+  mockState.ask = () => new Promise((r) => (answer = r));
+  render(page());
+  await settle();
+  type("how much rope do I have left");
+  await settle();
+  expect(screen.getByText("Reading your question")).toBeTruthy();
+  type("and tomorrow?");
+  await settle();
+  expect(posts("/api/admin/tradeai/ask").length).toBe(1);
+  expect(box().value).toBe("and tomorrow?");
+  await act(async () => answer({ handoff: "trade", kind: "order", why: "" }));
+  await settle();
+  expect(screen.queryByText("Reading your question")).toBeNull();
+});

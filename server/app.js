@@ -2624,6 +2624,18 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return { lastDays: d.candles.slice(-40).map((c) => ({ date: String(c.t).slice(0, 10), open: c.o, high: c.h, low: c.l, close: c.c, volume: c.v })), byMonth: s.months, byWeekday: s.weekdays, since: s.from };
   };
   ai.tradeai.desk.events = async (/** @type {{ symbol: string }} */ { symbol }) => (await autopilot.events({ days: 30, symbols: symbol ? [symbol] : [] })).slice(0, 40);
+  // 1 Jan 2027: what a question means is read by a model (ai/understand.js); a company it names is found by its name here
+  ai.tradeai.reads = true;
+  ai.tradeai.onReading = (how, ms) => {
+    metrics.inc("tradeai.reading", 1, { what: how });
+    metrics.inc("tradeai.reading_ms", Math.round(ms), { what: how });
+  };
+  ai.tradeai.desk.resolve = async (/** @type {string} */ name) => {
+    const r = await chatTrade.master.resolve(name);
+    if (r.entry) return r.entry.s;
+    const [near] = (await chatTrade.master.search(name, { limit: 1 })).matches;
+    return near && (near.how === "company name" || (near.how === "close spelling" && name.length >= 5)) ? near.symbol : "";
+  };
   ai.tradeai.desk.session = () => nextSession({ now: opts.now ? opts.now() : exchangeClock.exchangeNow(), official: nseHolidays.snapshot(), upcomingCount: 4 });
   /* ---------------------------------------------------------------- Vinaypedia: Vinay's own learning (server/learning/service.js) */
   // the desk's knowledge base by area, official updates read from NSE/SEBI/Zerodha/RBI's own feeds every six hours (no AI), lessons the
@@ -2751,6 +2763,20 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const d = b.as === "trade" ? { to: "trade", kind: "order", why: "You asked for it as an order." } : lingo.desk(text, { pending: await tradePending(req, b.conv ? String(b.conv) : "") });
     return d.to === "trade" ? { handoff: "trade", kind: d.kind, why: d.why } : null;
   };
+  /**
+   * 1 Jan 2027: an instruction said in words the list above does not know ("get me out of half the bank position"). What the message
+   * means is read first (ai/understand.js); an order, a control or a screen goes to the order desk in the trader's OWN words, which
+   * reads them itself and asks for the confirmation. Nothing is prepared or sent here. Undefined: nobody has read it yet.
+   */
+  const readFirst = async (/** @type {Req} */ req, /** @type {ReturnType<typeof taAccount>} */ acc) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
+    const text = String(b.text || "").trim();
+    if (/** @type {Signed} */ (req).user.role !== "superadmin" || b.as === "ask" || !text || (Array.isArray(b.attachments) && b.attachments.length) || Number.isInteger(b.from)) return undefined;
+    const conv = b.conv ? await soonOr(ai.tradeai.get(String(b.conv), who(req)).catch(() => null), null) : null;
+    const wait = b.conv ? await tradePending(req, String(b.conv)) : null;
+    const model = b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null;
+    return ai.tradeai.as({ who: who(req), account: null, person: taPerson(req) }, () => ai.tradeai.understand(text, { owner: true, own: acc.own, history: (conv && conv.messages) || [], mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, model: /** @type {any} */ (model), waiting: Boolean(wait && wait.card) }));
+  };
   app.post("/api/admin/tradeai/ask", requireAdmin, limiter(600, 10 * 60 * 1000), toDesk, askLimit, taWrap(async (req) => {
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const text = String(b.text || "").trim();
@@ -2758,8 +2784,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
     const from = Number.isInteger(b.from) ? b.from : null; // edit / retry: go back to this question first
     const acc = taAccount(req);
+    const reading = await readFirst(req, acc).catch(() => undefined);
+    if (reading && ["order", "control", "screen"].includes(reading.kind)) return { handoff: "trade", kind: reading.kind, why: "Read as an instruction to the desk: the order desk prepares it for your confirmation." };
     // waitMs: an answer from the desk's own data is ready in well under a second, so it comes back in this same response
-    return ai.tradeai.start(/** @type {Parameters<typeof ai.tradeai.start>[0]} */ (/** @type {unknown} */ ({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: /** @type {Signed} */ (req).user.role === "superadmin", person: taPerson(req), account: /** @type {Parameters<typeof ai.tradeai.start>[0]["account"]} */ (/** @type {unknown} */ (acc.account)), own: acc.own, waitMs: 1500, from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(/** @type {Signed} */ (req).user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }))); // the model and the thinking level are the owner's to choose: their key, their tokens
+    return ai.tradeai.start(/** @type {Parameters<typeof ai.tradeai.start>[0]} */ (/** @type {unknown} */ ({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: /** @type {Signed} */ (req).user.role === "superadmin", person: taPerson(req), account: /** @type {Parameters<typeof ai.tradeai.start>[0]["account"]} */ (/** @type {unknown} */ (acc.account)), own: acc.own, waitMs: 1500, ...(reading !== undefined ? { reading } : {}), from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(/** @type {Signed} */ (req).user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }))); // the model and the thinking level are the owner's to choose: their key, their tokens
   }));
   // a file attached to a question (an image, Word, Excel, PowerPoint, CSV or text): its bytes in, its description out; the file is read
   // on the server (ai/attach.js), kept for a few hours for the owner's questions, and never run or opened

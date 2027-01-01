@@ -1158,6 +1158,7 @@ function Question({ m, onEdit, busy }) {
   );
 }
 
+const ASKING = { id: "asking", steps: ["Reading your question"] }; // while the question is on its way: no answer has been started yet
 function Working({ job }) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
@@ -1798,11 +1799,12 @@ export default function TradeAI() {
     if (!conv) setConv(base);
     return sendTrade(p.long, base, p.action);
   };
+  const [asking, setAsking] = useState(false); // sent, and not yet answered by the server
   const send = async (raw, from = null, opts = {}) => {
     const files = attachedRef.current.filter((f) => f.status === "ok");
     if (attachedRef.current.some((f) => f.status === "up")) return;
     const question = String(raw || "").trim();
-    if ((!question && !files.length) || job || (tside.busy && !opts.base)) return;
+    if ((!question && !files.length) || job || ((tside.busy || asking) && !opts.base)) return;
     loadSeq.current += 1; // a chat still being opened no longer takes the place of the one being written in
     const view = viewRef.current;
     setErr("");
@@ -1815,8 +1817,10 @@ export default function TradeAI() {
     const tmpId = `tmp-${Date.now()}`;
     setConv({ ...base, messages: [...msgs, { id: tmpId, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
     let taken = false; // the server has the question
+    setAsking(true);
     try {
       const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(opts.as ? { as: opts.as } : {}), ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
+      setAsking(false);
       if (view !== viewRef.current) {
         // you opened another chat meanwhile: the answer is written in its own. A command is NOT passed to the order desk from a
         // chat you have left, and that is said.
@@ -1845,6 +1849,7 @@ export default function TradeAI() {
       // an answer from the desk's own data is already in this response: follow() shows it without another request
       await follow(d.job, d.conv, { local: Boolean(d.asked) });
     } catch (e) {
+      setAsking(false);
       if (view !== viewRef.current) {
         snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
         return;
@@ -2427,6 +2432,7 @@ export default function TradeAI() {
                   )
                 )}
                 {job && (!conv.id || job.conv === conv.id) && <Working job={job} />}
+                {!job && asking && conv.messages.length > 0 && /^tmp-/.test(String(conv.messages[conv.messages.length - 1].id)) && <Working job={ASKING} />}
                 {tside.busy && !job && <DeskWorking />}
                 {dangling && (
                   <div className="tai-note">

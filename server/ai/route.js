@@ -108,6 +108,32 @@ function classify(/** @type {string} */ question, /** @type {{ symbols?: string[
   return { tier: "fast", intent, why: "A light question: a brief answer from the default model." };
 }
 
+// 1 Jan 2027: are the words alone enough? Only when nothing but the matched phrase, the stocks and small words is left: "my
+// positions", "SBIN price now". "How much did my positions cost me in charges yesterday" holds more than the phrase that matched,
+// so what it means is read by a model first (understand.js) instead of being answered with the table of that phrase.
+const SMALL = new Set(
+  "a an the is are am was be of for in on at to from with by and me my i we you it's what whats what's which how how's s show tell give get see check list please pls now today todays today's current currently right live latest do does have has had stock stocks share shares nse desk all any there much many".split(" ")
+);
+function plainly(/** @type {string} */ question, /** @type {string | null} */ intent, /** @type {string[]} */ symbols = [], /** @type {(phrase: string) => string[]} */ names = () => []) {
+  const re = (INTENTS.find(([id]) => id === intent) || [])[1];
+  if (!re) return false;
+  const words = ` ${String(question || "").toLowerCase().replace(/\s+/g, " ")} `
+    .replace(re, " ")
+    .split(/[^a-z0-9&%.'-]+/)
+    .map((w) => w.replace(/^[.'-]+|[.'-]+$/g, ""))
+    .filter(Boolean);
+  const own = (/** @type {string} */ phrase) => symbols.includes(phrase.replace(/ /g, "").toUpperCase()) || names(phrase).some((s) => symbols.includes(s));
+  for (let i = 0; i < words.length; i += 1) {
+    if (SMALL.has(words[i])) continue;
+    if (i + 1 < words.length && own(`${words[i]} ${words[i + 1]}`)) {
+      i += 1;
+      continue;
+    }
+    if (!own(words[i])) return false;
+  }
+  return true;
+}
+
 /* ------------------------------------------------------------------- the instant answers */
 const { num, upTo2, with2 } = require("../figures");
 const rs = /** @param {number | null} [x] @param {number} [d] */ (x, d = 2) => (num(x) ? `₹${d === 2 ? with2(x) : x.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "—");
@@ -928,7 +954,7 @@ function knowledgeAnswer(/** @type {SearchRow[]} */ hits) {
 
 module.exports = {
   plainWhy,
-  missingAnswer, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };
+  missingAnswer, classify, plainly, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../academy/curriculum").ChScenario} ChScenario */
