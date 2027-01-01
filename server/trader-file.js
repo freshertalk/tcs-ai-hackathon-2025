@@ -11,6 +11,7 @@
 // an AI company sees them. Nothing in this file places or changes an order.
 
 const { num, round2: r2 } = require("./figures");
+const { ownWords } = require("./ai/private");
 
 const DAY = 86400000;
 const IST = 5.5 * 3600000;
@@ -68,9 +69,9 @@ const tradeRow = (/** @type {Trip} */ t) => ({
   net: num(t.net) ? r2(t.net) : null,
   charges: num(t.charges) ? r2(t.charges) : null,
   heldMinutes: num(t.holdMin) ? Math.round(t.holdMin) : null,
-  ...(t.tags && t.tags.setup ? { setup: t.tags.setup } : {}),
-  ...(t.tags && t.tags.mistakes && t.tags.mistakes.length ? { mistakes: t.tags.mistakes } : {}),
-  ...(t.tags && t.tags.note ? { note: String(t.tags.note).replace(/\d[\d,.]*/g, "…").slice(0, 160) } : {}),
+  ...(t.tags && t.tags.setup ? { setup: ownWords(t.tags.setup) } : {}),
+  ...(t.tags && t.tags.mistakes && t.tags.mistakes.length ? { mistakes: t.tags.mistakes.map(ownWords) } : {}),
+  ...(t.tags && t.tags.note ? { note: ownWords(t.tags.note).slice(0, 160) } : {}),
 });
 
 /** @param {Args} args */
@@ -135,7 +136,10 @@ function makeTraderFile({ trading, analysis = null, feedback = null, now = () =>
     }
     if (analysis) {
       const l = await part("the register of learnings", () => /** @type {NonNullable<typeof analysis>} */ (analysis).learnings());
-      if (l && l.learnings && l.learnings.length) out.learnings = l.learnings.slice(0, symbol ? 4 : 10).map((/** @type {Any} */ x) => ({ title: x.title, text: x.text, rule: x.rule, status: x.status, seen: x.count }));
+      if (l && l.learnings && l.learnings.length) out.learnings = l.learnings.slice(0, symbol ? 4 : 10).map((/** @type {Any} */ x) => {
+        const say = (/** @type {unknown} */ s) => (x.kind === "own" && s ? ownWords(s) : s);
+        return { title: say(x.title), text: say(x.text), rule: say(x.rule), status: x.status, seen: x.count };
+      });
       const lab = symbol ? null : await part("the Execution Lab's replays", () => /** @type {NonNullable<typeof analysis>} */ (analysis).labRange({}));
       if (lab && lab.worked) out.executionLab = { daysReplayed: lab.worked, habitsThatCost: (lab.flags || []).slice(0, 8).map((/** @type {Any} */ f) => ({ what: f.name, times: f.count, net: f.net })) };
     }
@@ -149,11 +153,11 @@ function makeTraderFile({ trading, analysis = null, feedback = null, now = () =>
 
   /** Single trades: of a day (YYYY-MM-DD), of a stock, or the latest. */
   function trades(/** @type {{ symbol?: string, query?: string }} */ { symbol = "", query = "" } = {}) {
-    const days = String(query).match(/\d{4}-\d{2}-\d{2}/g) || [];
+    const days = (String(query).match(/\d{4}-\d{2}-\d{2}/g) || []).slice(0, 2).sort();
     const from = days[0] ? Date.parse(`${days[0]}T00:00:00+05:30`) : null;
     const to = days[0] ? Date.parse(`${days[1] || days[0]}T23:59:59+05:30`) : null;
     const list = trading.journal.trips({ from, to, symbol }).filter((x) => !x.open && (!symbol || x.symbol === symbol));
-    return { from: days[0] || null, to: days[1] || days[0] || null, symbol: symbol || null, found: list.length, shown: Math.min(40, list.length), trades: list.slice(-40).reverse().map(tradeRow) };
+    return { ...(query && !days.length ? { note: "No date was given as YYYY-MM-DD: these are the latest trades, not those of a certain day." } : {}), from: days[0] || null, to: days[1] || days[0] || null, symbol: symbol || null, found: list.length, shown: Math.min(40, list.length), trades: list.slice(-40).reverse().map(tradeRow) };
   }
 
   /** The guards on the account: the switch, the risk guard, the Loss Shield. */

@@ -193,6 +193,29 @@ const spoken = (/** @type {string} */ text) =>
     .replace(/\b(long|short) \d[\d,]* @/gi, "$1 @")
     .replace(/\b\d[\d,]*\s+(shares?|qty)\b/gi, "a number of shares");
 
+/** The trader's own line without the amounts the desk wrote into it (a follow-up question that was pressed, not typed). */
+const unpriced = (/** @type {string} */ text) => String(text).replace(/[+\-−]?₹\u2060[\d,]+/g, "an amount");
+
+// the desk's own tables of the trader's book: in a conversation only what they were about is said, never a cell of them (1 Jan 2027:
+// a position's quantity, the day's goal and the free margin went out with the next question, for no rule knew every table's shape)
+/** @type {Record<string, string>} */ const OWN_TABLE = {
+  positions: "the open positions", orders: "today's orders", funds: "the free margin", goal: "the day's result against its goal", brief: "the morning briefing",
+  size: "the size of a trade", pnl: "the journal's results", exit: "the exit coach's reading of the open positions",
+};
+/** One earlier message of the conversation, for a model. */
+function saidBefore(/** @type {{ role?: string, text?: unknown, reply?: any }} */ m) {
+  const text = String(m.text || "");
+  if (m.role === "user") return unpriced(text);
+  const meta = (m.reply && m.reply.meta) || {};
+  const table = meta.engineOnly ? OWN_TABLE[String(meta.intent)] : "";
+  if (!table && !meta.fallback) return spoken(text);
+  const rows = [...new Set([...text.matchAll(/\|\s*\**([A-Z][A-Z0-9&-]{1,19})\**\s*\|\s*\**(long|short|buy|sell)\b/gi)].map((x) => `${x[1]} ${x[2].toLowerCase()}`))].slice(0, 12);
+  return `(The desk showed ${table || "its own figures; no model answered"}${rows.length ? `: ${rows.join(", ")}` : ""}.)`;
+}
+
+/** The trader's own words (a note, a lesson) without addresses and without numbers in any script: no rule could tell an amount from a price there. */
+const ownWords = (/** @type {unknown} */ text) => String(text || "").replace(/\S+@\S+/g, "…").replace(/[A-Z]{0,4}\p{Nd}[\p{Nd},.]*/gu, "…");
+
 /**
  * The unit TradeAI's figures of the trader's own record are given in (1 Jan 2027): a hundredth of the average losing trade, "-1,234u".
  * The model never learns what it is worth; the desk writes the rupees in its place before the trader reads the answer (inRupees).
@@ -204,14 +227,19 @@ function recordUnit(/** @type {any} */ trader) {
 }
 const MINE = "\u2060"; // an unseen mark after the ₹ of an amount the desk wrote in: by it `spoken` takes the amount out again in the next question
 
+const N = "(\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?)";
+const RANGE = new RegExp(`(?<![\\w.,₹+\\-−])${N}(u?)(\\s?(?:-|–|to)\\s?)${N}u\\b`, "g"); // "3 to 5u", "100u-200u": from one to the other
+const ONE = new RegExp(`(?<![\\w.,₹\\u2060])([+\\-−])?(\\*\\*)?(?:₹\\s?)?${N}(\\*\\*)?u\\b`, "g");
+
 /** An answer with the rupees of every "1,234u", for the trader's own page. @returns {any} */
 function inRupees(/** @type {any} */ x, /** @type {Unit | null} */ unit) {
   if (typeof x === "string") {
-return x.replace(/([+\-−]\s?)?(?:₹\s?)?(\d[\d,]*(?:\.\d+)?)\s?u\b/g, (all, sign, n, at) => {
-      if (!unit) return all;
-      const range = sign && /[\du]/.test(x[at - 1] || ""); // "100u-200u" is from one to the other, not a loss
-      return `${!sign ? "" : range ? sign : sign.trim() === "+" ? "+" : "−"}₹${MINE}${Math.round(Number(n.replace(/,/g, "")) * unit.per).toLocaleString("en-IN")}`;
-    });
+    if (!unit) return x;
+    const rupees = (/** @type {string} */ n) => `₹${MINE}${Math.round(Number(n.replace(/,/g, "")) * unit.per).toLocaleString("en-IN")}`;
+    // 1 Jan 2027: a sign counts only where it touches its number: "- 1,234u average win" is a line of a list, not a loss
+    return x
+      .replace(RANGE, (all, a, u, mid, b) => (u || !/^\s.*\s$/.test(mid) || /to/i.test(mid) ? `${rupees(a)}${mid}${rupees(b)}` : all))
+      .replace(ONE, (all, sign, bold, n, shut) => `${bold || ""}${!sign ? "" : sign === "+" ? "+" : "−"}${rupees(n)}${shut || ""}`);
   }
   if (Array.isArray(x)) return x.map((y) => inRupees(y, unit));
   if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, inRupees(v, unit)]));
@@ -235,7 +263,7 @@ function outsideView(/** @type {any} */ data) {
     else if (k === "pnl") out[k] = masked(v, { unit: own });
     else if (k === "funds" || k === "dayCharges") out[k] = masked(v, { unit, all: true });
     else if (/^position(_|$)/.test(k)) out[k] = Array.isArray(v) ? v.map((/** @type {unknown} */ x) => readingView(x, { capital })) : readingView(v, { capital });
-    else if (/^(lab|autopilot)/.test(k)) out[k] = masked(v, { unit });
+    else if (/^(lab|autopilot|guards)/.test(k)) out[k] = masked(v, { unit });
     else out[k] = v;
   }
   return out;
@@ -283,7 +311,7 @@ const unitNote = (/** @type {UnitOfOut | null} */ unit, /** @type {any} */ answe
 
 const PRIVATE_NOTE = "The trader's own money is given as shares of capital, percentages or R, never in rupees or numbers of shares. Speak of it in the same way, and never guess a rupee amount or a quantity.";
 
-module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, recordUnit, inRupees, PRIVATE_NOTE };
+module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, unpriced, saidBefore, ownWords, withRupees, unitNote, recordUnit, inRupees, PRIVATE_NOTE };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof unitOf>>} UnitOfOut */

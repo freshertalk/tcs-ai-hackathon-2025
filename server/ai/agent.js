@@ -24,7 +24,7 @@
 const { askOne } = require("./mixture");
 const { markOutside } = require("./contract");
 const { fitText } = require("./grounded");
-const { outsideView, spoken } = require("./private");
+const { outsideView, saidBefore, unpriced } = require("./private");
 
 const AGENT_SYSTEM = `You are the planning step of TradeAI, the research agent of a private NSE (India) intraday trading desk. A trader has asked a question. The desk has READERS: functions that return facts from its own engines, from the broker (read-only) and, when offered, from the web. Some have been read already. Decide what ELSE has to be read before a senior analyst can answer well — then stop. You do not answer the question here.
 
@@ -194,7 +194,8 @@ class DeskAgent {
       const got = await this.t.gather(/** @type {PlanOut} */ (/** @type {unknown} */ ({ symbols: sym ? [sym] : [], tools: r.via, positions: [] })), { owner, onStep, only: r.via });
       const keys = [];
       for (const [k, v] of Object.entries(got.data)) {
-        if (k === "asOf" || k === "plan" || data[k] !== undefined) continue;
+        const routing = k === "plan" && (!v || /** @type {any} */ (v).tools); // the question's own plan; the stock's intraday plan stands under the same name
+        if (k === "asOf" || routing || (data[k] !== undefined && !(k === "plan" && /** @type {any} */ (data.plan).tools))) continue;
         data[k] = v;
         keys.push(k);
       }
@@ -288,7 +289,7 @@ class DeskAgent {
       if (r.needs === "symbol" && !sym && r.id !== "events") return [];
       const [say, ms, label] = PAGE[r.id];
       onStep(say);
-      const key = sym && r.id !== "trader" ? `${r.id}_${sym}` : r.id;
+      const key = [sym && r.id !== "trader" ? `${r.id}_${sym}` : r.id, r.id === "trades" && query ? String(query).trim().slice(0, 24).replace(/\s+/g, "-") : ""].filter(Boolean).join("_"); // two days asked for are two lists
       if (data[key] !== undefined && r.id !== "trades") return [];
       const ask = { symbol: sym, query: String(query || "").slice(0, 60) };
       const v = await this.t._memo(`page:${key}:${sym}:${ask.query}`, 5000, () => within(Promise.resolve().then(() => desk[r.id](ask)), ms)).catch(() => null);
@@ -375,7 +376,7 @@ class DeskAgent {
     /** @type {{ steps: Step[], usage: { input: number, output: number }, tried: unknown[] }} */ const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
     if (!models.length || !level || !(level.steps > 0)) return out;
     let paid = 0;
-    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(/** @type {string} */ (m.text))).slice(0, 400)}`).join("\n");
+    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${saidBefore(m).slice(0, 400)}`).join("\n");
     for (let n = 1; n <= level.steps; n += 1) {
       const readers = this.catalogue({ owner, web: Boolean(level.web) && paid === 0 });
       const have = Object.keys(data).filter((k) => k !== "asOf" && k !== "plan");
@@ -383,7 +384,7 @@ class DeskAgent {
       if (level.seeData) {
         seen = `\n\nDATA SO FAR:\n${fitText(markOutside(outsideView(data)), 14000)}`;
       }
-      const user = `READERS:\n${readers.map((r) => `- ${r.id}${r.needs ? ` (needs ${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about}`).join("\n")}\n\nALREADY READ:\n${have.length ? have.map((k) => `- ${k}: ${gistOf(k)}`).join("\n") : "- nothing yet"}${seen}\n\n${convo ? `The conversation so far:\n${convo}\n\n` : ""}The trader asks: ${question}\n\nStep ${n} of ${level.steps}.`;
+      const user = `READERS:\n${readers.map((r) => `- ${r.id}${r.needs ? ` (needs ${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about}`).join("\n")}\n\nALREADY READ:\n${have.length ? have.map((k) => `- ${k}: ${gistOf(k)}`).join("\n") : "- nothing yet"}${seen}\n\n${convo ? `The conversation so far:\n${convo}\n\n` : ""}The trader asks: ${unpriced(question)}\n\nStep ${n} of ${level.steps}.`;
       onStep(n === 1 ? "The agent is deciding what else it needs" : "The agent is checking what is still missing");
       const r = await askOne(this.ai, models, { system: AGENT_SYSTEM, user, schema: STEP_SCHEMA, maxTokens: 1500, effort: "low", timeoutSec: 40, fresh });
       out.usage.input += r.usage.input;

@@ -303,6 +303,12 @@ function namedSymbols(/** @type {string} */ text, /** @type {(x: string) => bool
   return found.sort((a, b) => a.at - b.at).slice(0, limit).map((f) => f.sym);
 }
 
+/** The symbol a whole phrase is a known name of ("hdfc bank", "sbi"), or "": "hdfc ergo" is the name of no stock here. */
+function nameOf(/** @type {string} */ phrase) {
+  const t = latin(phrase).toLowerCase().replace(/[^a-z0-9&\-\s]/g, " ").replace(/\b(ltd|limited)\b/g, " ").replace(/\s+/g, " ").trim();
+  return Object.prototype.hasOwnProperty.call(NICKNAMES, t) ? NICKNAMES[t] : "";
+}
+
 /* ─────────────────────────────────────────────────────────────── a command, or a question? ──────────────────────────── */
 // Read on the gloss (so Hindi and Hinglish count too) and on the Latin form of the trader's own words.
 const STRONG_VERB = /\b(buy|sell|short|exit|square.?off|squareoff|cover|cancel|go long|go short|open (a |an |one )?(new )?(long|short)|close (my|all|the|it|that|this|them|everything|half|position|\d+)|get (me )?out|book (my |the |half |all |partial |some )?profits?|purchase|pick up|long \d+|dump|bid \d+|invest|flatten|cut (all|my|the|half)|kill (all|the|my)|uthao|utha lo|buying|selling|bikwali|kharid\w*|khareed\w*|bech\w*|scale (in|out)|add (to|more)|get (me )?\d+|take \d+|use .{0,20}margin|repeat the last order|same again|pledge|convert|straddle|strangle|positions?\w* (band|close|khatam|kaat)|(remove|delete|hata\w*) .{0,30}orders?)\b/;
@@ -359,6 +365,14 @@ const CONTROL = new RegExp(
     "\\b(daily|aaj ka|today) (goal|target) .{0,30}(set|rakho|kar do|karo|badlo|change)\\b",
   ].join("|")
 );
+// 1 Jan 2027: an exit is never kept waiting for a model to read it. A message that begins with closing something goes to the order desk at
+// once, misspelt or with a reason or a question behind it ("exit sbin and tell me why it fell"); so does one that ends with it.
+const LEAVE = "(?:close|clos|clsoe|exit|exitt|exti|cut|liquidate|flatten|square ?off|sqaure ?off|squre ?off|squar ?off|sq\\.? ?off|trim|lighten|get rid of|get (?:me )?out of|(?:i )?(?:want|need) (?:to (?:get|be) )?out of|out of|sell|sel|cover|covr|cancel|cancle|cancl)";
+const LEAVES = new RegExp(`^ ?(?:(?:please|pls|plz|ok|okay|now|abhi|jaldi|quick|quickly|just|can you|could you) )*${LEAVE} (?!(?:price|prices|rate|above|below|near|to|at|on|of|off|yesterday|today|value|call|calls|range|strategy|plan|point|points|levels?|target|load|time|timing|guard|polls?|signals?|pressure|side|zones?|volumes?|interest|story|losses|late|early|ratio|options?|date|or|vs|if|when|how|what|why|\\d+ (?:trades|days|times|calls)) )`);
+const LEAVES_LAST = /[,;.!]\s*(?:so |then |just |please |pls )*(?:exit|close|sell|square ?off|sq ?off|cover|cut) (?:it|them|all|everything|now|half|my)\b[^?]*$/i;
+const LEAVES_HINDI = /\bband (?:karo|kar ?do|kar de|kar)\b|\b(?:sl|stop ?loss|stop) (?:to|at|ko) (?:cost|break ?even|my entry|entry)\b/;
+const ASKS_ADVICE = /\b(should|shall|chahiye|worth|sahi rahega|theek rahega|good (?:time|idea))\b/;
+
 // short answers to a question the order desk asked, or about a card that is waiting
 const FOLLOW = /^\s*(yes|yeah|yep|ya|haan|han|ha|ji|ji haan|ok|okay|theek hai|thik hai|sahi hai|no|nahi|nahin|nope|cancel|rehne do|chhodo|confirm|kar do|kardo|done|go ahead|proceed|same|wahi|dono|both|first|second|pehla|dusra|market|limit|sl|sl-m|long|short|buy|sell|exit|\d[\d,.]*\s?(k|l|lakh|cr|shares?|qty|%)?|make it .{1,24}|.{0,24} kar do|.{0,24} karo)\s*[.!]?\s*$/i;
 
@@ -393,6 +407,7 @@ function desk(/** @type {string} */ text, /** @type {{ pending?: { question: boo
   const advice = lesson || JUDGE.test(both) || /\b(where|when|kahan|kab) (should|do|to|shall)\b/.test(both);
   if ((CONTROL.test(lat) || CONTROL.test(g)) && !advice) return { to: "trade", kind: "control", why: "A control of the desk (the Trading switch, a trailing stop, an alert, the watchlist, the day's goal)." };
   if (SCREEN.test(lat) && !advice) return { to: "trade", kind: "screen", why: "A screen to open: the order desk answers with its link." };
+  if (!ASKS_ADVICE.test(both) && (LEAVES.test(`${lat} `.replace(/\s+/g, " ")) || LEAVES_LAST.test(raw) || LEAVES_HINDI.test(lat))) return { to: "trade", kind: "order", why: "An instruction to close or cancel: the order desk prepares a card for your confirmation." };
   const strong = STRONG_VERB.test(both) || /\bsab(hi)? (kuch )?(band|bandh) (kar do|kardo|karo)\b/.test(lat);
   const weak = WEAK_VERB.test(both) || /\bstop (laga|lagao|lagado|rakho|rakh do)\b/.test(lat);
   const asks = ASKS.test(both) || /\?\s*$/.test(raw) || QUESTION.test(both) || (!/\d/.test(lat) && QUESTION_NO_SIZE.test(lat));
@@ -415,4 +430,4 @@ function actionable(/** @type {string} */ text) {
   return STRONG_VERB.test(both) || CONTROL.test(lat) || CONTROL.test(g) || (WEAK_VERB.test(both) && (QUANTITY.test(lat) || IMPERATIVE.test(lat)));
 }
 
-module.exports = { gloss, latin, language, namedSymbols, desk, actionable, HINDI };
+module.exports = { gloss, latin, language, namedSymbols, nameOf, desk, actionable, HINDI };

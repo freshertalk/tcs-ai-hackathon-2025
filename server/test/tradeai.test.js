@@ -297,7 +297,7 @@ test("suggestions put what you are most likely to ask first: a losing position, 
   must(ai.tradeai.account).orders = async () => [{ symbol: "TCS", side: "BUY", quantity: 5, price: 3900 }];
   must(ai.tradeai.account).today = async () => [{ symbol: "HDFCBANK", side: "long", net: -420 }];
   const r = await ai.tradeai.suggest({ isOwner: true });
-  assert.match(r.suggestions[0].text, /INFY short is down ₹300/);
+  assert.match(r.suggestions[0].text, /INFY short is down ₹\u2060300/);
   assert.equal(r.suggestions[0].kind, "position");
   assert.ok(r.suggestions.some((x) => /order for TCS at ₹3900/.test(x.text)), "a pending order");
   assert.ok(r.suggestions.some((x) => /HDFCBANK/.test(x.text)), "today's losing trade");
@@ -701,7 +701,7 @@ test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job th
   const { put, get } = t.chats;
   const end = async (/** @type {any} */ j) => {
     let job = j.job;
-    for (let i = 0; i < 50 && !job.finishedAt; i += 1) job = await t.jobWait(job.id, "me", { ms: 300 });
+    for (let i = 0; i < 50 && !job.finishedAt; i += 1) job = await t.jobWait(job.id, "me", { ms: 300, seen: job.steps.length });
     return job;
   };
   // the database is away from the start

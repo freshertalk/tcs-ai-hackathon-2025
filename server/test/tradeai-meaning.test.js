@@ -155,7 +155,7 @@ test("an instruction in unusual words reaches the order desk in the trader's own
       return { ...FORM, asks: text, kind, unknown: [] };
     };
     const ask = (/** @type {any} */ body) => s.request("POST", "/api/admin/tradeai/ask", { cookie: s.admin, body });
-    const text = "lighten the bank one by about a third for me";
+    const text = "take about a third off the bank one for me";
     const r = await ask({ text });
     assert.deepEqual([r.json.handoff, r.json.kind], ["trade", "order"]);
     assert.deepEqual(given, [[text, true, false]]);

@@ -40,7 +40,7 @@ const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
 const G = require("./grounded");
 const { markOutside } = require("./contract");
-const { outsideView, spoken, recordUnit, inRupees, PRIVATE_NOTE } = require("./private");
+const { outsideView, unpriced, saidBefore, recordUnit, inRupees, PRIVATE_NOTE } = require("./private");
 const { fitText } = G;
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
@@ -420,7 +420,14 @@ class TradeAI {
    * what has to be read. Null when the words alone settle it, when no model may be asked, or when it did not answer in time.
    * @returns {Promise<import("./understand").Reading | null>}
    */
-  async understand(/** @type {string} */ question, /** @type {{ owner?: boolean, own?: boolean, history?: ReadMessage[], mode?: string | null, model?: string | null, waiting?: boolean }} */ { owner = false, own = false, history = [], mode = null, model = null, waiting = false } = {}) {
+  async understand(/** @type {string} */ question, /** @type {{ owner?: boolean, own?: boolean, history?: ReadMessage[], mode?: string | null, model?: string | null, waiting?: boolean }} */ opts = {}) {
+    // the whole of it has one limit, the list of stocks and the positions too: a message never hangs on being read (1 Jan 2027)
+    const r = await this._within(this._understand(question, opts), this.readLimitMs + 1500).catch(() => null);
+    return r && r.__timeout ? null : r;
+  }
+
+  /** @returns {Promise<import("./understand").Reading | null>} */
+  async _understand(/** @type {string} */ question, /** @type {{ owner?: boolean, own?: boolean, history?: ReadMessage[], mode?: string | null, model?: string | null, waiting?: boolean }} */ { owner = false, own = false, history = [], mode = null, model = null, waiting = false } = {}) {
     const q = String(question || "").trim().slice(0, MAX_Q);
     const lead = this.reads && q ? this._models(model)[0] : null;
     if (!lead) return null;
@@ -439,15 +446,15 @@ class TradeAI {
         const rq = LINGO.gloss(q).slice(0, MAX_Q) || q;
         const symbols = await this._symbols(rq, await this._known(held));
         const route = classify(rq, { symbols, mode: mode || this.settings().mode });
-        if (route.tier === "instant" && plainly(rq, route.intent, symbols, (x) => LINGO.namedSymbols(x, () => true))) {
+        if (route.tier === "instant" && plainly(rq, route.intent, symbols, LINGO.nameOf)) {
           went("plain");
           return null;
         }
       }
       const readers = this.agent.catalogue({ owner, web: true });
-      const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(String(m.text))).slice(0, 500)}`).join("\n");
+      const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${saidBefore(m).slice(0, 500)}`).join("\n");
       const now = new Date(this.ai.now()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      const user = U.promptFor({ text: q, convo, held: held.map((p) => `${p.symbol}${Number(p.quantity) < 0 ? " (short)" : ""}`), readers, waiting, today: now });
+      const user = U.promptFor({ text: unpriced(q), convo, held: held.map((p) => `${p.symbol}${Number(p.quantity) < 0 ? " (short)" : ""}`), readers, waiting, today: now });
       const quick = U.quickOf(lead, typeof this.ai.modelsFor === "function" ? this.ai.modelsFor(lead.provider) : []);
       const offered = new Set(readers.map((r) => r.id));
       // the whole reading has one limit: the company's own second try must not double the wait
@@ -516,7 +523,8 @@ class TradeAI {
       const r = await this._within(Promise.resolve(find(name)), 2000).catch(() => "");
       if (typeof r === "string" && r) return r;
     }
-    return named || "";
+    // a longer name is that stock only when the whole of it is its name: HDFC ERGO is not HDFC Bank (1 Jan 2027)
+    return named && LINGO.nameOf(name) === named ? named : "";
   }
 
   /** The asker's open positions (their own account or the site's), read once for everyone asking in the same two seconds. */
@@ -1249,7 +1257,7 @@ class TradeAI {
       const r = knowledgeAnswer(kbHits);
       if (r) {
         onRoute({ tier: "instant", intent: "knowledge", why: "The desk's knowledge base answers this — no model needed.", model: null });
-        return { ...r, related: [], meta: { used: ["knowledge"], symbols: [], tools: ["knowledge"], by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: "knowledge", why: "The desk's knowledge base answers this — no model needed.", ms: Date.now() - t0 } };
+        return { ...r, related: [], meta: { used: ["knowledge"], symbols: [], tools: ["knowledge"], by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0, ...(reading && reading.usage) }, engineOnly: true, tier: "instant", intent: "knowledge", why: "The desk's knowledge base answers this — no model needed.", ms: Date.now() - t0 } };
       }
     }
 
@@ -1269,7 +1277,7 @@ class TradeAI {
       const ctx = { data: side.data, used: side.used, owner, onStep };
       // Zerodha has just kept the positions waiting for five seconds: a question about them is told so now, not after two more waits
       const none = plan.positionsUnread === LATE && ["positions", "exit"].includes(/** @type {string} */ (route.intent)) ? missingAnswer(/** @type {string} */ (route.intent), { notRead: { positions: LATE } }) : null;
-      if (none) return { ...none, related: [], meta: { used: [], symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: "Your account could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
+      if (none) return { ...none, related: [], meta: { used: [], symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0, ...(reading && reading.usage) }, engineOnly: true, tier: "instant", intent: route.intent, why: "Your account could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
       /** @type {unknown[]} */ const extra = [];
       if (route.intent === "exit") extra.push(this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: true }));
       if (s0i && ["forecast", "levels", "call", "outlook", "size"].includes(/** @type {string} */ (route.intent))) extra.push(this.agent.read("callcard", { symbol: s0i }, ctx));
@@ -1287,11 +1295,11 @@ class TradeAI {
       for (const u of side.used) if (!used.includes(u)) used.push(u);
       tm.readMs = Date.now() - tr;
       const r = instantAnswer(/** @type {string} */ (route.intent), data, { symbol: s0i, symbols: plan.symbols.slice(0, 3), question: rq, person: who, now: this.ai.now() });
-      if (r) return { ...r, related: this.related(q, r, data, plan), meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: route.why, timing: tm, ms: Date.now() - t0 } };
+      if (r) return { ...r, related: this.related(q, r, data, plan), meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0, ...(reading && reading.usage) }, engineOnly: true, tier: "instant", intent: route.intent, why: route.why, timing: tm, ms: Date.now() - t0 } };
       // a pure data question (the market, a price, a watchlist scan…) whose data could not be read is told so at once (6 Dec 2026):
       // a model has no live prices of its own, so asking one would only spend tokens to say the same
       const miss = missingAnswer(/** @type {string} */ (route.intent), data, { symbol: s0i });
-      if (miss) return { ...miss, related: [], meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: "The data for this could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
+      if (miss) return { ...miss, related: [], meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0, ...(reading && reading.usage) }, engineOnly: true, tier: "instant", intent: route.intent, why: "The data for this could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
       route.tier = route.intent === "exit" ? "advice" : "fast"; // the data was not there: the model answers with what could be read
       route.why = "The data for an instant answer was not available: one quick model answers instead.";
     }
@@ -1330,7 +1338,7 @@ class TradeAI {
     }
     const level = this._level(route.tier, eff);
     const tier = { ...(TIER[route.tier] || TIER.advice), ...level.tier };
-    const convo = history.slice(-6).map((/** @type {Stored} */ m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((/** @type {Stored} */ f) => f.name).join(", ")}]` : ""}`).join("\n");
+    const convo = history.slice(-6).map((/** @type {Stored} */ m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${saidBefore(m).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((/** @type {Stored} */ f) => f.name).join(", ")}]` : ""}`).join("\n");
     // the files of the last two earlier questions stay in view for a follow-up; this question's own files come first
     const earlier = history.filter((/** @type {Stored} */ m) => m.role === "user" && Array.isArray(m.files) && m.files.length).slice(-2).flatMap((/** @type {Stored} */ m) => m.files.map((/** @type {Stored} */ f) => ({ kind: "text", name: f.name, text: String(f.text || ""), truncated: Boolean(f.truncated) })));
     const filesBlock = promptBlock([...files, ...earlier]);
@@ -1375,7 +1383,7 @@ class TradeAI {
       const room = tier.data + (data.trader ? 9000 : 0) + asked4.length * 3000; // the trader's file and what was asked for come on top, not in place of the rest
       return fitText(markOutside(outsideView(ordered)), Math.min(room, Math.max(MAX_DATA, level.tier.data || 0) + 9000));
     };
-    const ask4 = (/** @type {string} */ json, /** @type {string} */ offer) => `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}${offer ? `READERS STILL AVAILABLE (for "needs"):\n${offer}\n\n` : ""}DATA (gathered now):\n${json}\n\n${reading && reading.unknown.length ? `NOTE: no NSE stock was found for ${reading.unknown.join(", ")}. Say so in a few words and ask which company is meant; answer the rest.\n\n` : ""}The trader asks: ${q}${reading && reading.asks.toLowerCase() !== q.toLowerCase() ? `\n(What that means, read from the conversation: ${reading.asks} Their own words decide where the two differ.)` : ""}`;
+    const ask4 = (/** @type {string} */ json, /** @type {string} */ offer) => `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}${offer ? `READERS STILL AVAILABLE (for "needs"):\n${offer}\n\n` : ""}DATA (gathered now):\n${json}\n\n${reading && reading.unknown.length ? `NOTE: no NSE stock was found for ${reading.unknown.join(", ")}. Say so in a few words and ask which company is meant; answer the rest.\n\n` : ""}The trader asks: ${unpriced(q)}${reading && reading.asks.toLowerCase() !== q.toLowerCase() ? `\n(What that means, read from the conversation: ${reading.asks} Their own words decide where the two differ.)` : ""}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
     /** One question to the model on everything read so far. @param offer the readers it may still ask for, or "" on the last round */
@@ -1415,11 +1423,13 @@ class TradeAI {
       onStep("Writing the answer with what was read");
       const before = said;
       const again = await round("").catch(() => null);
-      if (again) {
+      // without the second answer the first one is no answer ("I need your single trades"): the desk's own stands in for it, and nothing is kept
+      if (!again) said = { ...before, r: { ...before.r, data: null } };
+      else {
         const u0 = before.r.usage || silent.usage;
         const u1 = again.r.usage || silent.usage;
         const sum = { usage: { ...u1, input: u0.input + u1.input, output: u0.output + u1.output }, tried: [...(before.r.tried || []), ...(again.r.tried || [])] };
-        said = again.r.data ? { ...again, asked: before.asked + again.asked, r: { ...again.r, ...sum } } : { ...before, asked: before.asked + again.asked, r: { ...before.r, ...sum } };
+        said = { ...again, asked: before.asked + again.asked, r: { ...again.r, ...sum } };
       }
     }
     const { r, problems, asked, notRead, lastOf, ctx, held, one, anyHeld, wrong } = said || { r: silent, problems: [], asked: 0, notRead: notReadLine(data, plan), lastOf: null, ctx: G.contextOf([data, q]), held: false, one: false, anyHeld: false, wrong: () => [] };
@@ -1532,7 +1542,7 @@ class TradeAI {
     const weekday = ist.getUTCDay() >= 1 && ist.getUTCDay() <= 5;
     const phase = !weekday ? "weekend" : mins < 555 ? "pre" : mins < 930 ? "live" : "post";
     const m = this.ai.market;
-    const inr = (/** @type {number} */ x) => `₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
+    const inr = (/** @type {number} */ x) => `₹\u2060${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
     const a = isOwner || own ? this.account : null; // a person with their own account: their positions and orders
 
     /** @type {Position[]} */ let positions = [];

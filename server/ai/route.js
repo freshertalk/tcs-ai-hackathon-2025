@@ -114,15 +114,20 @@ function classify(/** @type {string} */ question, /** @type {{ symbols?: string[
 const SMALL = new Set(
   "a an the is are am was be of for in on at to from with by and me my i we you it's what whats what's which how how's s show tell give get see check list please pls now today todays today's current currently right live latest do does have has had stock stocks share shares nse desk all any there much many".split(" ")
 );
-function plainly(/** @type {string} */ question, /** @type {string | null} */ intent, /** @type {string[]} */ symbols = [], /** @type {(phrase: string) => string[]} */ names = () => []) {
+function plainly(/** @type {string} */ question, /** @type {string | null} */ intent, /** @type {string[]} */ symbols = [], /** @type {(phrase: string) => string} */ nameOf = () => "") {
   const re = (INTENTS.find(([id]) => id === intent) || [])[1];
   if (!re) return false;
+  // 1 Jan 2027: these tables are of the whole account ("INFY profit today" is not in them), a price is one stock's, and "how many
+  // shares do I have" asks for a position, not for a size
+  if (symbols.length && ["goal", "funds", "positions", "orders", "pnl"].includes(String(intent))) return false;
+  if (intent === "quote" && symbols.length > 1) return false;
+  if (/\bhave to\b/i.test(question) || (intent === "size" && /\b(do|does) (i|we) (have|hold|own)\b/i.test(question))) return false;
   const words = ` ${String(question || "").toLowerCase().replace(/\s+/g, " ")} `
     .replace(re, " ")
     .split(/[^a-z0-9&%.'-]+/)
     .map((w) => w.replace(/^[.'-]+|[.'-]+$/g, ""))
     .filter(Boolean);
-  const own = (/** @type {string} */ phrase) => symbols.includes(phrase.replace(/ /g, "").toUpperCase()) || names(phrase).some((s) => symbols.includes(s));
+  const own = (/** @type {string} */ phrase) => symbols.includes(phrase.replace(/ /g, "").toUpperCase()) || symbols.includes(nameOf(phrase)); // the whole phrase is a name: "hdfc ergo" is not HDFC
   for (let i = 0; i < words.length; i += 1) {
     if (SMALL.has(words[i])) continue;
     if (i + 1 < words.length && own(`${words[i]} ${words[i + 1]}`)) {
