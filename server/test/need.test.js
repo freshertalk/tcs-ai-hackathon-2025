@@ -110,10 +110,10 @@ function gateAt({ paid = true, verdict = null } = {}) {
   return { gate, clock, trips, dir };
 }
 
-test("the gate: on by default with a limit of $3 a day; one off switch; a cool-down per stock; never twice for the same facts", () => {
+test("the gate: on by default with a limit of $5 a day; one off switch; a cool-down per stock; never twice for the same facts", () => {
   const { gate, clock, dir } = gateAt();
   const s = gate.settings();
-  assert.deepEqual({ on: s.on, limitUsd: s.limitUsd, limitCalls: s.limitCalls, gapMin: s.gapMin }, { on: true, limitUsd: 3, limitCalls: null, gapMin: 15 });
+  assert.deepEqual({ on: s.on, limitUsd: s.limitUsd, limitCalls: s.limitCalls, gapMin: s.gapMin }, { on: true, limitUsd: 5, limitCalls: null, gapMin: 15 });
   assert.equal(gate.may("decision", "SBIN", "k1").ok, true);
   assert.equal(gate.open(), false, "nothing is held open until a request begins");
   assert.equal(gate.begin("decision", "SBIN", "k1"), true);

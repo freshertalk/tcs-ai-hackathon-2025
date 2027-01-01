@@ -27,6 +27,21 @@ function clientFor(/** @type {AiService} */ ai, /** @type {Shape} */ a, /** @typ
   return ai.brains ? ai.brains.wrap(raw) : raw;
 }
 
+const SAME = new Set(["truncated", "bad_request", "bad_output"]);
+const PAUSE_MS = { upstream: 1500, unreachable: 1500, rate_limited: 5000 };
+/**
+ * The same model again after a failure, or null when asking again cannot help (a limit, a key, no credit).
+ * @param code the error's code   @param n  how many times it has been asked   @param how the last request's { maxTokens, effort, loose }
+ */
+function again(/** @type {string} */ code, /** @type {number} */ n, /** @type {How} */ how) {
+  if (n >= 3) return null;
+  if (code === "truncated") return { ...how, maxTokens: how.maxTokens * 2, pauseMs: 0 };
+  if (code === "timeout") return { ...how, effort: "low", pauseMs: 0 };
+  if (code === "bad_request" || code === "bad_output") return how.loose ? null : { ...how, loose: true, pauseMs: 0 };
+  const pauseMs = /** @type {Record<string, number>} */ (PAUSE_MS)[code];
+  return pauseMs ? { ...how, pauseMs } : null;
+}
+
 /**
  * ONE model at a time: the candidates are asked in order and the first answer is used; the next is
  * asked only when one fails.
@@ -44,10 +59,26 @@ async function askOne(/** @type {AiService} */ ai, /** @type {Shape[]} */ candid
   const usage = { input: 0, output: 0, cacheRead: 0 };
   for (let i = 0; i < candidates.length; i += 1) {
     const a = candidates[i];
+    /** @type {How} */ let how = { maxTokens, effort, loose: false };
     onStep(i === 0 ? `${a.name} is answering` : `Falling back to ${a.name}…`);
     const t0 = Date.now();
+    // 1 Jan 2027: the chosen model itself is asked once more before another company is, when its answer was cut off or not in the
+    // format, and there is time left for it. What the first try cost is counted by the engine as it happens.
+    const asked = async (/** @type {(ms: number) => Promise<any>} */ go) => {
+      try {
+        return await go(sec * 1000);
+      } catch (e) {
+        const err = /** @type {{ code?: string }} */ (e);
+        const left = sec * 1000 - (Date.now() - t0);
+        const next = i === 0 && a.provider === "anthropic" && SAME.has(String(err.code)) && left > 10000 ? again(String(err.code), 1, how) : null;
+        if (!next) throw e;
+        const { pauseMs: _, ...rest } = next;
+        how = rest;
+        return go(left);
+      }
+    };
     try {
-      const r = await clientFor(ai, a, sec * 1000).ask({ system, user, schema, maxTokens, effort, fresh: Boolean(opts.fresh), ...(opts.cache ? { cache: true } : {}), ...(images && images.length && canSee(a.provider, a.model) ? { images } : {}), ...(opts.subject ? { subject: { ...opts.subject, by: a.name } } : {}) });
+      const r = await asked((/** @type {number} */ ms) => clientFor(ai, a, ms).ask({ system, user, schema, ...how, fresh: Boolean(opts.fresh), ...(opts.cache ? { cache: true } : {}), ...(images && images.length && canSee(a.provider, a.model) ? { images } : {}), ...(opts.subject ? { subject: { ...opts.subject, by: a.name } } : {}) }));
       /** @type {Partial<NonNullable<typeof r.usage>>} */ const u = r.usage || {};
       usage.input += u.input_tokens || u.inputTokens || u.prompt_tokens || 0;
       usage.output += u.output_tokens || u.outputTokens || u.completion_tokens || 0;
@@ -78,10 +109,11 @@ async function askDefault(/** @type {AiService} */ ai, /** @type {Opts} */ opts)
   return { ...r, all: r.data ? [{ name: r.by[0], data: r.data }] : [] };
 }
 
-module.exports = { askDefault, askOne, team, clientFor };
+module.exports = { again, askDefault, askOne, team, clientFor };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {{ maxTokens: number, effort: string, loose: boolean }} How */
 /** One model to ask. @typedef {{ id: string, provider: string, model: string, name: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Shape */
 /** The request, and how to ask it. `read` puts the answer in shape, or throws when it is none.
  * @typedef {import("./client").AskRequest & { timeoutSec?: number, hasty?: boolean, onStep?: (label: string) => void, read?: (data: any) => any }} Opts */

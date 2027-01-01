@@ -8,6 +8,7 @@ import React, { useState } from "react";
 import { api } from "../../api";
 import { adminPath } from "../../paths";
 import InfoButton from "../../controls/InfoButton";
+import { CONTROLS_HREF } from "../../controls/useControls";
 import ModifyDialog from "../trade/ModifyDialog";
 import { protection } from "../trade/positionMath";
 import { useTrade } from "../trade/TradeContext";
@@ -192,7 +193,7 @@ export default function DeskAi({ symbol, co, px }) {
         )}
       </div>
 
-      {note.text && view && <p className={`adm-alert adm-alert--${note.kind === "error" ? "error" : "info"}`}>{note.text}{note.limit && <> <a href={adminPath("/ai")}>Change the limit</a></>}</p>}
+      {note.text && view && <p className={`adm-alert adm-alert--${note.kind === "error" ? "error" : "info"}`}>{note.text}{note.limit && <> <a href={CONTROLS_HREF}>Change the limit</a></>}</p>}
 
       {shown && (
         <div className="cp__body">

@@ -25,7 +25,7 @@ const KC = require("../market/situation");
 const D = require("./deskai");
 const G = require("./grounded");
 const { snapshotView } = require("./private");
-const { clientFor } = require("./mixture");
+const { again, clientFor } = require("./mixture");
 const { onArrival, gone, goneNote } = require("./arrival");
 
 const IST = 5.5 * 3600 * 1000;
@@ -580,7 +580,7 @@ class Copilot {
 
   /**
    * The AI Engine's default model, and no other (1 Jan 2027, the owner: "the paid AI that is selected must work properly"): a failure
-   * is asked again of the same model, in the way that suits the failure (deskai.js again), and what it said last is what the page shows.
+   * is asked again of the same model, in the way that suits the failure (mixture.js again), and what it said last is what the page shows.
    */
   async _ask(/** @type {Record<string, any>} */ request, /** @type {boolean} */ full) {
     const model = this.ai.defaultModel();
@@ -596,11 +596,11 @@ class Copilot {
       } catch (e) {
         const err = /** @type {{ code?: string, status?: number, message?: string }} */ (e);
         const code = err.code || "upstream";
-        const next = Date.now() - since < 150000 ? D.again(code, n, how) : null;
+        const next = Date.now() - since < 150000 ? again(code, n, how) : null;
         this.ai.log.error(`[ai] Desk AI: ${model.provider} ${code}${err.status ? ` ${err.status}` : ""}, try ${n}${next ? ", asked again" : ""}${code === "bad_request" ? `: ${String(err.message || "").slice(0, 200)}` : ""}`);
         if (!next) {
           this.ai.noteFailure(model, /** @type {any} */ (err));
-          throw new AiError(`${model.name}: ${String(err.message || "no answer").replace(/\.$/, "")}. The desk's own readings and its safety engine work as before.`, code, err.status || 502);
+          throw new AiError(code === "daily_limit" ? `${model.name} was not asked. ${err.message}` : `${model.name}: ${String(err.message || "no answer").replace(/\.$/, "")}. The desk's own readings and its safety engine work as before.`, code, err.status || 502);
         }
         const { pauseMs, ...rest } = next;
         how = rest;

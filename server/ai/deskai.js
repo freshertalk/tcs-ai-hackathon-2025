@@ -120,20 +120,6 @@ function request(/** @type {Data} */ live, /** @type {{ full: boolean, dossier?:
   };
 }
 
-const PAUSE_MS = { upstream: 1500, unreachable: 1500, rate_limited: 5000 };
-/**
- * The same model again after a failure, or null when asking again cannot help (a limit, a key, no credit).
- * @param code the error's code   @param n  how many times it has been asked   @param how the last request's { maxTokens, effort, loose }
- */
-function again(/** @type {string} */ code, /** @type {number} */ n, /** @type {How} */ how) {
-  if (n >= 3) return null;
-  if (code === "truncated") return { ...how, maxTokens: how.maxTokens * 2, pauseMs: 0 };
-  if (code === "timeout") return { ...how, effort: "low", pauseMs: 0 };
-  if (code === "bad_request" || code === "bad_output") return how.loose ? null : { ...how, loose: true, pauseMs: 0 };
-  const pauseMs = /** @type {Record<string, number>} */ (PAUSE_MS)[code];
-  return pauseMs ? { ...how, pauseMs } : null;
-}
-
 /** An answer with the parts the page cannot do without. */
 const whole = (/** @type {any} */ d) => Boolean(d && typeof d.headline === "string" && d.headline.trim() && typeof d.bias === "string" && typeof d.reading === "string");
 
@@ -229,11 +215,10 @@ function phoneNote(/** @type {string} */ symbol, /** @type {Shown} */ d, /** @ty
 // the owner's brains for the live co-pilot reach these instructions too (brains.js)
 require("./brains").register("copilot", SYSTEM, "Desk AI (one stock, switched on)");
 
-module.exports = { again, whole, SYSTEM, SCHEMA, ORDER, MAX_DATA, FULL_EVERY_MS, HELD_GAP_SEC, HELD_REFRESH_MIN, fullDue, turns, chart, request, contextOf, problems, shown, phoneNote };
+module.exports = { whole, SYSTEM, SCHEMA, ORDER, MAX_DATA, FULL_EVERY_MS, HELD_GAP_SEC, HELD_REFRESH_MIN, fullDue, turns, chart, request, contextOf, problems, shown, phoneNote };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ t: string, o: number, h: number, l: number, c: number, v?: number }} Bar */
-/** @typedef {{ maxTokens: number, effort: string, loose: boolean }} How */
 /** What was gathered for the model, as each part gives it. @typedef {Record<string, any>} Data */
 /** @typedef {import("./grounded").ContextOfOut} Context */
 /** @typedef {NonNullable<ReturnType<typeof shown>>} Shown */

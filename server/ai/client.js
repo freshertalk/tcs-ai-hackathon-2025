@@ -56,6 +56,13 @@ const usageOf = (/** @type {Message} */ m) => {
   /** @type {Partial<SdkUsage>} */ const u = (m && m.usage) || {};
   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
 };
+/**
+ * These models always think, and what they think counts against the same limit as the answer: a limit sized for the answer
+ * alone cut it off before its first word (1 Jan 2027). It is a ceiling, not a price: only what is written is paid for.
+ */
+const THINKING = /** @type {Record<string, number>} */ ({ low: 3000, medium: 6000, high: 10000 });
+const ALWAYS_THINKS = /^claude-(fable|mythos|opus-5-[56]|sonnet-5-6)/;
+const roomFor = (/** @type {string} */ model, /** @type {number} */ maxTokens, /** @type {string} */ effort) => (maxTokens >= 16000 || !ALWAYS_THINKS.test(model) ? maxTokens : Math.min(16000, maxTokens + (THINKING[effort] || THINKING.high)));
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
 const paid = (/** @type {Usage} */ usage, /** @type {[message: string, code?: string, status?: number]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
@@ -115,7 +122,7 @@ class AiClient {
       // stop reason has to be read BEFORE anything tries to parse the text.
       /** @type {any} */ const body = {
         model: this.model,
-        max_tokens: maxTokens,
+        max_tokens: roomFor(this.model, maxTokens, effort),
         // `cache`: the instructions are the same on every request of the feature, so one cache breakpoint after them lets each
         // later request read them at a tenth of the price (27 Dec 2026, the need-based trade decision and the news read)
         system: cache ? [{ type: "text", text: String(system || ""), cache_control: { type: "ephemeral" } }] : system,

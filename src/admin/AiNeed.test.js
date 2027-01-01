@@ -43,8 +43,9 @@ test("27 Dec 2026: the need-based AI card says when the AI is asked, shows today
   expect(card.textContent).toContain("price not on file");
   expect(card.textContent).toContain("Earlier days: 24/12 $0.21 (6)");
   expect(card.textContent).toContain("it never places, changes or cancels an order");
-  // made-up settings without a limit: the field is empty
-  expect(screen.getByLabelText("Limit in $ a day (empty: none)").value).toBe("");
+  // the limit itself is changed in Controls, and nowhere else (1 Jan 2027)
+  expect(card.textContent).toContain("Limit for paid AI: none");
+  expect(screen.getByText("Change it in Controls").closest("a").getAttribute("href")).toContain("#controls");
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
 });
 

@@ -203,6 +203,22 @@
   outline-offset: 2px;
   border-radius: 6px;
 }
+.adm .ctl-amount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.adm .ctl-amount input {
+  width: 76px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
 .adm .ctl-mode {
   display: inline-flex;
   align-items: center;

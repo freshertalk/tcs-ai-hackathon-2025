@@ -106,5 +106,12 @@ test("the day's paid AI is counted again from its tokens once a model's price is
   const day = (/** @type {string} */ model, usd = 3.1) => ({ date: "2027-01-01", by: { tradeai: { calls: 4, input: 100000, output: 20000, models: { [model]: 3, "google/gemma": 1 } } }, paid: { usd, assumed: usd, calls: 4 } });
   assert.deepEqual(new Engine(saved(day("claude-opus-5-6"))).day.paid, { usd: 0.8, assumed: 0, calls: 4 });
   assert.equal(new Engine(saved(day("claude-opus-5-6", 0.5))).day.paid.usd, 0.5);
-  assert.equal(new Engine(saved(day("some-unknown-model"))).day.paid.usd, 3.1, "still no price: the careful count stays");
+  assert.deepEqual(new Engine(saved(day("some-unknown-model"))).day.paid, { usd: 1.6, assumed: 1.6, calls: 4 }, "still no price: counted at the dearest on file, and said so");
+});
+
+test("a second request that no model answered leaves the first answer standing", async () => {
+  const G = require("../ai/grounded");
+  let n = 0;
+  const r = await G.askTwice(async () => ((n += 1) === 1 ? { data: { x: 1 } } : { data: null }), () => ["a wrong price"]);
+  assert.deepEqual(r, { answer: { data: { x: 1 } }, problems: ["a wrong price"], asked: 2 });
 });

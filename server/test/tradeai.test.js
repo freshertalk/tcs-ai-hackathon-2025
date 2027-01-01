@@ -172,10 +172,10 @@ test("when the default model fails the fallback company is asked, one at a time,
   assert.equal(must(r.meta).tier, "fast");
   assert.equal(must(r.meta).fallback, true);
   assert.equal(must(r.meta).engineOnly, false);
-  assert.deepEqual(calls.map((/** @type {any} */ c) => c.company), ["anthropic", "openai"], "one model at a time, never in parallel");
+  assert.deepEqual(calls.map((/** @type {any} */ c) => c.company), ["anthropic", "anthropic", "openai"], "one model at a time, never in parallel: the chosen model is asked once more in words, then the fallback");
   const sp = ai.tradeai._speeds();
   assert.equal(sp["anthropic|claude-sonnet-5-5"].fail, 1, "the failure is remembered");
-  assert.ok(sp[`openai|${calls[1].model}`].ms >= 0, "and the fallback's answer time");
+  assert.ok(sp[`openai|${calls[2].model}`].ms >= 0, "and the fallback's answer time");
   assert.equal(ai.tradeai.settings().paidToday, 1, "an answer counts once against the day's limit");
 
   ai.setSettings({ fallback: false });

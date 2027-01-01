@@ -3,6 +3,7 @@
 // estimated cost. The rules themselves live on the server (server/ai/need.js); this shows them and changes the settings.
 
 import React, { useState } from "react";
+import ControlsLink from "./controls/ControlsLink";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { Alert } from "./ui";
@@ -136,10 +137,9 @@ export default function AiNeed() {
             Minutes between requests for one stock
             <input type="number" min="5" max="240" defaultValue={s.gapMin} disabled={busy} onBlur={(e) => Number(e.target.value) !== s.gapMin && set({ gapMin: Number(e.target.value) })} />
           </label>
-          <label data-tip="For every paid AI request for trading, buttons included. Leave empty for no limit.">
-            Limit in $ a day (empty: none)
-            <input type="number" min="0" step="0.5" placeholder="none" defaultValue={s.limitUsd === null ? "" : s.limitUsd} disabled={busy} onBlur={(e) => (e.target.value === "" ? null : Number(e.target.value)) !== s.limitUsd && set({ limitUsd: e.target.value === "" ? null : Number(e.target.value) })} />
-          </label>
+          <span className="ais-note">
+            Limit for paid AI: {s.limitUsd === null ? "none" : `$${s.limitUsd} a day`} <ControlsLink label="Change it in Controls" />
+          </span>
           {(stopped || paused) && (
             <button type="button" className="adm-btn adm-btn--solid" disabled={busy} onClick={() => send("/api/admin/ai/need/resume", "POST")}>
               Resume

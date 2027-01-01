@@ -188,3 +188,24 @@ test("folded, a rule inside a guard that is OFF is named too, and with Trading O
   expect(head.textContent).not.toMatch(/None of them/);
   window.localStorage.clear();
 });
+
+test("the day's limit for paid AI stands among the limits and is changed there, by the owner's press", async () => {
+  const need = (usd) => ({ limit: { usd, used: 3.35, assumed: 0, reached: usd <= 3.35 } });
+  mockAnswers["GET /api/admin/ai/need"] = need(3);
+  mockAnswers["PUT /api/admin/ai/need"] = ({ limitUsd }) => need(limitUsd);
+  await show();
+  expect(screen.getByText(/About \$3\.35 used today of \$3\. Reached/)).toBeTruthy();
+  expect(screen.queryByText("Save")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Paid AI limit a day"), { target: { value: "5" } });
+  fireEvent.click(screen.getByText("Save"));
+  await settle();
+  expect(sent()).toEqual([["PUT /api/admin/ai/need", { limitUsd: 5 }]]);
+  expect(screen.getByText(/used today of \$5\.$/)).toBeTruthy();
+});
+
+test("a member who trades does not see the limit", async () => {
+  mockUser = { role: "admin", trader: true };
+  mockAnswers["GET /api/admin/ai/need"] = { limit: { usd: 3, used: 1, reached: false } };
+  await show();
+  expect(screen.queryByLabelText("Paid AI limit a day")).toBeNull();
+});

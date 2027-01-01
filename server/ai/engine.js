@@ -25,7 +25,7 @@ const { featureOf, FEATURES } = require("./brains");
 const { withOutsideRule, WEB_RULE } = require("./contract");
 const { withHours } = require("./hours");
 const { AiError } = require("./client");
-const { countedCost, priceOf } = require("./prices");
+const { countedCost } = require("./prices");
 
 const NAME = "ai/engine.json";
 /** @type {Record<string, number>} */ const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
@@ -96,19 +96,25 @@ class Engine {
 
   /**
    * 1 Jan 2027: requests made while a model's price was not on file counted at the dearest price there is, so the day's limit came early.
-   * Once the price is known the day so far is counted again from its tokens: each feature at its dearest model, and never above the old sum.
+   * Once the price is known the day so far is counted again from its tokens: each feature at its dearest model (one without a price at the dearest there is), and never above the old sum.
    */
   _recount() {
     const p = this.day.paid;
     if (!p || !(p.assumed > 0)) return;
     let usd = 0;
+    let assumed = 0;
     for (const [feature, g] of Object.entries(this.day.by || {})) {
       if (!forTrading(feature)) continue;
-      const prices = Object.keys(g.models || {}).filter((m) => !/\//.test(m)).map(priceOf); // "maker/model" is a free one of NVIDIA's
-      if (prices.some((x) => !x)) return; // one still has no price: the careful count stays
-      usd += prices.length ? Math.max(...prices.map((x) => ((g.input || 0) * /** @type {number[]} */ (x)[0] + (g.output || 0) * /** @type {number[]} */ (x)[1]) / 1e6)) : 0;
+      const models = Object.keys(g.models || {}).filter((m) => !/\//.test(m)); // "maker/model" is a free one of NVIDIA's
+      const costs = models.map((model) => {
+        const c = countedCost({ model, usage: { input: g.input || 0, output: g.output || 0 } });
+        return { usd: Number(c.usd) || 0, assumed: c.assumed };
+      });
+      const top = costs.reduce((a, c) => (c.usd > a.usd ? c : a), { usd: 0, assumed: false });
+      usd += top.usd;
+      if (top.assumed) assumed += top.usd;
     }
-    if (usd > 0 && usd < p.usd) this.day.paid = { ...p, usd: Math.round(usd * 10000) / 10000, assumed: 0 };
+    if (usd > 0 && usd < p.usd) this.day.paid = { ...p, usd: Math.round(usd * 10000) / 10000, assumed: Math.round(assumed * 10000) / 10000 };
   }
 
   /* ------------------------------------------------------------------------------ lanes */
@@ -262,7 +268,7 @@ class Engine {
     if (!(/** @type {number} */ (limit) > 0) || !forTrading(feature)) return;
     const used = this.paidToday().usd;
     if (used < /** @type {number} */ (limit)) return;
-    throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed on the AI page.`, "daily_limit", 429);
+    throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed in Controls, on the home page.`, "daily_limit", 429);
   }
 
   /* ------------------------------------------------------------------------------ board */

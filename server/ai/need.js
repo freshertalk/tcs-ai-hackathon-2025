@@ -25,7 +25,7 @@ const { costOf } = require("./prices");
 
 const NAME = "ai/need.json";
 const IST = 5.5 * 3600 * 1000;
-/** @type {Patch} */ const DEFAULTS = { on: true, gapMin: 15, limitUsd: 3, limitCalls: null };
+/** @type {Patch} */ const DEFAULTS = { on: true, gapMin: 15, limitUsd: 5, limitCalls: null }; // 1 Jan 2027, the owner: "make daily limit as 5 dollar" (it was 3)
 const BREAKER = { windowMs: 10 * 60000, max: 8 };
 const KEEP_ITEMS = 300;
 const KEEP_DAYS = 30;
@@ -155,6 +155,8 @@ class NeedGate {
     const s = { ...DEFAULTS, ...this._load().settings };
     // settings saved before 30 Dec 2026 hold "no limit" because that was the default, not because the owner chose it
     if (s.limitUsd === null && !s.limitChosen) s.limitUsd = DEFAULTS.limitUsd;
+    // and those saved before 1 Jan 2027 hold the old default of $3
+    if (s.limitUsd === 3 && !s.limitRev) s.limitUsd = DEFAULTS.limitUsd;
     return s;
   }
   /**
@@ -172,6 +174,7 @@ class NeedGate {
       on: patch.on === undefined ? cur.on : Boolean(patch.on),
       gapMin: patch.gapMin === undefined || !(Number(patch.gapMin) >= 5) ? cur.gapMin : Math.min(240, Math.round(Number(patch.gapMin))),
       limitUsd: patch.limitUsd === undefined ? cur.limitUsd : lim(patch.limitUsd, 10000),
+      limitRev: 1,
       limitChosen: Boolean(cur.limitChosen) || patch.limitUsd !== undefined,
       limitCalls: patch.limitCalls === undefined ? cur.limitCalls : lim(patch.limitCalls, 100000) === null ? null : Math.round(/** @type {number} */ (lim(patch.limitCalls, 100000))),
       by,

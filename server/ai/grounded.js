@@ -396,6 +396,8 @@ async function askTwice(/** @type {(more: string) => Promise<any>} */ ask, /** @
   } catch (_) {
     return { answer: first, problems: bad, asked: 2 }; // the first answer still stands, without its plan
   }
+  // a second request that no model answered leaves the first answer standing too (1 Jan 2027: a paid answer was thrown away for it)
+  if (!second || (first && first.data && !second.data)) return { answer: first, problems: bad, asked: 2 };
   // both requests were made, so both are counted
   if (second && second.usage && first && first.usage) for (const k of Object.keys(first.usage)) if (num(first.usage[k])) second.usage = { ...second.usage, [k]: (num(second.usage[k]) ? second.usage[k] : 0) + first.usage[k] };
   return { answer: second, problems: problems(second), asked: 2 };

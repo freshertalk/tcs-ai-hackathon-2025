@@ -152,6 +152,16 @@ export const ABOUT = {
     lines: [["When pressed", "It asks once more. Then every pending order is cancelled, every open position is closed at the market price, and TradeAI opens no new position until the next session, unless you unlock it."]],
     use: "Only in an emergency. In a fast market the closing price can be worse than the one on the screen, and sent does not mean filled: check in Kite. It needs Trading ON.",
   },
+  "ai-limit": {
+    what: "The most that paid AI for trading may cost in one day, in US dollars: Desk AI, TradeAI, Research and every other AI button together.",
+    why: "So that the bill of the AI company can never run away, whatever is left switched on.",
+    lines: [
+      ["When it is reached", "No further paid request is sent until midnight, or until you raise it. Your default model is then not asked at all, and the page says so. The Desk's own engines, stops and exits need no AI and go on as always."],
+      ["What is counted", "An estimate from the tokens used, at list prices. The bill of the AI company is the one that counts. The Kundali and name pages are not trading and are not in it."],
+      ["Empty", "No limit. Then only the credit in your AI account stops it."],
+    ],
+    use: "Raise it on a day when you follow many stocks with Desk AI ON. It stays as you set it, every day, until you change it here.",
+  },
   "desk-ai": {
     what: "An AI that reads everything the Desk holds on the one stock you have open, and keeps watching it while you look. It uses the company and model set as default on the AI page, and no other: if that model fails, it is asked again, and if it still fails the reason is shown.",
     why: "The Desk's own engines measure; they do not weigh one thing against another in words. This gives you a second opinion at the moment you decide, without changing anything the Desk does by itself.",
@@ -162,7 +172,7 @@ export const ABOUT = {
       ["When it reads again", "When the call changes, a level breaks, a warning appears, the price jumps, or your position changes or loses ground. Otherwise about every 10 minutes, or every 5 with a position open. The shortest gap between two readings is the one set on the AI page, or one minute with a position open; a change of the position is looked at within seconds."],
       ["If a position is in trouble", "It says what to do and puts a button beside it. The button opens the usual box; the order goes only when you confirm. The trailing stop, the circuit guard and the exit before the square-off go on by themselves, as always, whether this is ON or OFF."],
       ["Phone messages", "Only what cannot wait goes to Telegram, such as “exit advised”. At most one in 10 minutes for a stock."],
-      ["What it costs", "Paid credit while it is ON and this stock is open. Leave the stock, close the page or press OFF and it stops. In a background tab it goes on only while you hold the stock. Today's spending is shown below it, and the daily limit on the AI page stops it."],
+      ["What it costs", "Paid credit while it is ON and this stock is open. Leave the stock, close the page or press OFF and it stops. In a background tab it goes on only while you hold the stock. Today's spending is shown below it, and the daily limit in Controls stops it."],
       ["What it cannot do", "It cannot send, change or cancel an order, and it cannot promise a profit or rule out a loss. Its prices are checked against the Desk's data and each “up” or “down” is scored ten minutes later, so judge it by its record."],
     ],
     use: "Press ON for a stock you are about to trade or already hold. Turn it OFF when you are done with it. “Look now” asks for a full look at once.",

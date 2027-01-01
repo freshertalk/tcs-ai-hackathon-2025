@@ -45,9 +45,11 @@ function boot({ stored = null } = {}) {
   return { ai, gate, clock, asked, ask, usage };
 }
 
-test("the default is $3 a day; presses count too; when it is reached the request is refused with what still stands", async () => {
+test("the default is $5 a day; presses count too; when it is reached the request is refused with what still stands", async () => {
   const { ai, gate, clock, ask, asked } = boot();
-  assert.equal(gate.status().limit.usd, 3);
+  assert.equal(gate.status().limit.usd, 5);
+  gate.setSettings({ limitUsd: 3 }, "owner");
+  assert.equal(gate.status().limit.usd, 3, "one the owner sets is kept, the old default's figure too");
   await ask("decision", "one");
   await ask("tradeai", "two");
   assert.deepEqual(gate.status().limit, { usd: 3, used: 2, assumed: 0, reached: false });
@@ -86,13 +88,16 @@ test("a free model still answers when the limit is reached, and the answer says 
 });
 
 test("a limit nobody chose becomes the new default; a model without a price is counted at the dearest price on file", () => {
-  assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } })).gate.settings().limitUsd, 3);
+  assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } })).gate.settings().limitUsd, 5);
+  assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: 3, limitCalls: null } } })).gate.settings().limitUsd, 5, "the old default, saved with the other settings");
+  assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: 2, limitCalls: null } } })).gate.settings().limitUsd, 2, "one that was chosen stays");
   assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.2, assumed: true });
   assert.deepEqual(countedCost({ provider: "nvidia", model: "x", usage: { input: 1e6 } }), { usd: 0, assumed: false });
 });
 
 test("31 Dec 2026: an answer that was paid for and could not be used counts against the day's limit too", async () => {
   const { ai, gate, asked, usage } = boot();
+  gate.setSettings({ limitUsd: 3 }, "owner");
   usage.value = { input_tokens: 100000, output_tokens: 80000 };
   const said = { stop_reason: "max_tokens", text: '{"a":' };
   ai.fetch = async (url) => {

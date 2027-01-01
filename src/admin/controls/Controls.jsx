@@ -2,7 +2,7 @@
 // together at one place in /vdesk together on top itself in a separate section … remove duplicate switches from the other pages").
 //
 // The list, its words and its state come from the server (server/trading/controls.js), which reads each from the part that obeys it. What
-// a switch does beside on and off (a limit in rupees, minutes, percent) is set on that feature's own page. Turning Trading ON is asked
+// a switch does beside on and off (a limit in rupees, minutes, percent) is set on that feature's own page; the day's limit for paid AI is here. Turning Trading ON is asked
 // once more here; going Live and the Kill Switch have their own dialogs (riskguardian/GuardianDialogs.jsx).
 
 import React, { useEffect, useId, useState } from "react";
@@ -11,6 +11,7 @@ import { useAuth } from "../auth";
 import { snack } from "../ux/snack";
 import { KillDialog, LiveDialog } from "../riskguardian/GuardianDialogs";
 import { URL as GUARDIAN } from "../riskguardian/guardianFormat";
+import AiLimit from "./AiLimit";
 import InfoButton from "./InfoButton";
 import { useControls } from "./useControls";
 import "./controls.css";
@@ -219,6 +220,7 @@ export default function Controls() {
                 {g.items
                   .filter((c) => !c.parent || (g.items.find((x) => x.id === c.parent) || {}).on)
                   .map(row)}
+                {g.id === "limits" && isSuper && <AiLimit />}
               </ul>
             </div>
           );

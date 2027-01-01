@@ -16,6 +16,7 @@ const { isFree } = require("./providers");
   "claude-sonnet-5-6": [2, 10, 0.1],
   "claude-sonnet-5-5": [2, 10, 0.1],
   "claude-haiku-5-5": [0.1, 0.5, 0.01],
+  "deepseek-v4-pro": [1.32, 3.96, 0.044], // published figures differ (1 Jan 2027): the highest is used, so the day's limit errs early, never late
 };
 // $ per web search the model runs (the search tool is billed per search, on top of the tokens)
 const SEARCH_USD = { anthropic: 0.01 };
