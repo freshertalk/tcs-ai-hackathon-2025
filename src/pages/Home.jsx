@@ -22,7 +22,7 @@ import Faq from "../sections/Faq";
 import Contact from "../sections/Contact";
 
 import useRise from "../hooks/useRise";
-import { useCount, useMagnet } from "../hooks/useFeel";
+import { useCount } from "../hooks/useFeel";
 import { scrollToId } from "../hooks/useSmoothScroll";
 
 const LINKS = [
@@ -52,7 +52,6 @@ const TABS = [
 export default function Home() {
   const page = useRef(null);
   useRise(page);
-  useMagnet(page);
   useCount(page);
   useEffect(() => {
     document

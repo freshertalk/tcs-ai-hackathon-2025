@@ -155,7 +155,6 @@
   max-width: 132px;
   padding: 0 2px;
   border: 0;
-  border-top: 2px solid transparent;
   background: none;
   color: var(--ink-3);
   font: inherit;
@@ -163,7 +162,7 @@
   line-height: 1.2;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
+  transition: color var(--mo-2) var(--mo-ease);
 }
 .tm-bnav button span {
   max-width: 100%;
@@ -173,9 +172,16 @@
 }
 .tm-bnav button[aria-current="page"],
 .tm-bnav button.is-on {
+  position: relative;
   color: var(--accent);
-  border-top-color: var(--accent);
   font-weight: 600;
+}
+.tm-bnav button:is([aria-current="page"], .is-on)::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent);
+  content: "";
 }
 .tm-bnav button:focus-visible {
   outline: 2px solid var(--accent);

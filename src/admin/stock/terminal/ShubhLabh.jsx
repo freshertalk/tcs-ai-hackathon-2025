@@ -29,15 +29,15 @@ function Swastik({ size = 22 }) {
 
 export default function ShubhLabh() {
   const box = useRef(null);
-  // On tablets and phones the line is a band of its own and the bar's rows can wrap, so the bar's height is measured and
-  // handed to the terminal (--tm-top): what sticks under the bar starts right under it, whatever wrapped.
+  // On tablets and phones the line is a band of its own that scrolls away, and the bar's rows can wrap: what stays of the bar is
+  // measured and handed to the terminal (--tm-top), so what sticks under it starts right under it, whatever wrapped.
   useEffect(() => {
     const el = box.current;
     const tm = el && el.closest(".tm");
     const bar = el && el.closest(".tm-top");
     if (!tm || !bar) return undefined;
     const sync = () => {
-      if (tm.classList.contains("tm--bnav") && getComputedStyle(el).display !== "none" && bar.offsetHeight > 0) tm.style.setProperty("--tm-top", `${bar.offsetHeight}px`);
+      if (tm.classList.contains("tm--bnav") && getComputedStyle(el).display !== "none" && bar.offsetHeight > 0) tm.style.setProperty("--tm-top", `${bar.offsetHeight - el.offsetHeight}px`);
       else tm.style.removeProperty("--tm-top");
     };
     sync();

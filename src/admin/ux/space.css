@@ -90,11 +90,11 @@
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
-/* the page's own header is two rows on a phone (89px, measured): the tabs sit under it, and a section jumped to lands
+/* the page's own header is two rows on a phone, of which 57px stay on screen (shubh.css): the tabs sit under it, and a section jumped to lands
    under both */
 @media (max-width: 599.98px) {
   .adm .hm.hm--kite {
-    --hk-top: 89px;
+    --hk-top: 57px;
   }
 }
 .adm .hm.hm--kite .hm-main > *,

@@ -1,4 +1,4 @@
-import { glide, holdHeight, slideTabs, reach } from "./flow";
+import { arrowTabs, glide, holdHeight, slideTabs, reach } from "./flow";
 
 let anims;
 beforeEach(() => {
@@ -8,8 +8,9 @@ beforeEach(() => {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   window.requestAnimationFrame = (f) => setTimeout(f, 16);
   Element.prototype.animate = function animate(frames, opts) {
-    anims.push({ el: this, frames, opts });
-    return {};
+    const done = {};
+    anims.push({ el: this, frames, opts, done });
+    return done;
   };
   document.body.innerHTML =
     '<div class="adm"><div class="wk-tabs"><button aria-selected="true">One</button><button aria-selected="false">Two</button></div><section id="part"></section></div>';
@@ -45,6 +46,63 @@ test("the line slides from the tab that was open to the one pressed, and not wit
   adm().setAttribute("data-motion", "off");
   press(two, one);
   expect(anims).toHaveLength(1);
+  stop();
+});
+
+test("the fill of a segmented control slides behind the words, and the button has its own colour again when it is there", () => {
+  adm().innerHTML = '<div class="wb-seg"><button aria-pressed="true">One</button><button aria-pressed="false">Two</button></div><div class="jp-chips"><button aria-pressed="true">A</button><button aria-pressed="false">B</button></div>';
+  const stop = slideTabs();
+  const [one, two, a, b] = document.querySelectorAll("button");
+  one.getBoundingClientRect = () => ({ left: 0, top: 0, width: 40 });
+  two.getBoundingClientRect = () => ({ left: 40, top: 0, width: 40 });
+  one.style.backgroundColor = "transparent";
+  two.click();
+  one.setAttribute("aria-pressed", "false");
+  two.setAttribute("aria-pressed", "true");
+  jest.advanceTimersByTime(400);
+  expect(anims.map((x) => x.opts.pseudoElement)).toEqual(["::before", undefined]);
+  expect(anims[0].el).toBe(two);
+  expect(anims[0].frames[0].transform).toBe("translateX(-40px) scaleX(1)");
+  expect([two.hasAttribute("data-slides"), two.parentElement.hasAttribute("data-sliding")]).toEqual([true, true]);
+  anims[1].done.onfinish();
+  expect([two.hasAttribute("data-slides"), two.parentElement.hasAttribute("data-sliding")]).toEqual([false, false]);
+  // buttons with a ground of their own, and loose chips, light by themselves
+  two.style.backgroundColor = "rgb(255, 255, 255)";
+  one.click();
+  one.setAttribute("aria-pressed", "true");
+  two.setAttribute("aria-pressed", "false");
+  jest.advanceTimersByTime(400);
+  expect(anims).toHaveLength(2);
+  b.click();
+  a.setAttribute("aria-pressed", "false");
+  b.setAttribute("aria-pressed", "true");
+  jest.advanceTimersByTime(400);
+  expect(anims).toHaveLength(2);
+  stop();
+});
+
+test("the arrow keys, Home and End move along a row of tabs without opening one, and leave other keys alone", () => {
+  adm().innerHTML = '<div role="tablist"><button role="tab">One</button><button role="tab" disabled>Two</button><button role="tab">Three</button></div><input />';
+  const stop = arrowTabs();
+  const opened = jest.fn();
+  adm().addEventListener("click", opened);
+  const [one, , three] = document.querySelectorAll("button");
+  const key = (k, more = {}) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
+  one.focus();
+  expect(key("ArrowRight")).toBe(false);
+  expect(document.activeElement).toBe(three);
+  key("ArrowRight");
+  expect(document.activeElement).toBe(one);
+  key("End");
+  expect(document.activeElement).toBe(three);
+  key("Home");
+  expect(document.activeElement).toBe(one);
+  expect(key("ArrowRight", { ctrlKey: true })).toBe(true);
+  expect(key("a")).toBe(true);
+  expect(document.activeElement).toBe(one);
+  document.querySelector("input").focus();
+  expect(key("ArrowLeft")).toBe(true);
+  expect(opened).not.toHaveBeenCalled();
   stop();
 });
 

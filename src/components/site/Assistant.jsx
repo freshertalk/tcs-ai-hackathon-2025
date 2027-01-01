@@ -5,7 +5,6 @@
 // Gemini and uses the same local context as the prompt.
 
 import React, { useEffect, useRef, useState } from "react";
-import { tick } from "../../hooks/useFeel";
 import { PROFILE, SKILLS, EDUCATION, YEARS } from "../../data/profile";
 import { EXPERIENCE } from "../../data/experience";
 import { PROJECTS } from "../../data/projects";
@@ -304,26 +303,7 @@ export default function Assistant() {
     }, 450);
     return undefined;
   };
-  // Hold to confirm: the conversation is cleared only by keeping the button down (mouse, finger, Enter or Space) for 0.8 s
   const first = useRef(log[0]);
-  const hold = useRef(null);
-  const [holding, setHolding] = useState(false);
-  const press = () => {
-    if (hold.current) return;
-    setHolding(true);
-    hold.current = setTimeout(() => {
-      hold.current = null;
-      setHolding(false);
-      tick(14);
-      setLog([first.current]);
-    }, 800);
-  };
-  const release = () => {
-    clearTimeout(hold.current);
-    hold.current = null;
-    setHolding(false);
-  };
-  const key = (fn) => (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), fn());
   const asker = useRef(ask);
   asker.current = ask;
   // the search in the navbar asks here (pages/Home.jsx)
@@ -333,7 +313,6 @@ export default function Assistant() {
     return () => {
       window.removeEventListener("vt:ask", heard);
       clearTimeout(wait.current);
-      clearTimeout(hold.current);
     };
   }, []);
 
@@ -382,16 +361,13 @@ export default function Assistant() {
           {log.length > 1 && !busy && (
             <button
               type="button"
-              className={`ai__clear ${holding ? "is-held" : ""}`}
-              onPointerDown={press}
-              onPointerUp={release}
-              onPointerLeave={release}
-              onKeyDown={key(press)}
-              onKeyUp={release}
-              onBlur={release}
-              onContextMenu={(e) => e.preventDefault()}
+              className="ai__clear"
+              onClick={() => {
+                setLog([first.current]);
+                if (boxRef.current) boxRef.current.focus({ preventScroll: true }); // the button goes with the words
+              }}
             >
-              Hold to clear
+              Clear
             </button>
           )}
         </p>

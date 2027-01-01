@@ -839,12 +839,13 @@
   overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: var(--rd-3);
+  background: var(--surface);
 }
 .adm .wb-seg button {
   min-height: 30px;
   padding: 3px 12px;
   border: 0;
-  background: var(--surface);
+  background: none;
   color: var(--ink-2);
   font: inherit;
   font-size: var(--t-small);

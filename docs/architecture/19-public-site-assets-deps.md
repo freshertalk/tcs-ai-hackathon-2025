@@ -56,6 +56,11 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > lazy and responsive images, safe-area insets, an installable manifest. Not taken: dark mode (the owner asked for a white
 > page), parallax, marquee, text reveals, confetti and the like ("too much animations which are not required").
 
+> **1 Jan 2027 (IST), Phase 2 of the design plan: four of these went.** The magnetic controls (`useMagnet`) and the spotlight on
+> cards moved things for no reason a visitor has; "hold to clear" made a small thing slow (it is one press, **Clear**, and the
+> cursor goes to the field); and the search no longer takes Ctrl+K, Cmd+K or `/`, which are the browser's own. The glass in the
+> bar and the field in the phone's menu work as before. The marker of the lit tab takes 0.3 s (it was 0.38 s).
+
 ## 1. Purpose
 
 This area is everything a visitor to `https://vinaytiwari.org/` sees *before* signing in, plus the machinery that

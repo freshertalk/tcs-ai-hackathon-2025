@@ -23,7 +23,7 @@
    the page keeps a screen's height until its content is there, so what stands under it starts below the fold */
 .adm .adm-main,
 .adm .tm .an__grid--one > .an__main:not(:has(.dkp)) {
-  min-height: calc(100dvh - var(--tm-top, 65px));
+  min-height: calc(100dvh - var(--tm-top, 65px) - var(--sl-band, 0px));
 }
 
 /* ------------------------------------------------------------------ long pages: what is far away is not drawn yet */
@@ -55,6 +55,24 @@
   /* what opens in place comes from the edge it belongs to */
   .adm .sn-open {
     transition: opacity var(--mo-2) var(--mo-ease), translate var(--mo-2) var(--mo-ease);
+  }
+  /* the filled button of a row of choices, while it slides to the one you pressed (motion/flow.js slideTabs) */
+  .adm [data-sliding] {
+    isolation: isolate;
+  }
+  .adm [data-sliding] > * {
+    position: relative;
+    z-index: 1;
+  }
+  .adm [data-sliding] > [data-slides] {
+    z-index: auto;
+  }
+  .adm [data-sliding] > [data-slides]::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    content: "";
   }
   @starting-style {
     .adm .sn-open {

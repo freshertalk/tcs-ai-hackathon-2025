@@ -1,5 +1,5 @@
 // src/hooks/useFeel.js
-// Two small touches of the public page (2 Jan 2027, the owner's list of interactions). Both are off for a visitor who asks for
+// The small touches of the public page (2 Jan 2027, the owner's list of interactions). They are off for a visitor who asks for
 // less motion, and neither changes what a control does.
 import { useEffect, useLayoutEffect } from "react";
 
@@ -68,50 +68,6 @@ export function useCount(ref) {
     return () => {
       window.cancelAnimationFrame(raf);
       rows.forEach((r) => (r.el.textContent = r.full));
-    };
-  }, [ref]);
-}
-
-const PULL = ".nav__link, .nav__end .cicon, .nav__find button, .hero__go .go, .totop";
-const REACH = 22; // pixels around a control in which it leans to the pointer
-const MOST = 5; // and how far it leans
-
-/** Magnetic controls: with a mouse, a link or button near the pointer leans a few pixels towards it, and goes back when it leaves. */
-export function useMagnet(ref) {
-  useEffect(() => {
-    const root = ref.current;
-    if (!root || calm() || typeof window.matchMedia !== "function" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return undefined;
-    let held = null;
-    const rest = () => {
-      if (held) held.style.transform = "";
-      held = null;
-    };
-    const move = (e) => {
-      // spotlight hover: a card knows where the pointer is on it, and page.css draws a soft light there
-      const card = e.target.closest ? e.target.closest(".tile, .card, .faq") : null;
-      if (card) {
-        const c = card.getBoundingClientRect();
-        card.style.setProperty("--mx", `${Math.round(e.clientX - c.left)}px`);
-        card.style.setProperty("--my", `${Math.round(e.clientY - c.top)}px`);
-      }
-      const el = e.target.closest ? e.target.closest(PULL) : null;
-      if (el !== held) rest();
-      if (!el || el.disabled) return;
-      const r = el.getBoundingClientRect();
-      const x = e.clientX - (r.left + r.width / 2);
-      const y = e.clientY - (r.top + r.height / 2);
-      if (Math.abs(x) > r.width / 2 + REACH || Math.abs(y) > r.height / 2 + REACH) return rest();
-      held = el;
-      el.style.transition = "transform 0.25s var(--calm)";
-      el.style.transform = `translate(${Math.max(-MOST, Math.min(MOST, x * 0.25)).toFixed(1)}px, ${Math.max(-MOST, Math.min(MOST, y * 0.25)).toFixed(1)}px)`;
-      return undefined;
-    };
-    root.addEventListener("pointermove", move, { passive: true });
-    root.addEventListener("pointerleave", rest);
-    return () => {
-      root.removeEventListener("pointermove", move);
-      root.removeEventListener("pointerleave", rest);
-      rest();
     };
   }, [ref]);
 }

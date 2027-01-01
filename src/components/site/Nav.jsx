@@ -83,19 +83,6 @@ export default function Nav({
   const place = (id) => links.findIndex((l) => l.id === id);
   const lit = tabs && tabs.length ? ([...tabs].reverse().find((t) => place(t.id) <= Math.max(0, place(active))) || tabs[0]).id : "";
 
-  // the search by key, as a command palette opens: Ctrl+K or Cmd+K anywhere, or "/" outside a field
-  useEffect(() => {
-    if (!onSearch) return undefined;
-    const key = (e) => {
-      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable;
-      if (!((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing))) return;
-      e.preventDefault();
-      setFinding(true);
-      if (findRef.current) findRef.current.focus();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onSearch]);
   useGlide(linksRef, active);
   useGlide(tabsRef, lit);
   const find = (e) => {
@@ -153,7 +140,6 @@ export default function Nav({
                   maxLength={300}
                   placeholder="Ask or search"
                   aria-label="Ask or search this page"
-                  aria-keyshortcuts="Control+K Meta+K /"
                   tabIndex={finding ? 0 : -1}
                   onKeyDown={(e) => e.key === "Escape" && setFinding(false)}
                   onBlur={(e) => !e.target.value && setFinding(false)}

@@ -31,3 +31,15 @@ which no page showed, is no longer asked for.
 - Buttons are 24 px or more to press (the "i" keeps its 16 px circle); the daily squares of the Journal stay small, and the
   month above them gives the same days as large buttons.
 - On the public page controls are 44 px high; the rows that slide on a phone are reached with Tab (`useSlide` in `hooks/useFeel.js`).
+
+## Navigation and small movements (Phase 2)
+
+- **The mark of a chosen tab slides** (`src/admin/motion/flow.js` `slideTabs`, one listener for every row). It did this for
+  underlined tabs; it now does it for the phone's bottom bar and for segmented controls, where the fill travels behind the
+  words. A row is one track when its other buttons have no ground of their own; loose chips light by themselves. 240 ms, by
+  `transform`; a press on the way starts from where the mark is; off with "reduce motion" and with Customize's motion switch.
+- **Arrow keys in a row of tabs** (`arrowTabs`): left, right, Home and End move the focus; Enter or Space opens. Moving past a tab
+  reads nothing from the server.
+- **The bar on a phone or tablet stands shorter as the page moves** (`stock/terminal/shubh.css`): the line शुभ लाभ goes with the page,
+  and the brand, the Trading pill, the day's P&L, the alerts and your photo stay. It is a negative `top` on a sticky bar, so there is
+  no script, nothing to time and nothing that jumps. `--tm-top` is what stays on screen; `--sl-band` is what goes.
