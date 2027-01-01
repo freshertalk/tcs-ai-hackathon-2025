@@ -1812,13 +1812,13 @@ class RiskGuardian extends EventEmitter {
    */
   async _standIn(/** @type {Tracker} */ tr, /** @type {Pos} */ pos, /** @type {CopyRow[]} */ orders, /** @type {Env} */ env) {
     const w = tr.pulled;
-    if (!w || w.tried === tr.exitRetryAt || !(Number(w.trigger) > 0) || tr.exitUnsure || this._handFor(tr.key, env.now)) return;
+    if (!w || env.now < (tr.standAt || 0) || !(Number(w.trigger) > 0) || tr.exitUnsure || this._handFor(tr.key, env.now)) return;
     const side = pos.quantity > 0 ? "SELL" : "BUY";
     if (!(side === "SELL" ? Number(w.trigger) < Number(tr.last) : Number(w.trigger) > Number(tr.last))) return; // the price is past it already
     if (orders.some((o) => PL.LIVE.has(o.status) && !(env.cancelled && env.cancelled.has(String(o.id))) && PL.pendingOf(o) > 0 && o.side === side && o.exchange === tr.exchange && o.symbol === tr.symbol && o.product === tr.product)) return;
-    tr.pulled = { ...w, tried: tr.exitRetryAt }; // one try for each refusal
     /** @type {Act} */ const a = { kind: "place", side, type: w.type, quantity: tr.slice > 0 ? Math.min(tr.slice, Math.abs(pos.quantity)) : Math.abs(pos.quantity), trigger: w.trigger, price: w.price, why: "the exit was refused: the stop stands again until the next try" };
     const r = await this._do(tr, a, env);
+    if (!r.ok && !r.held) tr.standAt = env.now + 60000; // refused too, as all orders are (an address not allowed): not asked beside every try
     if (r.ok) {
       tr.pulled = null;
       tr.mem = PL.settle(tr.mem, a, { ok: true, orderId: r.orderId || "", now: env.now });
@@ -2796,7 +2796,7 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["defaults"]>} StateDefaults */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["health"]>} StateHealth */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_overlay"]>>[number]} OverlayRow */
-/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, pulled?: { type: string, trigger: number, price: number, tried?: number } | null, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number, exitIds?: string[], exitWhy?: string, exitHow?: Record<string, string>, exitFailAt?: number, bookDue?: { qty: number } | null }} Tracker */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, pulled?: { type: string, trigger: number, price: number } | null, standAt?: number, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number, exitIds?: string[], exitWhy?: string, exitHow?: Record<string, string>, exitFailAt?: number, bookDue?: { qty: number } | null }} Tracker */
 /** @typedef {import("./trail").State} State */
 /** @typedef {import("./plan").Memory} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger?: number, side?: string, known?: string[] }} Unsure */
