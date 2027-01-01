@@ -27,6 +27,7 @@ import ChatTrade from "../chattrade/ChatTrade";
 // 11 Dec 2026: one chat for the analyst and the order desk — a command typed here gets its card in this thread
 import { DeskTurn, DeskWorking, TradePill, rememberOffer, useTradeSide } from "./TradeSide";
 import { QUICK, TRADE_PROMPTS, deskLine, mergeThread } from "./thread";
+import { AiOff } from "../AiMaster";
 
 /**
  * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50 and Bank Nifty with their change, nothing more (1 Jan 2027,
@@ -2389,6 +2390,7 @@ export default function TradeAI() {
                 </h1>
                 <p className="tai-welcome__sub">{temp ? "Private chat — not saved in your chats, deleted when you leave it." : isOwner ? "Ask, or give an order. Nothing is sent before your Confirm." : "Ask about a stock, the market or a level."}</p>
                 {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
+                <AiOff className="tai-aioff">The AI is off: answers use the desk’s own figures, and typed orders are not read.</AiOff>
                 <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} quick={isOwner ? QUICK : null} onPress={pressDesk} pill={isOwner ? <TradePill status={tside.status} /> : null} lang={vlang} onLang={setVlang} ph={isOwner ? "Ask, or type an order: “buy 10 SBIN”, “SBIN ka SL 795 laga do”" : ""} />
                 <section className="tai-sugg" aria-label="Suggested questions">
                   <header>
@@ -2457,6 +2459,7 @@ export default function TradeAI() {
                 </button>
               )}
               {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
+              <AiOff className="tai-aioff">The AI is off: answers use the desk’s own figures, and typed orders are not read.</AiOff>
               <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} quick={isOwner ? QUICK : null} onPress={pressDesk} pill={isOwner ? <TradePill status={tside.status} /> : null} lang={vlang} onLang={setVlang} ph={isOwner ? "Ask, or type an order: “buy 10 SBIN”, “SBIN ka SL 795 laga do”" : ""} />
               <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}{isOwner ? "TradeAI can be wrong: a second opinion, not advice. Nothing is sent before your Confirm." : "TradeAI can be wrong and never places orders: a second opinion, not advice."}</p>
             </div>

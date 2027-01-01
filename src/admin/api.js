@@ -98,6 +98,14 @@ async function takeEarly(path) {
 // two parts of a page asking the same thing at the same moment share one request; a change made meanwhile ends the sharing
 const asking = new Map();
 
+// 1 Jan 2027: has somebody used this page in the last minute? It goes with each request, so that the owner's AI switch turns itself off
+// when nobody is there (server/ai/master.js). A page left open asks the server by itself all day; that alone is not use.
+let used = 0;
+const use = () => {
+  used = Date.now();
+};
+if (typeof window !== "undefined") ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach((e) => window.addEventListener(e, use, { passive: true, capture: true }));
+
 async function send(path, method, body, key = "") {
   await acquire();
   let freed = false;
@@ -119,6 +127,7 @@ async function send(path, method, body, key = "") {
       headers: {
         Accept: "application/json",
         "X-Requested-With": "vpt",
+        ...(Date.now() - used < 60000 ? { "X-Active": "1" } : {}),
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(key ? { "Idempotency-Key": key } : {}),
       },

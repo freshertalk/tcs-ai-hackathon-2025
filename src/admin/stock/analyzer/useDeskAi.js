@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { useAiStatus } from "../../aiStatus";
+import { loadAiStatus, useAiStatus } from "../../aiStatus";
 import { heldIn } from "../trade/HeldHere";
 import { useLiveBook } from "../trade/liveBook";
 import { openPnlPct } from "../trade/positionMath";
@@ -58,6 +58,17 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
   // a company, model or key change made on the AI page: read the view again (no reset, no tokens)
   const aiNow = useAiStatus();
   const aiVer = aiNow ? `${aiNow.version}|${aiNow.provider}|${aiNow.model}|${aiNow.configured}` : "";
+  // the AI switch of the AI page stands over the stock's own: OFF, no stock can be ON, and each waits for its own press again after it
+  const masterOff = Boolean(aiNow && aiNow.master && !aiNow.master.on);
+  useEffect(() => {
+    if (!masterOff) return;
+    try {
+      window.sessionStorage.removeItem(KEY);
+    } catch (_) {
+      /* private mode */
+    }
+    setOn(false);
+  }, [masterOff, symbol]);
   const seenVer = useRef("");
   useEffect(() => {
     if (!aiVer) return;
@@ -115,7 +126,8 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
         })
         .catch((e) => {
           if (mine !== r.current) return;
-          if (["cap_reached", "daily_limit", "not_configured", "not_asked", "no_credit", "bad_key", "forbidden", "bad_model"].includes(e.code)) r.current.stopped = true; // until it is switched on again
+          if (e.code === "ai_off") loadAiStatus(true).catch(() => {});
+          if (["ai_off", "cap_reached", "daily_limit", "not_configured", "not_asked", "no_credit", "bad_key", "forbidden", "bad_model"].includes(e.code)) r.current.stopped = true; // until it is switched on again
           // an error is not a reason to ask faster: 30 seconds, 2 minutes, 5 minutes, then only on a press (the server has asked the model again by itself)
           r.current.failed = (r.current.failed || 0) + 1;
           r.current.nextAt = Date.now() + [30, 120, 300][Math.min(r.current.failed, 3) - 1] * 1000;
@@ -244,5 +256,5 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
   }, [ask]);
   const ageMs = readAgeMs(view, r.current.fetchedAt, Date.now());
 
-  return { view, on, toggle, askNow, busy, note, live, ageMs, pos };
+  return { view, on: on && !masterOff, masterOff, toggle, askNow, busy, note, live, ageMs, pos };
 }

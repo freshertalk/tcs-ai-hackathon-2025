@@ -23,6 +23,13 @@ test("OFF: one line, a switch and the description, and no answer asked for", () 
   expect(c.toggle).toHaveBeenCalledTimes(1);
 });
 
+test("the AI switch of the AI page is off: no stock can be switched on here, and the way to it is shown", () => {
+  render(<DeskAi symbol="SBIN" co={co({ masterOff: true })} px={800} />);
+  expect(screen.queryByRole("switch", { name: "Desk AI" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Turn on the AI" }).getAttribute("href")).toMatch(/\/ai$/);
+  expect(screen.getByText(/the AI switch on the AI page is off/)).toBeTruthy();
+});
+
 test("ON with a position in trouble: the urgent word, the advice, and the exit box for that position", () => {
   const trade = { enabled: true, connected: true, openExit: jest.fn(), openTicket: jest.fn() };
   render(

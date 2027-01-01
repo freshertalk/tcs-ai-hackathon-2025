@@ -141,7 +141,7 @@ function Plan({ p, symbol, held, last }) {
 }
 
 export default function DeskAi({ symbol, co, px }) {
-  const { view, on, toggle, askNow, busy, note, live, ageMs, pos } = co;
+  const { view, on, masterOff, toggle, askNow, busy, note, live, ageMs, pos } = co;
   const who = view && view.deskModel;
   const r = view && view.reads[0] ? view.reads[0] : null;
   const full = view && view.full;
@@ -170,12 +170,18 @@ export default function DeskAi({ symbol, co, px }) {
               ? note.text || "Reading…"
               : !who
                 ? "no AI key is saved"
-                : on
+                : masterOff
+                  ? "off · the AI switch on the AI page is off"
+                  : on
                   ? `${who.name} · ${busy ? "reading the stock…" : live ? "watching this stock" : "starts when the market is open and Zerodha is connected"}`
                   : "off · the Desk works on its own engines"}
           </small>
         </p>
-        {view && !who ? (
+        {view && who && masterOff ? (
+          <a className="adm-btn adm-btn--ghost adm-btn--sm" href={adminPath("/ai")}>
+            Turn on the AI
+          </a>
+        ) : view && !who ? (
           <a className="adm-btn adm-btn--ghost adm-btn--sm" href={adminPath("/ai")}>
             Set up
           </a>

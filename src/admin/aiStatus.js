@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { onTopics } from "./live";
 
 // One shared copy of the AI settings (company, model, whether a key is saved) for every page.
 //
@@ -29,7 +30,7 @@ function emit() {
 /** Set the shared copy (from a settings answer) and tell everyone, here and in other tabs. */
 export function publishAiStatus(d, { broadcast = true } = {}) {
   if (!d || typeof d !== "object" || !("configured" in d)) return;
-  const changed = !state || state.version !== d.version || state.provider !== d.provider || state.model !== d.model || state.configured !== d.configured;
+  const changed = !state || state.version !== d.version || state.provider !== d.provider || state.model !== d.model || state.configured !== d.configured || Boolean(state.master && state.master.on) !== Boolean(d.master && d.master.on);
   state = d;
   loadedAt = Date.now();
   emit();
@@ -68,7 +69,9 @@ export function useAiStatus() {
       if (document.visibilityState === "visible" && Date.now() - loadedAt > 60000) loadAiStatus(true).catch(() => {});
     };
     document.addEventListener("visibilitychange", back);
+    const off = onTopics(["ai"], () => loadAiStatus(true).catch(() => {})); // the AI switch turned itself off, say
     return () => {
+      off();
       subs.delete(set);
       document.removeEventListener("visibilitychange", back);
     };

@@ -33,7 +33,7 @@ function choicesOf(/** @type {Ai} */ ai) {
     .map((pid) => ({ id: pid, name: nameOf(pid), free: isFree(pid), model: first && pid === first.provider ? first.model : ai._modelOf(pid), models: ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) }));
   const lead = (first && companies.find((c) => c.id === first.provider)) || null;
   const guard = ai.guard;
-  const auto = Boolean(lead && (lead.free ? !guard || guard.freeOk() : guard && guard.autoAllowed()));
+  const auto = Boolean(lead && !(ai.master && !ai.master.allows()) && (lead.free ? !guard || guard.freeOk() : guard && guard.autoAllowed()));
   return { ready: companies.length > 0, lead: lead && { id: lead.id, name: lead.name, model: lead.model, free: lead.free }, auto, companies, setup: SETUP };
 }
 
@@ -56,6 +56,7 @@ async function askLead(/** @type {Ai} */ ai, /** @type {{ provider?: string, mod
     } catch (err) {
       if (typeof ai.noteFailure === "function") ai.noteFailure(spec, err);
       if (!failed) failed = { provider: spec.provider, err }; // the default model's own reason is the one shown
+      if (err && err.code === "ai_off") throw err; // the owner's AI switch (ai/master.js)
       if (err && err.code === "not_asked") break; // the credit guard: no other model may be asked either
     }
   }

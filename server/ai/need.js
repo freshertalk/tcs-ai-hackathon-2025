@@ -122,6 +122,7 @@ class NeedGate {
     this.onTrip = onTrip;
     this.now = now;
     this.log = log;
+    this.off = () => false; // () => boolean: is the owner's AI switch OFF? (ai/master.js; set by the app)
     this._rec = null;
     this._open = 0; // automatic requests in flight: the spend guard lets "need" through only while this is above zero
     /** @type {Map<string, { at: number, key: string }>} */ this._last = new Map(); // "kind|symbol" -> { at, key }
@@ -204,6 +205,7 @@ class NeedGate {
     const now = this.now();
     if (!s.on) return { ok: false, why: "Need-based AI is switched off." };
     if (!this.modelOk()) return { ok: false, why: "No AI model is set up." };
+    if (this.off()) return { ok: false, why: "The AI switch is off." };
     if (r.breaker.tripped) return { ok: false, why: `Stopped by the breaker: ${r.breaker.why} Press Resume to start it again.` };
     const paid = r.day.items.filter((/** @type {NoteOut} */ i) => i.auto && !i.free);
     if (num(s.limitCalls) && paid.length >= s.limitCalls) return { ok: false, why: `Your limit of ${s.limitCalls} automatic requests a day is reached.` };

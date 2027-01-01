@@ -33,6 +33,7 @@ const { TradeAI } = require("./tradeai");
 const { SocialAI } = require("./social");
 const { ExitAdvisor } = require("./exitadvisor");
 const { SpendGuard } = require("./spend");
+const { AiMaster } = require("./master");
 const { SharedResearch } = require("./shared");
 const { IndexForecaster } = require("./indexai");
 const { PicksReviewer } = require("./picksai");
@@ -330,6 +331,9 @@ class AiService {
     // A FREE default model costs no credit, so the guard lets it run on its own (while the owner's switch is on)
     this.guard.freeOk = () => this.freeAutoOn();
     this.guard.leadFree = () => isFree(this._provider()) && Boolean(this._key(this._provider()));
+    // the owner's AI switch over every trading feature (ai/master.js); held only once the app turns it on
+    this.master = new AiMaster({ docs: this.docs, now, log });
+    this.guard.off = () => !this.master.allows();
     /** @type {Map<string, number>} */ this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
     this.playbook = new Playbook({ docs: this.docs });
     this.journal = new Journal({ docs: this.docs });
@@ -691,6 +695,7 @@ class AiService {
       chain: this.modelChain().map((m) => ({ provider: m.provider, model: m.model, name: m.name, company: m.company, free: Boolean(m.free), cooling: this._cooling(m) })),
       fallbackProvider: this.paidFallbackId(),
       freeAuto: this.freeAutoOn(),
+      master: this.master.status(),
       lastTest: this._testOf(pid),
       stats: summarize(this.journal.all().filter((e) => e.source === "kite")),
       byModel: summarizeByModel(this.journal.all().filter((e) => e.source === "kite")),
@@ -805,7 +810,7 @@ class AiService {
         } catch (err) {
           self.noteFailure(spec, err);
           errors.push(err);
-          if (err && err.code === "not_asked") break; // the credit guard: no other model may be asked either
+          if (err && (err.code === "not_asked" || err.code === "ai_off")) break; // the credit guard: no other model may be asked either
           if (self.log && self.log.log && spec === leadSpec) self.log.log(`[ai] ${spec.model} could not answer (${err && err.code ? err.code : "error"}); trying the fallback`);
         }
       }

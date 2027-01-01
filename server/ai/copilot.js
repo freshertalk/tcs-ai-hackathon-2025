@@ -311,6 +311,7 @@ class Copilot {
   async read(/** @type {string} */ symbol, /** @type {{ reason?: string, event?: string, desk?: boolean, mine?: boolean }} */ { reason = "manual", event = "", desk = false, mine = true } = {}) {
     const why = Object.prototype.hasOwnProperty.call(REASONS, reason) ? reason : "manual";
     const s = this.settings();
+    if (this.ai.master) this.ai.master.check(); // the owner's AI switch
     // fails here, before any data is fetched, when no key is set
     if (desk && !this._deskModel()) throw new AiError("No key is saved for the default AI model. Add it on the AI page.", "not_configured", 409);
     const client = desk ? null : this.ai._client(s.model || undefined);
@@ -334,6 +335,7 @@ class Copilot {
     const desk = !client; // Desk AI: the whole dossier and the open position, asked of the AI Engine's default model
     const pos = desk && mine && this.desk.position ? await this.desk.position(symbol).catch(() => null) : null;
     const heldKey = pos ? pos.key : "";
+    if (pos && this.ai.master) this.ai.master.touch(); // a held stock is being watched: the AI switch stays as it is (ai/master.js)
     const gapSec = why === "manual" || (desk && (why === "position" || why === "switched-on")) ? MANUAL_GAP_SEC : pos ? Math.min(s.minGapSec, D.HELD_GAP_SEC) : s.minGapSec;
     if (prev && now - Date.parse(prev.at) < gapSec * 1000) {
       return { ...this._view(state, symbol, mine), skipped: "too-soon", waitSec: Math.ceil((gapSec * 1000 - (now - Date.parse(prev.at))) / 1000) };

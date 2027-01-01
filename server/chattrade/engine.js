@@ -753,10 +753,11 @@ class ChatTrade {
           c.status = "withdrawn";
           this._saveCard(c);
         }
-        this._health.fails.push(this.now());
+        const off = Boolean(err && err.code === "ai_off"); // the owner's AI switch (ai/master.js): not a failure of the model
+        if (!off) this._health.fails.push(this.now());
         this._health.lastError = err && err.message ? err.message : String(err);
         const why = err instanceof TurnError ? err.message : err && err.message ? err.message : "The model failed.";
-        const reply = this._say(chat, "server", `The model did not answer (${why}). Chat ordering is paused for this message and nothing was prepared; it never guesses on its own. Try again in a moment, or use the manual order panel.`, { error: (err && err.code) || "model_failed", link: PANEL });
+        const reply = this._say(chat, "server", off ? "The AI is switched off, so typed orders are not read and nothing was prepared. Turn it on with the AI switch on the AI page, or use the manual order panel: buttons, stops and exits need no AI." : `The model did not answer (${why}). Chat ordering is paused for this message and nothing was prepared; it never guesses on its own. Try again in a moment, or use the manual order panel.`, { error: (err && err.code) || "model_failed", link: PANEL });
         this._audit("model_failed", { chatId: chat.id, error: why, code: (err && err.code) || "" }, by);
         this._saveChat(chat);
         this.publish();

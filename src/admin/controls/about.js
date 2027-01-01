@@ -162,6 +162,18 @@ export const ABOUT = {
     ],
     use: "Raise it on a day when you follow many stocks with Desk AI ON. It stays as you set it, every day, until you change it here.",
   },
+  "ai-master": {
+    what: "One switch over every AI feature of DrishtiAI that trades, researches or reviews: Desk AI, TradeAI, Research, the reviews, the news and the 7:30 AM analysis.",
+    why: "So that AI credit is used only while you are here and working, and never because something was left on.",
+    lines: [
+      ["When ON", "The AI answers where you ask it. Only now can Desk AI be switched on for a stock."],
+      ["When OFF", "No AI company is asked anything, free or paid. TradeAI answers from the desk's own figures only and does not read typed orders. Prices, levels, forecasts, alerts, trailing stops, buttons and exits need no AI and go on as always."],
+      ["It turns itself off", "At 3:35 PM on a trading day, at midnight, when Zerodha stays disconnected for five minutes, and after 30 minutes in which you did nothing here. Weekends and market holidays therefore begin with it off."],
+      ["A stock you hold", "While Desk AI is ON for a stock with an open position and its page is open, that counts as activity, so the position stays watched."],
+      ["Not covered", "Kundali and names, Loans, Vinaypedia and the Academy are not trading and keep their own AI settings."],
+    ],
+    use: "Turn it ON when you start your day, then switch Desk AI on for the stock you want. You can also turn it ON after 3:35 PM or on a holiday; it goes off again when you leave.",
+  },
   "desk-ai": {
     what: "An AI that reads everything the Desk holds on the one stock you have open, and keeps watching it while you look. It uses the company and model set as default on the AI page, and no other: if that model fails, it is asked again, and if it still fails the reason is shown.",
     why: "The Desk's own engines measure; they do not weigh one thing against another in words. This gives you a second opinion at the moment you decide, without changing anything the Desk does by itself.",

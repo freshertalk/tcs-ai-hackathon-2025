@@ -149,6 +149,18 @@
   background: var(--up-bright);
   box-shadow: 0 0 0 3px var(--up-bg);
 }
+.tm-ending,
+.tm-ending.tm-ending b {
+  font-weight: 700;
+  color: var(--down);
+}
+.tm-pill.tm-ending {
+  border-color: var(--down);
+}
+.tm-pill.tm-ending i {
+  background: var(--down);
+  box-shadow: none;
+}
 .tm-pill--pre-open i,
 .tm-pill--warn i {
   background: var(--warn);

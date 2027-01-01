@@ -42,3 +42,15 @@ test("on a trading day it goes by the clock", async () => {
   });
   expect(screen.getByTestId("clock").textContent).toBe("open|");
 });
+
+test("the close is near from 3:10 PM of a session, and not before, after the close, or on a holiday", () => {
+  const Near = () => <p data-testid="near">{String(Boolean(useClock().ending))}</p>;
+  jest.useFakeTimers();
+  api.mockImplementation(() => new Promise(() => {}));
+  for (const [at, want] of [["2026-11-25T15:09", "false"], ["2026-11-25T15:10", "true"], ["2026-11-25T15:29", "true"], ["2026-11-25T15:30", "false"], ["2026-11-28T15:15", "false"]]) {
+    jest.setSystemTime(ist(at));
+    const { unmount } = render(<Near />);
+    expect([at, screen.getByTestId("near").textContent]).toEqual([at, want]);
+    unmount();
+  }
+});

@@ -44,6 +44,7 @@ function askCalendar(force = false) {
     .catch(() => {});
 }
 
+const ENDING = 15 * 60 + 10; // from 3:10 PM the clock of an open market is red and bold: the close is near (1 Jan 2027, the owner)
 function istNow() {
   // NSE's time, not this computer's (clock/exchangeClock.js: measured against the server's time-server-checked clock)
   const d = new Date(exchangeNow() + IST);
@@ -58,9 +59,9 @@ function istNow() {
   if (cal && cal.trading && cal.special) {
     const sOpen = m >= 9 * 60 + 15 && m < 15 * 60 + 30;
     const sPre = m >= 9 * 60 && m < 9 * 60 + 15;
-    return { time, state: sOpen ? "open" : sPre ? "pre-open" : "closed", special: cal.special };
+    return { time, state: sOpen ? "open" : sPre ? "pre-open" : "closed", special: cal.special, ending: sOpen && m >= ENDING };
   }
-  return { time, state: open ? "open" : pre ? "pre-open" : "closed" };
+  return { time, state: open ? "open" : pre ? "pre-open" : "closed", ending: open && m >= ENDING };
 }
 
 export function useClock() {
@@ -259,8 +260,8 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
       <div className="tm-status">
         <LiveBadge />
         <span
-          className={`tm-pill tm-pill--clock tm-pill--${clock.state}`}
-          data-tip={`NSE’s session (9:15 AM – 3:30 PM IST) by NSE’s trading calendar: weekends and NSE’s own holiday list are counted.${clock.holiday ? ` Today is a market holiday: ${clock.holiday}.` : ""}${clock.special ? ` Today: ${clock.special}.` : ""} The clock is NSE’s time (IST), kept in step with India’s time servers${clockStatus().synced && clockStatus().accuracy != null ? ` to within ±${clockStatus().accuracy} ms` : ""}, not this computer’s. The full list and the next trading day are on the Calendar and on /vdesk.`}
+          className={`tm-pill tm-pill--clock tm-pill--${clock.state}${clock.ending ? " tm-ending" : ""}`}
+          data-tip={`${clock.ending ? "The market closes at 3:30 PM. " : ""}NSE’s session (9:15 AM – 3:30 PM IST) by NSE’s trading calendar: weekends and NSE’s own holiday list are counted.${clock.holiday ? ` Today is a market holiday: ${clock.holiday}.` : ""}${clock.special ? ` Today: ${clock.special}.` : ""} The clock is NSE’s time (IST), kept in step with India’s time servers${clockStatus().synced && clockStatus().accuracy != null ? ` to within ±${clockStatus().accuracy} ms` : ""}, not this computer’s. The full list and the next trading day are on the Calendar and on /vdesk.`}
         >
           <i aria-hidden="true" />
           <span className="tm-x">NSE </span>

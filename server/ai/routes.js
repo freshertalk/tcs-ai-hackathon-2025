@@ -71,6 +71,13 @@ function mountAi(/** @type {Application} */ app, /** @type {MountAiArgs} */ { ai
     return ai.copilot.read(symbolOf(req), { reason: String(b.reason || "manual"), event: String(b.event || ""), desk: b.desk === true, mine: isSuper(req) });
   }));
 
+  // the AI switch (ai/master.js): its state comes with /api/admin/ai/status
+  app.put("/api/admin/ai/master", requireSuper, limiter(60, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => {
+    if (!req.body || typeof req.body.on !== "boolean") throw new AiError("Say on or off.", "invalid", 400);
+    ai.master.set(req.body.on);
+    return ai.status();
+  }));
+
   // "why is it moving?": the stored news check for free, or a new one (web search + tokens)
   app.get("/api/admin/ai/news/:symbol", requireAdmin, wrap(async (/** @type {Req} */ req) => {
     const s = symbolOf(req);

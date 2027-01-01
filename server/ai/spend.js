@@ -75,6 +75,7 @@ class SpendGuard {
     /** @type {(() => void) | null} */
     this.onAsk = null; // () => void: a new or changed ask (the app tells every open page)
     this.freeOk = () => false; // () => boolean: may free-model requests run on their own? (set by AiService from the owner's switch)
+    this.off = () => false; // () => boolean: is the owner's AI switch OFF? Then nothing automatic starts or asks to (ai/master.js)
     this.leadFree = () => false; // () => boolean: is the default model a free one, with its key saved? (set by AiService)
   }
 
@@ -84,6 +85,7 @@ class SpendGuard {
    * `later` — by default `run` — is called as a click). @returns run()'s result, or null when it became an ask
    */
   async wants(/** @type {{ key: string, feature: string, why?: string, page?: string }} */ { key, feature, why = "", page = "" }, /** @type {() => Promise<unknown>} */ run, /** @type {() => unknown} */ later = run) {
+    if (this.off()) return null;
     if (this.allowed().ok || this.freeLead()) return run();
     this.ask({ key, feature, why, page, run: later });
     return null;
@@ -175,12 +177,12 @@ class SpendGuard {
   }
   /** The owner's choice: may the AI run without a click? Off unless they turned it on. */
   autoAllowed() {
-    return !this.enforce || Boolean(this._load().auto) || this.freeLead();
+    return !this.off() && (!this.enforce || Boolean(this._load().auto) || this.freeLead());
   }
   /** The default model is free and may run on its own: automatic work may start (a paid fallback step inside it still needs a click). */
   freeLead() {
     try {
-      return Boolean(this.freeOk() && this.leadFree());
+      return Boolean(!this.off() && this.freeOk() && this.leadFree());
     } catch (_) {
       return false;
     }

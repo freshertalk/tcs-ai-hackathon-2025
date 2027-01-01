@@ -1439,7 +1439,7 @@ class TradeAI {
     if (tried.some((t) => t.ok && !t.cached)) for (let i = 0; i < Math.max(1, asked); i += 1) this._countPaid();
     const usage = { input: (r.usage ? r.usage.input : 0) + ag.usage.input + ((reading && reading.usage && reading.usage.input) || 0), output: (r.usage ? r.usage.output : 0) + ag.usage.output + ((reading && reading.usage && reading.usage.output) || 0) };
     const st = this.settings();
-    const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
+    const why = this.ai.master && !this.ai.master.allows() ? "The AI is switched off" : models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
     const ai = r.data ? grounded(r.data, problems, ctx, wrong, !one) : this.fallbackAnswer(q, data, why);
     // a slow answer is held against the price as it is now (server/ai/arrival.js)
     const late = r.data && lastOf && (plan.named || plan.symbols).length === 1 ? await onArrival(this.ai, { symbol: s0, askedAt, last: lastOf }) : null;

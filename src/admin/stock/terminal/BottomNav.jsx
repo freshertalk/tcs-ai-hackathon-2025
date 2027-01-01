@@ -110,7 +110,7 @@ function MoreSheet({ title = "More", rest, view, onView, theme, onTheme, onAlert
         <ul className="tm-sheet__status">
           <li>
             <i className={`is-${clock.state === "open" ? "ok" : clock.state === "pre-open" ? "warn" : "off"}`} aria-hidden="true" />
-            <span>
+            <span className={clock.ending ? "tm-ending" : undefined}>
               NSE {clock.holiday ? `holiday (${clock.holiday})` : clock.state} · <b>{clock.time}</b> IST
             </span>
           </li>

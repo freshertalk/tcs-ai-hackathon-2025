@@ -291,6 +291,7 @@ class WhatsAppService {
       if (!this._load().enabled) continue;
       const text = m.type === "text" && m.text ? String(m.text.body || "") : m.type === "button" && m.button ? String(m.button.text || "") : "";
       // a message from the owner's own number is the owner asking: whatever AI it needs is asked for (AI credit protection, ai/spend.js)
+      if (this.ai && this.ai.master) this.ai.master.touch(); // …and the owner is here (ai/master.js)
       const asked = () => this.handle(text);
       const reply = await (this.ai && this.ai.guard ? this.ai.guard.run({ click: true, by: "the owner, on WhatsApp", route: "WhatsApp message" }, asked) : asked()).catch((err) => `Sorry — that did not work: ${err.message}`);
       if (reply) await this.send(/** @type {string} */ (reply), { kind: "reply" });

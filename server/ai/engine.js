@@ -192,6 +192,8 @@ class Engine {
       const extra = EXTRA.get(system);
       const feat = featureOf(system) || (extra && extra.id) || feature || "other";
       // AI credit protection: a request nobody asked for goes no further (the answer already held, above, is still served)
+      // the owner's AI switch stands before everything (ai/master.js): OFF, no feature of trading asks any company
+      if (this.ai.master && forTrading(feat)) this.ai.master.check();
       if (this.ai.guard) this.ai.guard.check(nameOf(feat), { free: isFree(pid) });
       if (!isFree(pid)) this._withinLimit(feat);
       const id = ++this.seq;
@@ -357,7 +359,7 @@ async function askInTurn(/** @type {{ client: (cfg: Spec, meta?: EngineOpts) => 
       return { r, model: m };
     } catch (err) {
       last = err;
-      if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
+      if (err && (err.code === "not_asked" || err.code === "ai_off" || err.code === "bad_key")) break;
     }
   }
   throw last || Object.assign(new Error("No model to ask."), { code: "not_configured", status: 409 });

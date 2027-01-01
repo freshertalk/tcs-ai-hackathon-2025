@@ -388,6 +388,15 @@ html.tai-lock body {
 .tai-foot > .tai-dim {
   text-align: center;
 }
+.tai-aioff {
+  margin-bottom: 8px;
+  text-align: center;
+  font-size: 13px;
+}
+.tai-aioff a {
+  font-weight: 600;
+  text-decoration: underline;
+}
 .tai-comp {
   position: relative;
   display: grid;

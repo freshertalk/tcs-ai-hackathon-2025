@@ -21,6 +21,19 @@ test("a JSON answer comes back as data, with the header that proves the call cam
   expect(init.credentials).toBe("same-origin");
 });
 
+test("a request says so when somebody has just used the page, and not when the page only reads by itself", async () => {
+  answer({});
+  await api("/api/one");
+  expect(global.fetch.mock.calls[0][1].headers["X-Active"]).toBeUndefined();
+  window.dispatchEvent(new Event("pointerdown"));
+  await api("/api/two");
+  expect(global.fetch.mock.calls[1][1].headers["X-Active"]).toBe("1");
+  const t = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 61000);
+  await api("/api/three");
+  expect(global.fetch.mock.calls[2][1].headers["X-Active"]).toBeUndefined();
+  t.mockRestore();
+});
+
 test("a web page in answer to an API call is an error, not 'nobody is signed in'", async () => {
   // what a static host or a misconfigured nginx sends: the site's own page, with 200
   answer({ type: "text/html; charset=utf-8", body: "<!doctype html><html>…" });

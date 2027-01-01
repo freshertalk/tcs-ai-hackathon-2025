@@ -103,6 +103,7 @@ class MorningAI {
     if (!this.isTradingDay(date) || this.busy) return false;
     const m = istMin(now);
     if (m < FROM || m >= UNTIL) return false;
+    if (this.ai && this.ai.master && !this.ai.master.allows()) return false; // the owner's AI switch is off (ai/master.js)
     return this._doc().mode !== "off" && !this.today();
   }
 

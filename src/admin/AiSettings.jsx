@@ -7,6 +7,8 @@ import { publishAiStatus, useAiStatus, loadAiStatus } from "./aiStatus";
 import AiSpend from "./AiSpend";
 import AiNeed from "./AiNeed";
 import AiUsage from "./AiUsage";
+import AiMaster from "./AiMaster";
+import AiCredit from "./AiCredit";
 import { PageBar, PagePart, usePageTab } from "./ux/PageKit";
 import "./ai.css";
 
@@ -209,6 +211,7 @@ export default function AiSettings() {
         {!s && msg.text && <Alert>{msg.text}</Alert>}
         {s && co && (
           <>
+            <AiMaster />
             <PageBar tabs={PARTS} tab={part} onTab={setPart} tabsLabel="The parts of this page" clock={false} />
             <PagePart id="model" tab={part}>
               <div className="ais-grid">
@@ -395,20 +398,23 @@ export default function AiSettings() {
                   <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
                 </section>
 
-                <details className="ais-card ais-more">
-                  <summary>Getting {co.name === "Moonshot AI" ? "a Moonshot (Kimi)" : /^[AEIO]/.test(co.name) ? `an ${co.name}` : `a ${co.name}`} key</summary>
-                  <ol className="adm-steps">
-                    {co.steps.map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ol>
-                  <p className="ais-note">
-                    <a href={co.consoleUrl} target="_blank" rel="noopener noreferrer">
-                      Open {co.console} ↗
-                    </a>{" "}
-                    Every company bills per token; set a monthly spend limit in its console.
-                  </p>
-                </details>
+                <div className="ais-side">
+                  <AiCredit />
+                  <details className="ais-card ais-more">
+                    <summary>Getting {co.name === "Moonshot AI" ? "a Moonshot (Kimi)" : /^[AEIO]/.test(co.name) ? `an ${co.name}` : `a ${co.name}`} key</summary>
+                    <ol className="adm-steps">
+                      {co.steps.map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ol>
+                    <p className="ais-note">
+                      <a href={co.consoleUrl} target="_blank" rel="noopener noreferrer">
+                        Open {co.console} ↗
+                      </a>{" "}
+                      Every company bills per token; set a monthly spend limit in its console.
+                    </p>
+                  </details>
+                </div>
               </div>
             </PagePart>
             <PagePart id="usage" tab={part}>
