@@ -5,7 +5,7 @@
 // the page to do so. Here the page itself is scrolled, so everything that depends on the real position goes on working: what sticks to
 // the top, links to a section, the scrollbar, the keyboard, find in page, and figures that arrive while the page moves.
 //
-//   · a wheel or a touchpad only. Touch, keys, the scrollbar and every jump the page makes stay the browser's own, and end a glide
+//   · a mouse wheel only. Touch, a touchpad, keys, the scrollbar and every jump the page makes stay the browser's own, and end a glide
 //   · a list that scrolls by itself glides too, and at its end the page takes over as always
 //   · whoever handles the wheel first (a chart's zoom) keeps it; Ctrl (zoom) and sideways turns are left alone
 //   · "reduce motion", or motion off in Customize: not used at all
@@ -15,12 +15,17 @@
 // the place it is going to is itself reached over two or three frames (ONSET), so the speed rises and falls without a step; the
 // page is put on whole pixels of the screen, so text does not shimmer while it moves; and a way to a section takes longer the
 // further it is.
+//
+// A touchpad is the browser's own again (2 Jan 2027, the owner: "page is getting stuck while scrolling"). It sends its own coasting:
+// a flick is some forty turns, large ones first and then small ones. The large ones were taken for a wheel, so the page crept behind
+// the fingers, and leapt at the first small one. Now a run of turns that holds a small one, or turns
+// of uneven size (a wheel's notches are all alike), is left alone until it ends.
 
 const LINE = 16; // pixels to a line, for the mice that count in lines (Firefox)
 const SLOW_MS = 42; // a frame slower than this on average (under 24 a second) is not soft any more
 const SLOW_FRAMES = 30;
 const FINE = 50; // turns smaller than this come from a touchpad or a fine wheel, which move softly by themselves
-const FINE_TAU = 120; // so the page stays close to the fingers
+const QUIET = 250; // milliseconds without a turn: the fingers are off the touchpad
 const ONSET = 30; // milliseconds over which a turn of the wheel comes in
 
 const scrolls = /^(auto|scroll|overlay)$/;
@@ -55,13 +60,14 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   let at = 0;
   let to = 0;
   let lead = 0; // where the page is led to: it follows `to` over ONSET, and the page follows it
-  let onset = 0;
   let last = 0;
   let raf = 0;
   let frames = 0;
   let spent = 0;
   let plain = false;
-  let soft = tau;
+  let heard = -QUIET; // when the last turn came, and whether this run of turns is a touchpad's
+  let pad = false;
+  let unit = 0; // the first turn of the run, with its direction
   let px = 0; // where the pointer was at the last turn
   let py = 0;
 
@@ -91,8 +97,8 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
     }
     to = Math.min(limit(el), Math.max(0, to));
     const dt = Math.min(ms, 64);
-    lead = onset ? lead + (to - lead) * (1 - Math.exp(-dt / onset)) : to;
-    at += (lead - at) * (1 - Math.exp(-dt / soft));
+    lead += (to - lead) * (1 - Math.exp(-dt / ONSET));
+    at += (lead - at) * (1 - Math.exp(-dt / tau));
     const done = Math.abs(to - at) < 0.5;
     if (done) at = to;
     put(at);
@@ -115,7 +121,19 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
     return undefined;
   };
   const onWheel = (e) => {
-    if (plain || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.cancelable || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !on()) return;
+    const t = window.performance.now();
+    if (t - heard > QUIET) {
+      pad = false;
+      unit = 0;
+    }
+    heard = t;
+    if (e.deltaMode === 0 && e.deltaY) {
+      if (unit * e.deltaY <= 0) unit = e.deltaY;
+      const times = Math.max(e.deltaY / unit, unit / e.deltaY); // the browser may send two notches in one turn
+      if (Math.abs(e.deltaY) < FINE || Math.abs(times - Math.round(times)) > 0.02) pad = true;
+    }
+    if (pad) return stop();
+    if (plain || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.cancelable || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !on()) return undefined;
     const dy = e.deltaY * (e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? window.innerHeight * 0.9 : 1);
     // while the page glides lists pass under a resting pointer: the turn goes on with what it began on. A pointer that was moved chooses again
     const rests = Math.abs(e.clientX - px) + Math.abs(e.clientY - py) < 10;
@@ -124,7 +142,7 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
     const next = el && el.isConnected && (dy > 0 ? to < limit(el) - 1 : to > 0) && ((el === document.scrollingElement && rests) || (el !== document.scrollingElement && el.contains(e.target))) ? el : scrollerOf(e.target, dy);
     if (!next) return stop();
     const max = limit(next);
-    if (max < 1) return;
+    if (max < 1) return undefined;
     e.preventDefault();
     if (next !== el) {
       stop();
@@ -140,10 +158,8 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
       lead = at;
     }
     to = Math.min(max, Math.max(0, to + dy));
-    const fine = e.deltaMode === 0 && Math.abs(dy) < FINE;
-    soft = fine ? Math.min(tau, FINE_TAU) : tau;
-    onset = fine ? 0 : ONSET;
     if (!raf) raf = window.requestAnimationFrame(step);
+    return undefined;
   };
   const own = ["keydown", "pointerdown", "touchstart"];
   window.addEventListener("wheel", onWheel, { passive: false });

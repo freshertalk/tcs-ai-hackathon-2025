@@ -178,16 +178,36 @@ test("a pointer moved onto a list while the page still glides scrolls the list; 
   expect(list.scrollTop).toBe(100);
 });
 
-test("a touchpad's small turns stay close to the fingers, and a dialog that opens ends the glide", () => {
+test("a touchpad's flick is the browser's own from first to last, its large turns too; and a dialog that opens ends the glide", () => {
   off = softScroll({ tau: 300 });
-  for (let i = 0; i < 40; i += 1) {
-    wheel({ deltaY: 10 });
-    tick(32);
+  for (const dy of [8, 40, 90, 120, 90, 60, 30, 10, 3]) {
+    expect(wheel({ deltaY: dy }).defaultPrevented).toBe(false);
+    tick(16);
   }
-  expect(400 - page.scrollTop).toBeLessThan(50); // 300 px a second: about 36 behind, it was 90
-  tick(16, 300);
-  expect(page.scrollTop).toBe(400);
-  wheel({ deltaY: 600 });
+  expect(frames).toHaveLength(0);
+  // a flick that opens with a large turn: taken for a wheel only until its first small one
+  tick(300);
+  expect(wheel({ deltaY: 90 }).defaultPrevented).toBe(true);
+  tick(16);
+  expect(wheel({ deltaY: 45 }).defaultPrevented).toBe(false);
+  expect(frames).toHaveLength(0);
+  expect(wheel({ deltaY: 90 }).defaultPrevented).toBe(false);
+  // and one of large turns only is known by their uneven sizes, at the second
+  tick(300);
+  expect(wheel({ deltaY: 120 }).defaultPrevented).toBe(true);
+  tick(8);
+  expect(wheel({ deltaY: 109 }).defaultPrevented).toBe(false);
+  // the notches of a wheel are alike, or come two at once
+  tick(300);
+  for (const dy of [100, 100, 200, 100]) {
+    expect(wheel({ deltaY: dy }).defaultPrevented).toBe(true);
+    tick(16);
+  }
+  window.dispatchEvent(new Event("pointerdown"));
+  // the fingers are off: a mouse's wheel is soft again
+  tick(300);
+  page.scrollTop = 0;
+  expect(wheel({ deltaY: 600 }).defaultPrevented).toBe(true);
   tick(16, 4);
   document.body.style.overflowY = "hidden";
   const y = page.scrollTop;

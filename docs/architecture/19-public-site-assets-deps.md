@@ -9,6 +9,10 @@
 > in the bar from 1100 px. The unused rules of the earlier designs left `src/styles/site.css` (649 to 271 lines). Words, pictures,
 > colours and the one fade are as they were.
 >
+> 2 Jan 2027, the projects: no shelf to slide. All eleven stand on the page (`.works`), the current one over two places, so rows of
+> four, three and two are full; one below another on a phone. The rows that still move sideways on a phone (Expertise, Credentials,
+> the employers) can no longer move down by the few pixels of a card that has not risen yet, which held the finger and the page.
+>
 > 28 Dec 2026, last: the large-type edition. One fade per block (`hooks/useRise.js`), no 3D; `components/ui/motion.jsx` and `Scene3d.jsx` are gone, `components/ui/Head.jsx` holds the section heading and the arrow.
 >
 > **28 December 2026, the public page was redesigned.** Gone: `Preloader`, `Cursor`, `Marquee`, `SapCanvas`, `Kulhad`, `redesign.css`, the
@@ -35,7 +39,7 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > (`hooks/useFeel.js` `useGlide`: one marker slides to the lit link, the lit employer and the lit phone tab), **magnetic
 > controls** (`useMagnet`, mouse only, 5 px at most), an **origin-aware menu** (it opens out of its button), **button to
 > progress** and a **skeleton handoff** in the assistant (0.45 s), **hold to confirm** for clearing the conversation (0.8 s,
-> mouse, finger or key), **velocity tilt** on the project shelf (3 degrees at most) and a **shadow** under a card the pointer
+> mouse, finger or key), **velocity tilt** on the project shelf (gone the next day with the shelf) and a **shadow** under a card the pointer
 > is on. Left out on purpose: a like button ("liquid heart": the page keeps nothing about a visitor), and everything that
 > needs a 3D engine (Blender models, PBR, normal maps, instancing, clouds, global illumination, screen-space reflections,
 > particles, bloom). The owner's earlier words stand: no 3D on the photograph, "too much animations which are not required",

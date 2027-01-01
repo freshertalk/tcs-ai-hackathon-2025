@@ -72,7 +72,7 @@ export function useCount(ref) {
   }, [ref]);
 }
 
-const PULL = ".nav__link, .nav__end .cicon, .nav__find button, .hero__go .go, .shelf__go button, .totop";
+const PULL = ".nav__link, .nav__end .cicon, .nav__find button, .hero__go .go, .totop";
 const REACH = 22; // pixels around a control in which it leans to the pointer
 const MOST = 5; // and how far it leans
 

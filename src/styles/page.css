@@ -521,10 +521,6 @@ body:has(> #root .rv) {
     transform: translateY(-2px);
   }
 }
-/* velocity tilt: the cards of the shelf lean with its speed (sections/Projects.jsx) */
-.rv .card {
-  transform: skewX(var(--tilt, 0deg));
-}
 /* button to progress, and the skeleton that hands over to the answer (components/site/Assistant.jsx) */
 .rv .go.is-busy {
   position: relative;
@@ -743,38 +739,37 @@ body:has(> #root .rv) {
     grid-template-columns: repeat(4, 1fr);
   }
 }
-/* ------------------------------------------------- projects: one long shelf */
-.rv .shelf {
-  --edge: max(var(--gutter), calc((100% - var(--maxw)) / 2 + var(--gutter)));
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: var(--edge);
-  scrollbar-width: none;
-}
-.rv .shelf::-webkit-scrollbar,
+/* -------------------------------------- projects: all of them on the page, in full rows */
 .rv .xp__tabs::-webkit-scrollbar {
   display: none;
 }
-.rv .shelf:focus-visible {
-  outline-offset: -3px;
+.rv .works {
+  display: grid;
+  gap: 12px;
 }
-.rv .shelf ul {
-  display: flex;
-  gap: 16px;
-  width: max-content;
-  min-width: 100%;
-  padding: 2px var(--edge) 4px;
+@media (min-width: 600px) {
+  .rv .works {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rv .works .card:first-child {
+    grid-column: span 2;
+  }
+}
+@media (min-width: 900px) {
+  .rv .works {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .rv .works {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .rv .card {
   display: flex;
   flex-direction: column;
-  flex: none;
-  width: clamp(256px, 23.4vw, 284px);
-  min-height: 252px;
-  padding: 18px 20px;
+  padding: 16px 18px;
   border-top: 3px solid var(--maroon);
-  scroll-snap-align: start;
 }
 .rv .card .card__k {
   display: flex;
@@ -806,42 +801,12 @@ body:has(> #root .rv) {
   font-size: 0.875rem;
   font-weight: 600;
 }
-.rv .shelf__go {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
-.rv .shelf__go button {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--white);
-  color: var(--maroon);
-  transition:
-    background-color 0.2s,
-    opacity 0.2s;
-}
-.rv .shelf__go button:hover {
-  background: var(--blush);
-}
-.rv .shelf__go button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.rv .shelf__go button:first-child svg {
-  transform: scaleX(-1);
-}
 /* --------------------------------------------------------------- experience */
 .rv .xp__tabs {
   display: flex;
   gap: 8px;
   margin-bottom: 14px;
-  overflow-x: auto;
+  overflow: auto hidden; /* "hidden" down the page: a row that could also move a few pixels down would hold the finger that scrolls the page */
   scrollbar-width: none;
 }
 .rv .xp__tab {
@@ -946,6 +911,7 @@ body:has(> #root .rv) {
     top: calc(var(--nav-h) + 16px);
     flex-direction: column;
     margin: 0;
+    overflow: visible;
   }
   .rv .xp__tab {
     white-space: normal;
@@ -1475,7 +1441,7 @@ body:has(> #root .rv) {
     gap: 10px;
     margin-inline: calc(-1 * var(--gutter));
     padding-inline: var(--gutter);
-    overflow-x: auto;
+    overflow: auto hidden;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
     scroll-padding-inline: var(--gutter);
@@ -1492,11 +1458,7 @@ body:has(> #root .rv) {
     scroll-snap-align: start;
   }
   .rv .card {
-    width: min(78vw, 300px);
-    min-height: 232px;
-  }
-  .rv .shelf__go {
-    display: none;
+    padding: 14px 16px;
   }
   .rv .xp__panel {
     padding: 16px;
@@ -1521,16 +1483,11 @@ body:has(> #root .rv) {
 @media print {
   .rv .topbar,
   .rv .tabbar,
-  .rv #assistant,
-  .rv .shelf__go {
+  .rv #assistant {
     display: none;
   }
   .rv[data-moves] [data-rise] {
     opacity: 1;
     transform: none;
-  }
-  .rv .shelf ul {
-    flex-wrap: wrap;
-    width: auto;
   }
 }
