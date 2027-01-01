@@ -12,6 +12,7 @@ import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./horizon.css";
 import { usePartGate } from "../../ux/partGate";
 import useRead from "../../useRead";
+import CardRecord from "../../CardRecord";
 
 /** The forecaster's targets, in words (the decision trees' line). */
 const TREE_NAME = { r1: "5 min", r2: "10 min", r3: "15 min", r4: "20 min", r6: "30 min", u3: "15-min high", u4: "20-min high", u6: "30-min high", d3: "15-min low", d4: "20-min low", d6: "30-min low" };
@@ -600,6 +601,7 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
       )}
       <Checks c={d.checks} compact={compact} />
       <Accuracy d={d} />
+      <CardRecord ids={["best:5", "best:15"]} className="hz-five is-flat" />
       {more && d.available && <Details d={d} />}
     </section>
   );

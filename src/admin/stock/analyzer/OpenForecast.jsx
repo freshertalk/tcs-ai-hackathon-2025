@@ -6,6 +6,7 @@ import React from "react";
 import { inr, isNum, pct, when } from "./format";
 import useRead from "../../useRead";
 import "./day-cards.css";
+import CardRecord from "../../CardRecord";
 
 const enc = encodeURIComponent;
 const dayLabel = (date) => {
@@ -256,6 +257,7 @@ export function OpenForecastPane({ symbol, fc }) {
         )}
       </section>
 
+      <CardRecord ids={["open"]} className="ab-dim" />
       <details className="ab-foot">
         <summary>How this works</summary>
         <p className="ab-dim">{d.rule}</p>

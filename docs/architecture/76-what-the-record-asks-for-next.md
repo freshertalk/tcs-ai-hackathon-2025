@@ -81,6 +81,47 @@ The numbers are the list's own.
   Top 10 read the average for a stock the forecaster has studied and the table for any other (`market/session.js` `useShares`).
   The live call's stored record keeps the table: today's profile is not known for a past session. Stocks of the Day reads the
   stock's own usual volume alone, as before; by this measure the average would serve it better after 11 AM (open).
+- **22. The next trade's stop and target from the owner's own trades.** The Record page says, from the price path of the owner's
+  closed intraday trades: how far half of them went against the owner and how far their way before they ended, how far three in
+  four of the winners ever went against, and how far half of the losers had been in profit (`trading/ownrecord.js` `ownReach`).
+  Said from 12 trades with a price path; a measure to set a stop and a target by, no plan is changed by it. Until now the path
+  was measured only when the Journal's button was pressed, so the supervisor now measures it by itself outside market hours
+  (duty `own-paths`, 25 trades a run, from Zerodha's 1-minute bars).
+- **3. Band by condition.** The forecast bench counts each engine's 70% band by kind of stock as well: by sector, and by the third
+  of the studied stocks a stock falls in by what it trades in a day (`market/forecastbench.js` `bandBy`, `bench.js` `groupsOf`).
+  A group is judged in words on 200 checked bands (too narrow under 60% inside, too wide over 80%), and the Bench panel says the
+  groups where the band fails first. The first count comes with the next evening's bench. Nothing is widened yet: "widen only
+  where it fails" waits for that count. The stocks outside the NIFTY 100 have no kept forecasts to count (point 13).
+- **4. The opening price.** Since 30 December only the share of the blended gap that the opens have really followed is stated
+  (the same cure in a smoother form: a blend that says nothing gets a share near nothing). The record's "12% worse than the
+  previous close" is over 21 sessions of which all but two are from before that. The report now counts the two misses apart for
+  the stocks' opens forecast since the share (`opening.stats.sinceShare`): 20 sessions of it decide whether the centre goes back
+  to the previous close. Not changed before that, because the morning call and the pre-market plan read this centre.
+- **8 and 10. Anchored VWAP, today's developing value area, unfilled gaps.** Seven kinds are on the level bench ON TRIAL
+  (`market/levelmap.js` `TRIAL`): the close before a gap of 0.3 average daily ranges or more that no later session traded back
+  to; the VWAP anchored at the bar of the 20-session high, of the 20-session low and at the open of the last gap session, each to
+  yesterday's close; today's own point of control and value area after the first hour. They are tested against their mirror
+  price like every kind, but apart: they join no zone, and the figures and the stricter reading of the 55 kinds already there do
+  not move (tested to the last figure). The map draws one only once the bench says it holds, the stricter reading included,
+  which counts them among everything tried. The Bench panel says which hold, which break and which say nothing. The VWAP
+  anchored at a results day is not among them: the results book has no sessions yet.
+- **14. The stock against its sector in the live call: measured, not added.** On 59 sessions of the 157 stored stocks that have a
+  sector (its other stocks' average as the sector), taking the side of the stock's lead or lag over its sector since the open, at
+  10:15, 11:15 and 1:15 PM, held to the close: 0.02% a trade before charges against 0.12% of charges, so it lost 0.10% a trade
+  after them (t −4.7 by session; the same on the latest 17 sessions, and for a lead of 1% and of 1.5%). The other side loses
+  too. By the standing rule it does not go into the live call's lean; the sniper and the lists keep it as the backdrop it is.
+- **31. One line on the Desk cards: how far the record carries it.** The live call, the forecast card (5 and 15 minutes), the
+  opening-price card and the morning call each end with "Its record.", the trust board's own row for that card: proven, not
+  proven or losing, over how many calls and sessions, and what a call made or lost after charges (`home/TrustBoard.jsx`
+  `CardRecord`). One read serves every card of a page; a card with no row on the board says nothing. The evidence desk, the
+  consensus card and the levels keep their own record lines: they have no row on the trust board yet (point 6).
+- **12 and 33. Intraday conditions in the custom scanner, with their forms.** Five conditions on today's own session, read from
+  each stock's live quote (no bars are asked for, so the scan stays one read of the quotes): the side of today's VWAP, the gap at
+  the open, within x% of today's high, of today's low, and the volume so far against the usual by this time of day (the stock's
+  average daily turnover times the share of a day's volume usually done by now, the same curve the scanner reads). Each has its
+  form on the Screener, two presets use them, and a saved scan keeps them. A stock whose quote lacks the figure does not pass.
+  Not among them: the opening-range break and ATR (they need 5-minute bars of 500 stocks on every scan), open-interest build-up
+  and delivery (not in the quote). They are conditions to look with, not calls: nothing here has a record.
 - **21. Sides kept apart**: looked at, already so. Stocks of the Day marks the side whose record loses as watch-only while the
   other stays on trial (`daypicks.js`), and the set-ups count a losing side against itself only.
 
@@ -91,8 +132,8 @@ Not done, and why (so that none is taken for done):
 - **1, 15, 16, 18** need sessions the recorder has not yet kept (the order book and tape study, filings, results days): a measure
   cannot be taken on an empty book. **13, 27** need bars that were never stored (stocks outside today's NIFTY 100).
   **28** needs the owner's key for the overseas data. **30** waits for the next session's report (`kite.wait_ms`).
-- **3, 4, 8, 9, 10, 12, 14, 20, 22, 23, 24, 26, 29, 31, 33** are open. Those that change a trading answer (8, 9, 10, 14,
-  22, 23) must first pass the standing rule on stored sessions.
+- **9, 20, 23, 24, 26, 29** are open (and of 12: the opening-range break, ATR, open interest and delivery). Those that change
+  a trading answer (9, 23) must first pass the standing rule on stored sessions.
 
 ## Faults found the same evening, and put right
 

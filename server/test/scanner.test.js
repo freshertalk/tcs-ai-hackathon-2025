@@ -46,3 +46,29 @@ test("a golden cross is found only within the window asked for", () => {
   assert.equal(passes(c.slice(0, crossAt + 8), 0, conds(5)), false, "eight sessions later, not within 5");
   assert.match(describe(conds(5)[0]), /50-day SMA crossed above the 200-day in the last 5 sessions/);
 });
+
+test("1 Jan 2027: conditions on today's own session are read from the live quote; a stock without the figure does not pass", () => {
+  const closes = Array.from({ length: 30 }, (_, i) => 100 + i);
+  const conds = validate(/** @type {any} */ ([{ type: "vwap", op: "above" }, { type: "gap", op: "above", value: 0.5 }, { type: "dayhigh", within: 0.5 }, { type: "relvol", value: 1.5 }]));
+  assert.deepEqual(conds, [{ type: "vwap", op: "above" }, { type: "gap", op: "above", value: 0.5 }, { type: "dayhigh", within: 0.5 }, { type: "relvol", value: 1.5 }]);
+  assert.deepEqual(conds.map(describe), ["price above today's VWAP", "opened at least 0.5% from the previous close", "within 0.5% of today's high", "volume at least 1.5 times the usual by this time of day"]);
+  const day = { last: 129, open: 128.8, high: 129.4, low: 127.9, prevClose: 128, vwap: 128.6, relVol: 2.1 };
+  assert.equal(passes(closes, 0.8, conds, day), true);
+  // each one alone decides
+  assert.equal(passes(closes, 0.8, conds, { ...day, vwap: 129.5 }), false, "below the VWAP");
+  assert.equal(passes(closes, 0.8, conds, { ...day, open: 128.2 }), false, "a gap of 0.16%");
+  assert.equal(passes(closes, 0.8, conds, { ...day, high: 131 }), false, "1.5% under the high");
+  assert.equal(passes(closes, 0.8, conds, { ...day, relVol: 1.2 }), false, "ordinary volume");
+  // the other side of each
+  const down = validate(/** @type {any} */ ([{ type: "vwap", op: "below" }, { type: "gap", op: "below", value: -0.5 }, { type: "daylow", within: 0.3 }]));
+  assert.equal(passes(closes, -1, down, { last: 126.2, open: 127, high: 127.4, low: 126, prevClose: 128, vwap: 126.8, relVol: null }), true);
+  assert.equal(passes(closes, -1, down, { last: 127.2, open: 127, high: 127.4, low: 126, prevClose: 128, vwap: 126.8 }), false);
+  // no quote for the day, or a figure missing from it: never a pass, never a throw; the conditions on daily closes are untouched
+  assert.equal(passes(closes, 0.8, conds), false);
+  assert.equal(passes(closes, 0.8, conds, { ...day, vwap: null }), false);
+  assert.equal(passes(closes, 0.8, validate(/** @type {any} */ ([{ type: "today", op: "above", value: 0.5 }]))), true);
+  // refused when they make no sense
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "gap", value: "x" }])), /percentage/);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "relvol", value: 0 }])), /number of times/);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "dayhigh", within: -1 }])), /percentage/);
+});

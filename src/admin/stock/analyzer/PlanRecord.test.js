@@ -101,6 +101,12 @@ test("the owner's own trades stand apart from the plans, with the slippage and w
   const table = screen.getByRole("table", { name: "Your own trades by stock" });
   expect([...table.querySelectorAll("tbody th")].map((th) => th.firstChild.textContent)).toEqual(["HINDCOPPER", "SBIN"]);
   expect(screen.getByText("−₹1,200")).toBeTruthy();
+  // 1 Jan 2027: how far the owner's trades went against and for them, once there are enough with a price path; nothing said before that
+  expect(screen.queryByText(/with a price path/)).toBeNull();
+  rerender(<OwnTrades own={{ ...OWN, trades: { ...OWN.trades, reach: { n: 4, need: 12, text: "" } } }} />);
+  expect(screen.queryByText(/with a price path/)).toBeNull();
+  rerender(<OwnTrades own={{ ...OWN, trades: { ...OWN.trades, reach: { n: 14, need: 12, text: "On 14 trades with a price path, half went 0.75% or more against you before they ended and half went 1.00% or more your way." } } }} />);
+  expect(screen.getByText(/On 14 trades with a price path, half went 0\.75% or more against you/).getAttribute("data-tip")).toMatch(/the desk changes no plan from it/);
   rerender(<OwnTrades own={null} />);
   expect(screen.queryByText(/Your own trades/)).toBeNull(); // another person's page has none
 });

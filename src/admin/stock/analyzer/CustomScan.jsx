@@ -18,8 +18,14 @@ const NEW = {
   low52: { type: "low52", within: 3 },
   streak: { type: "streak", dir: "up", days: 3 },
   today: { type: "today", op: "above", value: 2 },
+  // 1 Jan 2027: today's own session, from each stock's live quote
+  vwap: { type: "vwap", op: "above" },
+  gap: { type: "gap", op: "above", value: 1 },
+  dayhigh: { type: "dayhigh", within: 0.5 },
+  daylow: { type: "daylow", within: 0.5 },
+  relvol: { type: "relvol", value: 1.5 },
 };
-const LABEL = { rsi: "RSI", ma: "Price vs average", cross: "Average crossing", change: "Change over days", high52: "Near 52-week high", low52: "Near 52-week low", streak: "Up/down streak", today: "Today’s change" };
+const LABEL = { rsi: "RSI", ma: "Price vs average", cross: "Average crossing", change: "Change over days", high52: "Near 52-week high", low52: "Near 52-week low", streak: "Up/down streak", today: "Today’s change", vwap: "Side of today’s VWAP", gap: "Gap at the open", dayhigh: "Near today’s high", daylow: "Near today’s low", relvol: "Relative volume" };
 
 const PRESETS = [
   { name: "Golden cross this week", conditions: [NEW.cross] },
@@ -28,6 +34,8 @@ const PRESETS = [
   { name: "Sharp dip in an uptrend (RSI-2)", conditions: [{ ...NEW.ma, period: 200, op: "above" }, { type: "rsi", period: 2, op: "below", a: 10 }] },
   { name: "Five up days in a row", conditions: [{ type: "streak", dir: "up", days: 5 }] },
   { name: "Momentum: up 10% in a month", conditions: [{ type: "change", days: 21, op: "above", value: 10 }, { ...NEW.ma, period: 50, op: "above" }] },
+  { name: "Intraday: strong now (above VWAP, at the day’s high, on volume)", conditions: [{ type: "vwap", op: "above" }, { type: "dayhigh", within: 0.5 }, { type: "relvol", value: 1.5 }] },
+  { name: "Intraday: weak now (below VWAP, at the day’s low, on volume)", conditions: [{ type: "vwap", op: "below" }, { type: "daylow", within: 0.5 }, { type: "relvol", value: 1.5 }] },
   { name: "Weak: below 200-day, near 52-week low", conditions: [{ ...NEW.ma, period: 200, op: "below" }, { type: "low52", within: 5 }] },
 ];
 
@@ -64,6 +72,11 @@ function Cond({ c, onChange, onRemove }) {
   else if (c.type === "high52") body = <>within {small("within", 56, 0.5)}% of the 52-week high</>;
   else if (c.type === "low52") body = <>within {small("within", 56, 0.5)}% of the 52-week low</>;
   else if (c.type === "streak") body = <>closed {sel("dir", [["up", "up"], ["down", "down"]])} {small("days", 52)} days in a row</>;
+  else if (c.type === "vwap") body = <>price {sel("op", [["above", "above"], ["below", "below"]])} today’s VWAP</>;
+  else if (c.type === "gap") body = <>opened {sel("op", [["above", "at least"], ["below", "at most"]])} {small("value", 64, 0.1)}% from the previous close</>;
+  else if (c.type === "dayhigh") body = <>within {small("within", 56, 0.1)}% of today’s high</>;
+  else if (c.type === "daylow") body = <>within {small("within", 56, 0.1)}% of today’s low</>;
+  else if (c.type === "relvol") body = <>volume at least {small("value", 56, 0.1)} times the usual by this time of day</>;
   else body = <>today’s change {sel("op", [["above", "at least"], ["below", "at most"]])} {small("value", 64, 0.5)}%</>;
   return (
     <li className="cs-cond">
@@ -121,7 +134,7 @@ export default function CustomScan({ onOpen }) {
       <header className="an-card__head">
         <div>
           <h3 id="cs-h">Custom scanner · NIFTY 500</h3>
-          <p>Put conditions together and find every Nifty 500 stock that passes all of them — on daily closes, with today’s live price as the newest bar. Start from a preset or one of your saved scans.</p>
+          <p>Put conditions together and find every Nifty 500 stock that passes all of them — on daily closes, with today’s live price as the newest bar. The conditions on today’s own session (the side of VWAP, the gap, the day’s high and low, relative volume) are read from each stock’s live quote. Start from a preset or one of your saved scans.</p>
         </div>
       </header>
       <div className="cs-presets" role="group" aria-label="Presets and saved scans">

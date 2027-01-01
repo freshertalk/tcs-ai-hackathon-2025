@@ -3982,7 +3982,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   if (ownerHours) for (const x of [learn, setupLab, delivery]) if (x && !/** @type {Holding} */ (x).downloadHold) /** @type {Holding} */ (x).downloadHold = downloadHold;
   // 8 Dec 2026 (additive): downloads say when they only wait for the Zerodha login; learners wait for the downloads they learn from
   if (Array.isArray(supervisor.duties)) {
-    const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "deep-history", "screener-history", "daypicks", "behaviour"]);
+    const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "deep-history", "screener-history", "daypicks", "behaviour", "own-paths"]);
     /** @type {Record<string, string[]>} */ const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"], "setup-factory": ["nifty100"] };
     // Stocks of the Day: also behind when its model is older than the last finished session (its own clock retrains only in the
     // evening of a trading day the server was up for); a failed training is now recorded instead of swallowed
@@ -4030,6 +4030,26 @@ function createApp(/** @type {Opts} */ opts = {}) {
         run: async () => {
           const r = await morning.train({ trigger: "the supervisor" });
           if (r && r.ok === false && !/^Not now/.test(String(r.reason || ""))) throw new Error(r.reason || "the morning call could not learn");
+        },
+      });
+    }
+    // 1 Jan 2027: the price path of the owner's own closed trades (how far each went against and for them) is measured by itself
+    // outside market hours; before, only the Journal's "Measure" button did it. Reads minute bars; writes only the journal's own note.
+    if (!supervisor.duties.some((/** @type {Shape5} */ d) => d.id === "own-paths") && typeof trading.excursionsBehind === "function") {
+      const last = supervisor.duties.findIndex((/** @type {Shape5} */ d) => d.id === "backup"); // the backup is made after everything else
+      supervisor.duties.splice(last >= 0 ? last : supervisor.duties.length, 0, {
+        id: "own-paths",
+        name: "Your trades: how far each went against you and your way",
+        what: "Measures, from Zerodha's 1-minute bars, how far each of your closed intraday trades went against you and in your favour while it was open (25 trades a run). The Record page reads it; no plan or order is changed by it.",
+        quietOnly: true,
+        maxMs: 10 * 60000,
+        due: () => {
+          if (!kiteOn()) return "";
+          const n = trading.excursionsBehind();
+          return n ? `${n} closed trade${n === 1 ? "" : "s"} without a price path` : "";
+        },
+        run: async () => {
+          await trading.excursions({ limit: 25 });
         },
       });
     }

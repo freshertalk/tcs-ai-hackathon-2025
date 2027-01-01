@@ -15,6 +15,7 @@ import FastRead from "./FastRead";
 import { proven } from "./reading";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { glide } from "../../motion/flow";
+import CardRecord from "../../CardRecord";
 
 const ARROW = { up: "▲", down: "▼", sideways: "◆", mixed: "◆" };
 const MARK = { bullish: "▲", bearish: "▼", neutral: "◆" };
@@ -197,6 +198,7 @@ export function LiveCall({ d, onSize, fallback, planAt = "" }) {
           ))}
         </ul>
       )}
+      <CardRecord ids={["call"]} />
     </div>
   );
 }

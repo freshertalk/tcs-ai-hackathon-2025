@@ -185,3 +185,35 @@ test("the size of the miss (4 Dec 2026): MAE and RMSE of the predicted move, aga
   assert.ok(surely(c.rmseSkill) > 0, "closer than saying no move");
   assert.equal(FB.fromOpen({ date: "2026-11-20", symbol: "A", gapPct: 0.2, actual: { gapPct: 0.5 } })[0].predPct, 0.2);
 });
+
+test("1 Jan 2027: the band's share inside is counted by kind of stock; a group is judged in words only on 200 checked bands", () => {
+  const { groupsOf } = require("../bench");
+  const acc = FB.newAcc();
+  // AAA: 300 bands, 210 inside (70%); BBB: 250 bands, 125 inside (50%); CCC: 60, 57 inside; DDD: 20 (too few to list by itself)
+  const fill = (/** @type {string} */ symbol, /** @type {number} */ n, /** @type {number} */ inside) => {
+    for (let i = 0; i < n; i += 1) FB.addCall(acc, { engine: "x", date: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, symbol, lean: null, pUp: null, movePct: 0.2, inBand: i < inside });
+  };
+  fill("AAA", 300, 210);
+  fill("BBB", 250, 125);
+  fill("CCC", 60, 57);
+  fill("DDD", 20, 20);
+  const kind = (/** @type {string} */ s) => [{ kind: "liquidity", id: s === "BBB" ? "Least traded third" : "Most traded third" }];
+  assert.deepEqual(FB.bandBy(acc, kind), [
+    { kind: "liquidity", id: "Least traded third", stocks: 1, n: 250, pct: 50, word: "too narrow" },
+    { kind: "liquidity", id: "Most traded third", stocks: 3, n: 380, pct: 75.5, word: "as promised" },
+  ]);
+  const one = FB.bandBy(acc, (s) => [{ kind: "sector", id: s }]);
+  assert.deepEqual(one.map((r) => [r.id, r.word]), [["BBB", "too narrow"], ["AAA", "as promised"], ["CCC", "too few to say"]], "DDD's 20 are not listed");
+  // the report carries it only when groups are given, and the whole band's verdict is untouched
+  const plain = FB.report({ "horizon:15": acc });
+  const cut = FB.report({ "horizon:15": acc }, { groups: kind });
+  assert.equal("bandBy" in plain.rows[0], false);
+  assert.equal(/** @type {any} */ (cut.rows[0]).bandBy.length, 2);
+  assert.equal(cut.rows[0].band, plain.rows[0].band);
+  // the bench's groups: the sector always, the third by what the stock trades once nine stocks are known
+  const few = groupsOf(new Map([["TCS", 5e9]]));
+  assert.deepEqual(few("TCS").map((g) => g.kind), ["sector"]);
+  const many = groupsOf(new Map(Array.from({ length: 9 }, (_, i) => [`S${i}`, (i + 1) * 1e8])));
+  assert.deepEqual([many("S0")[1].id, many("S4")[1].id, many("S8")[1].id], ["Least traded third", "Middle third", "Most traded third"]);
+  assert.deepEqual(many("UNKNOWN").map((g) => g.kind), ["sector"]);
+});

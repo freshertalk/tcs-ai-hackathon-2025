@@ -196,6 +196,21 @@ test("learning: the expert that has been closest gets the weight, and a thin rec
   assert.deepEqual(fc.learnFrom([]).weights, fc.PRIOR);
 });
 
+test("1 Jan 2027: the miss of the stated centre and of the previous close are counted apart since only a share of the gap is stated", () => {
+  const recs = [];
+  let d = "2026-12-01";
+  for (let i = 0; i < 30; i += 1) {
+    const actual = ((i % 5) - 2) * 0.3;
+    // the older twenty (no `blendPct`) state twice the real gap; the newer ten state half of it; the index is never counted here
+    recs.push(scoredRec("ABC", d, i < 20 ? actual * 2 : actual / 2, actual, i < 20 ? {} : { blendPct: actual }));
+    if (i >= 20) recs.push(scoredRec("NIFTY 50", d, 0, actual, { isIndex: true, blendPct: 0 }));
+    d = dayAfter(d);
+  }
+  const st = must(fc.learnFrom(recs).stats);
+  assert.deepEqual(st.sinceShare, { n: 10, days: 10, maePct: 0.18, flatMaePct: 0.36 });
+  assert.equal(must(fc.learnFrom(recs.slice(0, 20)).stats).sinceShare, null, "a record from before the share has none");
+});
+
 test("learning: a stock that keeps opening above its forecast gets a bias, and the next forecast allows for it", () => {
   const { nifty, stock } = history();
   const recs = [];

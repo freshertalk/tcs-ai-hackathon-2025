@@ -124,6 +124,7 @@ class TradingService {
    */
   /** @param docs  the record store (server/docs.js): the audit log is "trading/audit" */
   constructor(/** @type {ConstructorArgs} */ { dir, store, market, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gapMs, docs }) {
+    /** @type {Set<string>} */ this._excFailed = new Set(); // trades whose minute bars could not be read in this run
     this.dir = path.join(dir, "trading");
     this.docs = docs || store.docs || new FileDocs(dir);
     this.journal = new TradeJournal(this.docs);
@@ -1456,8 +1457,7 @@ class TradingService {
    * (Zerodha keeps about 60 days). Reads only.
    */
   async excursions(/** @type {{ limit?: number }} */ { limit = 25 } = {}) {
-    const since = this.now() - 58 * 86400000;
-    const candidates = this.journal.trips({}).filter((t) => !t.open && (!t.exc || (!t.exc.none && t.exc.v !== EXC_V)) && t.exchange === "NSE" && t.entryAt >= since);
+    const candidates = this._unmeasured();
     const todo = candidates.slice(-Math.max(1, Math.min(60, limit)));
     let done = 0;
     const failed = [];
@@ -1470,10 +1470,26 @@ class TradingService {
       } catch (err) {
         // a symbol Zerodha does not know (renamed, delisted) will never measure: note it and move on
         if (err && err.code === "unknown_symbol") this.journal.setExcursion(t.key, { none: true, reason: err.message });
+        else this._excFailed.add(t.key);
         failed.push(`${t.symbol}: ${err.message}`);
       }
     }
     return { done, failed: [...new Set(failed)].slice(0, 5), left: candidates.length - todo.length };
+  }
+
+  /** The closed NSE round trips of the last 58 days whose price path is not measured yet (Zerodha keeps about 60 days of minute bars). */
+  _unmeasured() {
+    const since = this.now() - 58 * 86400000;
+    return this.journal.trips({}).filter((t) => !t.open && (!t.exc || (!t.exc.none && t.exc.v !== EXC_V)) && t.exchange === "NSE" && t.entryAt >= since);
+  }
+
+  /**
+   * 1 Jan 2027: how many trades the supervisor still has to measure by itself after the close (until then only the Journal's button
+   * did it, so "how far your trades went against you" stayed empty). A trade that could not be read in this run of the server is not
+   * asked for again until the next start or a press of the button.
+   */
+  excursionsBehind() {
+    return this._unmeasured().filter((t) => !this._excFailed.has(t.key)).length;
   }
 
   /* --------------------------------------------------------------- writes */

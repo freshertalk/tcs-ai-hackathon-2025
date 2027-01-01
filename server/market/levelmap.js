@@ -69,9 +69,12 @@ const BREAKS = "breaks more than chance";
   channel: "20-session channel",
   adr: "Average daily range",
   open: "Opening range and initial balance",
+  gap: "Unfilled gaps",
+  avwap: "Anchored VWAP",
+  developing: "Today's developing value area",
 };
 // where a family's information comes from: agreement counts only between different sources
-/** @type {Record<string, string>} */ const SOURCE = { prior: "yesterday", floor: "yesterday", fib: "yesterday", cam: "yesterday", woodie: "yesterday", demark: "yesterday", cpr: "yesterday", profile: "yesterday", vwap: "yesterday", week: "last week", month: "last month", profile5: "several sessions", swing: "several sessions", channel: "several sessions", round: "round numbers", adr: "today", open: "today" };
+/** @type {Record<string, string>} */ const SOURCE = { prior: "yesterday", floor: "yesterday", fib: "yesterday", cam: "yesterday", woodie: "yesterday", demark: "yesterday", cpr: "yesterday", profile: "yesterday", vwap: "yesterday", week: "last week", month: "last month", profile5: "several sessions", swing: "several sessions", channel: "several sessions", round: "round numbers", adr: "today", open: "today", gap: "gaps", avwap: "anchored VWAP", developing: "today" };
 /** @type {Record<string, string[]>} */ const KINDS = {
   pdh: ["Yesterday's high", "prior"],
   pdl: ["Yesterday's low", "prior"],
@@ -129,6 +132,28 @@ const BREAKS = "breaks more than chance";
   ibxu: ["Initial balance + 50%", "open"],
   ibxd: ["Initial balance − 50%", "open"],
 };
+
+/**
+ * 1 Jan 2027 (docs/architecture/76, points 8 and 10): kinds ON TRIAL. They are tested on the bench against their mirror price like
+ * every other kind, but apart: they are not in KINDS, so they join no zone, they do not change the base rates or the stricter
+ * reading of the kinds above, and the map shows one only once the bench says it holds (with the stricter reading, which counts
+ * them among everything tried).
+ *   gapf   the close before a gap of 0.3 average daily ranges or more that no later session has traded back to (20 sessions back)
+ *   avh, avl, avg   the VWAP from the bar of the 20-session high, of the 20-session low, and from the open of the last gap
+ *          session, each up to yesterday's close
+ *   dpoc, dvah, dval   today's own point of control and value area once the first hour is over
+ */
+/** @type {Record<string, string[]>} */ const TRIAL = {
+  gapf: ["Unfilled gap: the close before it", "gap"],
+  avh: ["VWAP anchored at the 20-session high", "avwap"],
+  avl: ["VWAP anchored at the 20-session low", "avwap"],
+  avg: ["VWAP anchored at the last gap", "avwap"],
+  dpoc: ["Today's point of control after the first hour", "developing"],
+  dvah: ["Today's value-area high after the first hour", "developing"],
+  dval: ["Today's value-area low after the first hour", "developing"],
+};
+/** @type {Record<string, string[]>} */ const NAMES = { ...KINDS, ...TRIAL };
+const GAP = { min: 0.3, anchor: 0.5, back: 20, keep: 2, bars: 12 };
 
 const { num, r1, r2 } = require("../figures");
 const { istDate, istMin: minOf } = require("./istclock");
@@ -302,6 +327,74 @@ function levelsFor(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {
   return { adr, ref: C, levels: out };
 }
 
+/** The trial kinds known before the session: unfilled gaps and the anchored VWAPs (see TRIAL). */
+function trialFor(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {number} */ adr) {
+  /** @type {{ kind: string, price: number }[]} */ const out = [];
+  if (k < 21 || k > S.length || !(adr > 0)) return out;
+  const C = S[k - 1].c;
+  const add = (/** @type {string} */ kind, /** @type {number} */ price) => {
+    if (num(price) && price > 0 && Math.abs(price - C) <= 3 * adr) out.push({ kind, price });
+  };
+  // gaps: walking back, `lo` and `hi` are the range traded since (and on) the gap session
+  let lo = Infinity;
+  let hi = -Infinity;
+  let gaps = 0;
+  let anchor = -1; // the most recent session that opened half an average range or more away from the close before it
+  for (let j = k - 1; j >= Math.max(1, k - GAP.back); j -= 1) {
+    if (S[j].l < lo) lo = S[j].l;
+    if (S[j].h > hi) hi = S[j].h;
+    const before = S[j - 1].c;
+    const gap = S[j].o - before;
+    if (anchor < 0 && Math.abs(gap) >= GAP.anchor * adr) anchor = j;
+    if (gaps < GAP.keep && Math.abs(gap) >= GAP.min * adr && (gap > 0 ? lo > before : hi < before)) {
+      add("gapf", before);
+      gaps += 1;
+    }
+  }
+  // anchored VWAPs: from the anchor bar to yesterday's last bar
+  let hj = -1;
+  let hb = -1;
+  let lj = -1;
+  let lb = -1;
+  let top = -Infinity;
+  let bottom = Infinity;
+  for (let j = k - GAP.back; j < k; j += 1) {
+    const bars = S[j].bars;
+    for (let b = 0; b < bars.length; b += 1) {
+      if (bars[b].h > top) [top, hj, hb] = [bars[b].h, j, b];
+      if (bars[b].l < bottom) [bottom, lj, lb] = [bars[b].l, j, b];
+    }
+  }
+  const vwapFrom = (/** @type {number} */ j0, /** @type {number} */ b0) => {
+    let pv = 0;
+    let vol = 0;
+    let n = 0;
+    for (let j = j0; j < k; j += 1) {
+      const bars = S[j].bars;
+      for (let b = j === j0 ? b0 : 0; b < bars.length; b += 1) {
+        const v = Number(bars[b].v) > 0 ? Number(bars[b].v) : 1;
+        pv += ((bars[b].h + bars[b].l + bars[b].c) / 3) * v;
+        vol += v;
+        n += 1;
+      }
+    }
+    return n >= GAP.bars && vol > 0 ? pv / vol : NaN; // an anchor in yesterday's last hour has said nothing yet
+  };
+  if (hj >= 0) add("avh", vwapFrom(hj, hb));
+  if (lj >= 0) add("avl", vwapFrom(lj, lb));
+  if (anchor >= 0) add("avg", vwapFrom(anchor, 0));
+  return out;
+}
+
+/** The trial kinds a session forms itself: its own value area once the first hour is over. */
+function formedTrial(/** @type {Bar[]} */ bars) {
+  const n = bars.findIndex((b) => minOf(b.t) >= IB);
+  if (n < 6) return [];
+  const p = TE.profile(bars.slice(0, n));
+  if (!p || !(p.vah > p.val)) return [];
+  return [{ kind: "dpoc", price: p.poc, from: n }, { kind: "dvah", price: p.vah, from: n }, { kind: "dval", price: p.val, from: n }];
+}
+
 /** The levels a session forms itself: the opening range (the bars before 9:30) and the initial balance (before 10:15). */
 function formed(/** @type {Bar[]} */ bars) {
   /** @type {{ kind: string, price: number, from: number }[]} */ const out = [];
@@ -340,7 +433,7 @@ function cluster(/** @type {{ kind: string, price: number, from?: number }[]} */
       zones.push(cur);
     }
   }
-  return zones.map((z) => ({ price: z.sum / z.kinds.length, low: z.low, high: z.high, kinds: z.kinds, families: new Set(z.kinds.map((k) => KINDS[k][1])).size, sources: new Set(z.kinds.map((k) => SOURCE[KINDS[k][1]])).size }));
+  return zones.map((z) => ({ price: z.sum / z.kinds.length, low: z.low, high: z.high, kinds: z.kinds, families: new Set(z.kinds.map((k) => NAMES[k][1])).size, sources: new Set(z.kinds.map((k) => SOURCE[NAMES[k][1]])).size }));
 }
 
 /**
@@ -401,6 +494,8 @@ function benchStock(/** @type {NewAccOut} */ acc, /** @type {string} */ symbol, 
     };
     for (const lv of base.levels) pair(lv.kind, lv.price, first);
     for (const lv of formed(bars)) pair(lv.kind, lv.price, lv.from);
+    for (const lv of trialFor(S, k, adr)) pair(lv.kind, lv.price, first);
+    for (const lv of formedTrial(bars)) pair(lv.kind, lv.price, lv.from);
     for (const z of cluster(base.levels, adr)) pair(`zone:${Math.min(3, z.sources)}`, z.price, first);
     acc.dates.add(day.date);
     acc.stocks.add(symbol);
@@ -507,10 +602,20 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
   // sixty-odd kinds tried at once: the stricter reading counts that (bench.js holm); the plain verdict stays as it is
   holm([...rows, ...zones], { passWord: HOLDS, tOf: (/** @type {Shape} */ r) => r.t, dfOf: (/** @type {Shape} */ r) => (r.sessions || 0) - 1 });
   for (const r of [...rows, ...zones]) /** @type {Strict} */ (r.strict).why = /** @type {Strict} */ (r.strict).why.replace("the plain bench", "the plain test").replace("engines tried", "kinds of level tried");
+  // the kinds on trial: judged by the same rule; their stricter reading counts them among everything tried, and leaves the
+  // reading of the kinds above as it was
+  const trial = /** @type {Shape[]} */ (Object.entries(TRIAL)
+    .map(([id, [name, fam]]) => row(id, name, FAMILIES[fam]))
+    .filter(Boolean));
+  if (trial.length) {
+    holm([...[...rows, ...zones].map((r) => ({ ...r })), ...trial], { passWord: HOLDS, tOf: (/** @type {Shape} */ r) => r.t, dfOf: (/** @type {Shape} */ r) => (r.sessions || 0) - 1 });
+    for (const r of trial) /** @type {Strict} */ (r.strict).why = /** @type {Strict} */ (r.strict).why.replace("the plain bench", "the plain test").replace("engines tried", "kinds of level tried");
+  }
   const pc = (/** @type {number | null} */ x) => (num(x) ? r1(x * 100) : null);
   return {
     version: VERSION,
     available: true,
+    trial,
     sessions: dates.length,
     from: dates[0],
     to: dates[dates.length - 1],
@@ -544,14 +649,16 @@ function mapNow(/** @type {Bar[] | null} */ rawBars, /** @type {ReportOut | null
   if (!base) return { version: VERSION, available: false, reason: "Too little price history for a level map yet." };
   const price = last.c;
   const { adr } = base;
-  const all = [...base.levels, ...(live ? formed(last.bars) : [])];
-  const byId = new Map(((rec && rec.rows) || []).map((r) => [r.id, r]));
+  const byId = new Map([...((rec && rec.rows) || []), ...((rec && rec.trial) || [])].map((r) => [r.id, r]));
   const zoneRow = (/** @type {number} */ c) => ((rec && rec.zones) || []).find((r) => r.id === `zone:${Math.min(3, c)}`) || null;
   const ok = (/** @type {Shape | null} */ r) => Boolean(r && r.verdict === HOLDS && (!r.strict || r.strict.pass));
+  // a kind on trial is drawn only once the bench says it holds
+  const proven = (/** @type {{ kind: string }} */ lv) => ok(byId.get(lv.kind) || null);
+  const all = [...base.levels, ...(live ? formed(last.bars) : []), ...trialFor(S, k, adr).filter(proven), ...(live ? formedTrial(last.bars).filter(proven) : [])];
   const zones = cluster(all, adr).map((z) => {
     // the members, proven ones first (the strongest measured edge leading)
     const edgeOf = (/** @type {{ id: string, name: string, row: Shape | null }} */ m) => (ok(m.row) ? 1000 + (/** @type {Shape} */ (m.row).latest.edgePct || 0) : 0);
-    const members = [...new Set(z.kinds)].map((id) => ({ id, name: KINDS[id][0], row: byId.get(id) || null })).sort((a, b) => edgeOf(b) - edgeOf(a));
+    const members = [...new Set(z.kinds)].map((id) => ({ id, name: NAMES[id][0], row: byId.get(id) || null })).sort((a, b) => edgeOf(b) - edgeOf(a));
     const best = ok(members[0].row) ? members[0] : null;
     const zr = zoneRow(z.sources);
     const src = best ? best.row : ok(zr) ? zr : null;
@@ -593,7 +700,7 @@ function mapNow(/** @type {Bar[] | null} */ rawBars, /** @type {ReportOut | null
   };
 }
 
-module.exports = { VERSION, FAMILIES, KINDS, SOURCE, HOLDS, NEAR, PASS, sessionsOf, roundStep, levelsFor, formed, cluster, test, newAcc, benchStock, report, mapNow };
+module.exports = { VERSION, FAMILIES, KINDS, TRIAL, trialFor, formedTrial, SOURCE, HOLDS, NEAR, PASS, sessionsOf, roundStep, levelsFor, formed, cluster, test, newAcc, benchStock, report, mapNow };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar */
@@ -608,7 +715,7 @@ module.exports = { VERSION, FAMILIES, KINDS, SOURCE, HOLDS, NEAR, PASS, sessions
 /** @typedef {{ low: number, high: number, last: number, sum: number, kinds: string[] }} Zone */
 /** @typedef {{ tests: number, rate: number | null, above: number | null, below: number | null, gap: number }} Side */
 /** @typedef {NonNullable<ReturnType<typeof mapNow>>} MapNowOut */
-/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, cut?: string, stocks?: number, rules?: Rules, control?: Control, rows: Shape[], zones: Shape[], reason?: string }} ReportResult */
+/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, cut?: string, stocks?: number, rules?: Rules, control?: Control, rows: Shape[], zones: Shape[], trial?: Shape[], reason?: string }} ReportResult */
 /** @typedef {{ unit: number, near: number, within: number, pass: { tests: number, sessions: number, t: number }, test: string }} Rules */
 /** @typedef {{ tests: number, holdPct: number | null, asSupportPct: number | null, asResistancePct: number | null, latestHoldPct: number | null }} Control */
 /** @typedef {{ version: string, available: boolean, forSession?: string, price?: number, adr?: number, adrPct?: number, measured?: boolean, resistances?: Resistance[], supports?: Resistance[], note?: string, reason?: string }} MapNowResult */

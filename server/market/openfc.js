@@ -505,6 +505,14 @@ function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number
     directionN: dir.length,
     // is it getting better? the older half of the record against the newer half
     trend: recent.length >= 20 ? { earlierMaePct: r2(mean(errs.slice(0, half))), laterMaePct: r2(mean(errs.slice(half))) } : null,
+    // 1 Jan 2027 (docs/architecture/76, point 4): the same two misses over the stocks' opens forecast SINCE only a share of the
+    // blended gap is stated (30 Dec 2026: those records carry `blendPct`). This, not the whole record above, says whether the
+    // stated centre now beats "it opens at the previous close"; 20 sessions of it decide.
+    sinceShare: (() => {
+      const own = recent.filter((r) => !r.isIndex && num(r.blendPct));
+      if (!own.length) return null;
+      return { n: own.length, days: new Set(own.map((r) => r.date)).size, maePct: r2(mean(own.map((r) => Math.abs(r.gapPct - r.actual.gapPct)))), flatMaePct: r2(mean(own.map((r) => Math.abs(r.actual.gapPct)))) };
+    })(),
   };
   return L;
 }
@@ -542,7 +550,7 @@ module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastO
 /** @typedef {{ n: number, weights: EmptyLearningWeights, bySymbol: EmptyLearningBySymbol, cueBias: number, cueMae: number | null, cueN: number, bandScale: number, tiltK: number, stats: Stats | null, updatedAt: string | null, cueSlope: number, gapSlope: number, rules: number, expertMae?: ExpertMae }} Shape2 */
 /** @typedef {Record<string, number>} EmptyLearningWeights */
 /** @typedef {Record<string, { n: number, bias: number, mae: number, last?: string }>} EmptyLearningBySymbol */
-/** @typedef {{ n: number, days: number, maePct: number, flatMaePct: number, betterPct: number, insidePct: number, directionPct: number | null, directionN: number, trend: { earlierMaePct: number, laterMaePct: number } | null }} Stats */
+/** @typedef {{ n: number, days: number, maePct: number, flatMaePct: number, betterPct: number, insidePct: number, directionPct: number | null, directionN: number, trend: { earlierMaePct: number, laterMaePct: number } | null, sinceShare?: { n: number, days: number, maePct: number, flatMaePct: number } | null }} Stats */
 /** @typedef {{ flat?: number, index?: number, pattern?: number, signals?: number }} ExpertMae */
 /** @typedef {NonNullable<ReturnType<typeof emptyLearning>> & { expertMae?: ExpertMae }} EmptyLearningOut */
 /** @typedef {{ symbol: string, daily: DayBar[], nifty?: DayBar[] | null, cue: CueOut | null, soft?: SoftOut, learned?: EmptyLearningOut | null, isIndex?: boolean, us?: { closes: UsClose[], move: number | null } | null, dividend?: number }} ForecastOpenArgs */

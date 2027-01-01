@@ -27,6 +27,7 @@
 const B = require("./market/bench");
 const A = require("./market/asof");
 const FB = require("./market/forecastbench");
+const { sectorOf } = require("./market/sectors");
 const DF = require("./market/dailyfc");
 const DF2 = require("./market/dailyfc2");
 const DP = require("./market/daypicks");
@@ -46,6 +47,22 @@ const DOC = "market/bench.json";
 const IST = 5.5 * 3600 * 1000;
 const { istDate } = require("./figures");
 const pause = () => new Promise((r) => setImmediate(r));
+
+/**
+ * The groups a stock is counted in for "how often the band held" (forecastbench bandBy): its sector, and the third of the studied
+ * stocks it falls in by what it trades in a day. A stock with no stored bars has a sector only.
+ */
+function groupsOf(/** @type {Map<string, number>} */ turnover) {
+  const sorted = [...turnover.values()].filter((v) => v > 0).sort((a, b) => a - b);
+  const lo = sorted.length >= 9 ? sorted[Math.floor(sorted.length / 3)] : null;
+  const hi = sorted.length >= 9 ? sorted[Math.floor((sorted.length * 2) / 3)] : null;
+  return (/** @type {string} */ symbol) => {
+    const out = [{ kind: "sector", id: sectorOf(symbol) }];
+    const v = turnover.get(symbol);
+    if (lo !== null && hi !== null && v && v > 0) out.push({ kind: "liquidity", id: v < lo ? "Least traded third" : v < hi ? "Middle third" : "Most traded third" });
+    return out;
+  };
+}
 
 class BenchError extends Error {
   constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
@@ -239,12 +256,18 @@ class Bench {
     if (!h) uni = [];
     /** @type {Map<string, Proxy>} */ const proxy = new Map();
     /** @type {Map<string, number[]>} */ const wild = new Map(); // how wild the whole market was each day
+    /** @type {Map<string, number>} */ const turnover = new Map();
     for (const symbol of uni) {
       /** @type {Job} */ (this.job).current = symbol;
       const bars = this._bars(/** @type {HistoryStore} */ (h), symbol); // no stocks without a store
       if (bars.length >= 200) {
         DP.addToMarket(proxy, DP.analyse(bars));
         RACE.addWild(wild, LM.sessionsOf(bars));
+        // 1 Jan 2027: what the stock trades in a day (rupees, its last 20 sessions), for the band's count by liquidity
+        const last = bars.slice(-1500);
+        let rupees = 0;
+        for (const b of last) rupees += Number(b.c) * Number(b.v) || 0;
+        turnover.set(symbol, rupees / Math.max(1, last.length / 75)); // whole sessions of 75 five-minute bars
       }
       /** @type {Job} */ (this.job).done += 1;
       await pause();
@@ -406,7 +429,7 @@ class Bench {
     /** @type {Job} */ (this.job).pass = 4;
     /** @type {Job} */ (this.job).current = "the forecasts";
     await pause();
-    const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
+    const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])), { groups: groupsOf(turnover) });
     const rec = { at: new Date(this.now()).toISOString(), trigger: /** @type {Job} */ (this.job).trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
@@ -597,7 +620,7 @@ const TREND_WINDOWS = [
   return { pick, trend: { ...best.t, window: { id: best.w.id, label: best.w.label, sessions: best.w.n } } };
 };
 
-module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood };
+module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood, groupsOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */

@@ -3,12 +3,13 @@
 import React from "react";
 import Trust from "../Trust";
 import useRead from "../useRead";
+import { TRUST_URL } from "../CardRecord";
 import "./summary.css";
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const result = (r) => (num(r.net) ? `${r.net > 0 ? "+" : r.net < 0 ? "−" : ""}${Math.abs(r.net).toFixed(r.unit === "R" ? 2 : 3)}${r.unit}` : "—");
 
-export const TRUST_URL = "/api/admin/bench?part=trust";
+export { TRUST_URL };
 
 /** The same answer in one line, for the pages that act on it (1 Jan 2027: the table itself is on the Record page). */
 export function TrustLine({ href }) {

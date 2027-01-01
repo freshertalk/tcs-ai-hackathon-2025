@@ -21,6 +21,8 @@ const path = require("path");
 const I = require("./indicators");
 const { sectorOf } = require("./sectors");
 const NH = require("./nse-holidays");
+const { dayShare } = require("./session");
+const { istMin } = require("./istclock");
 
 const { num, r2, r1, istDate } = require("../figures");
 const IST = 5.5 * 3600 * 1000;
@@ -548,6 +550,9 @@ class Universe {
     const skipped = { noQuote: 0, outOfDate: 0 };
     const mend = [];
     let considered = 0;
+    // how much of the session is over (1 once it has closed): "the usual volume by now" is read against it
+    const today = conds.some((k) => S.DAY_TYPES.has(k.type));
+    const share = live ? Math.min(1, Math.max(0, (istMin(this.market.now()) - 555) / 375)) : 1;
     for (const [s, rec] of all) {
       if (rec.fund && !funds) continue;
       considered += 1;
@@ -564,9 +569,15 @@ class Universe {
       }
       if (/** @type {number} */ (minTurnover) > 0 && !(rec.to >= /** @type {number} */ (minTurnover))) continue;
       const series = /** @type {number[]} */ (r.live ? [.../** @type {number[]} */ (r.base), q.last] : r.base);
-      if (!S.passes(series, num(q.changePct) ? q.changePct : NaN, conds)) continue;
+      // today's own session, for the conditions on it (1 Jan 2027): the volume so far against the stock's usual turnover by this
+      // time of day (its average daily turnover times the share of a day's volume usually done by now)
+      const vwap = num(q.avgPrice) && Number(q.avgPrice) > 0 ? Number(q.avgPrice) : null;
+      const doneCr = num(q.volume) && Number(q.volume) > 0 ? (Number(q.volume) * (vwap || q.last)) / 1e7 : null;
+      const relVol = doneCr !== null && rec.to > 0 && share > 0 ? doneCr / (rec.to * (dayShare(share, s) || share)) : null;
+      const day = { last: q.last, open: q.open, high: q.high, low: q.low, prevClose: q.prevClose, vwap, relVol };
+      if (!S.passes(series, num(q.changePct) ? q.changePct : NaN, conds, day)) continue;
       const rs = S.rsi(series, 14);
-      rows.push({ symbol: s, name: rec.n, last: r2(q.last), changePct: r2(q.changePct), rsi: rs === null ? null : r1(rs), volume: q.volume ?? null, avgTurnoverCr: rec.to, fund: Boolean(rec.fund) });
+      rows.push({ symbol: s, name: rec.n, last: r2(q.last), changePct: r2(q.changePct), rsi: rs === null ? null : r1(rs), volume: q.volume ?? null, avgTurnoverCr: rec.to, fund: Boolean(rec.fund), ...(relVol !== null && today ? { relVol: r2(relVol) } : {}) });
     }
     this._heal(mend);
     rows.sort((a, b) => (b.avgTurnoverCr || 0) - (a.avgTurnoverCr || 0));

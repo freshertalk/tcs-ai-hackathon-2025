@@ -141,12 +141,45 @@ function slippage(/** @type {MeasuredRow[]} */ rows) {
   };
 }
 
+/** How far the price went against the trade and for it while it was open, % of the entry (the journal's excursions); {} when not measured. */
+/** @returns {{ against?: number, forIt?: number }} */
+function pathOf(/** @type {Trip} */ t) {
+  const e = /** @type {{ exc?: { maePct?: number, mfePct?: number } | null }} */ (t).exc;
+  return e && num(e.maePct) && num(e.mfePct) ? { against: Math.abs(e.maePct), forIt: Math.max(0, e.mfePct) } : {};
+}
+
+/**
+ * The next trade's stop and target, seen from the owner's own trades (1 Jan 2027, docs/architecture/76 point 22): how far trades went
+ * against the owner and for the owner before they ended. Four facts, each a middle or a three-quarter mark of the owner's own trades;
+ * nothing is said under REACH.trades trades with a price path. A measure to set a stop and a target by, not a plan.
+ */
+const REACH = { trades: 12 };
+function quantile(/** @type {number[]} */ list, /** @type {number} */ q) {
+  if (!list.length) return null;
+  const s = [...list].sort((a, b) => a - b);
+  const x = (s.length - 1) * q;
+  const lo = Math.floor(x);
+  return Math.round((s[lo] + (x - lo) * (s[Math.min(s.length - 1, lo + 1)] - s[lo])) * 100) / 100;
+}
+function ownReach(/** @type {TradeOfOut[]} */ rows) {
+  const seen = rows.filter((r) => num(r.against) && num(r.forIt));
+  if (seen.length < REACH.trades) return { n: seen.length, need: REACH.trades, text: "" };
+  const won = seen.filter((r) => r.net > 0);
+  const lost = seen.filter((r) => r.net <= 0);
+  const of = (/** @type {TradeOfOut[]} */ list, /** @type {"against" | "forIt"} */ k, /** @type {number} */ q) => quantile(list.map((r) => Number(r[k])), q);
+  const out = { n: seen.length, need: REACH.trades, against: of(seen, "against", 0.5), forIt: of(seen, "forIt", 0.5), winners: { n: won.length, against: of(won, "against", 0.75) }, losers: { n: lost.length, forIt: of(lost, "forIt", 0.5) } };
+  const parts = [`On ${many(out.n, "trade")} with a price path, half went ${Number(out.against).toFixed(2)}% or more against you before they ended and half went ${Number(out.forIt).toFixed(2)}% or more your way.`];
+  if (won.length >= 5) parts.push(`Three in four of your ${won.length} winners never went more than ${Number(out.winners.against).toFixed(2)}% against you.`);
+  if (lost.length >= 5) parts.push(`Half of your ${lost.length} losers had been ${Number(out.losers.forIt).toFixed(2)}% or more in profit.`);
+  return { ...out, text: parts.join(" ") };
+}
+
 /** A closed intraday trade of the journal with what the desk's plan said when its entry was sent. @param sent Map order id → sent order */
 function tradeOf(/** @type {Trip} */ t, /** @type {Map<string, SentOrder>} */ sent) {
   if (!t || t.open || !t.intraday || !CASH.has(t.exchange) || !num(t.net) || !(t.entryAvg > 0) || !(t.qty > 0)) return null;
   const side = t.side === "long" ? "BUY" : "SELL";
   const plan = (t.orderShares || []).map(([k]) => (k.startsWith(`${side}:`) ? sent.get(k.slice(side.length + 1)) : null)).find((o) => o && (o.grade || o.setup));
-  return { day: dayOf(t.exitAt), min: minOf(t.entryAt), symbol: t.symbol, side: t.side, net: t.net, v: (t.net / (t.entryAvg * t.qty)) * 100, grade: (plan && plan.grade) || null, setup: (plan && plan.setup) || null, setupName: (plan && plan.setupName) || "" };
+  return { day: dayOf(t.exitAt), min: minOf(t.entryAt), symbol: t.symbol, side: t.side, net: t.net, v: (t.net / (t.entryAvg * t.qty)) * 100, grade: (plan && plan.grade) || null, setup: (plan && plan.setup) || null, setupName: (plan && plan.setupName) || "", ...pathOf(t) };
 }
 
 /** @type {Record<string, string>} */ const WORD = { proven: "Proven", losing: "Losing", "not proven": "Not proven yet" };
@@ -168,6 +201,7 @@ function ownTrades(/** @type {TradeOfOut[]} */ rows) {
     return { ...s, text: sayTrades(s) };
   };
   return {
+    reach: ownReach(rows),
     all: cut(rows),
     byGrade: cutsOf(
       rows,
@@ -248,7 +282,7 @@ function ownLine(/** @type {OwnTradesOut} */ own, /** @type {{ grade?: string | 
   return `Your own trades${s ? `, ${s.label}` : g ? `, grade ${g.id}` : ""}: ${(s || g || own.all).text}`;
 }
 
-module.exports = { RULE, TYPES, WARN, fillsByOrder, rowOf, meanOf, slippage, tradeOf, ownTrades, ownLine, ownWarn };
+module.exports = { RULE, TYPES, WARN, REACH, fillsByOrder, rowOf, meanOf, slippage, tradeOf, ownTrades, ownReach, ownLine, ownWarn };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./journal").ClosedTrip} Trip */

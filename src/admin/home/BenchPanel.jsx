@@ -30,6 +30,32 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "nu
 // passes on its own, but not once the number of engines tried at once is counted (the bench's `strict`, 4 Dec 2026)
 const luck = (r) => Boolean(r.strict && PASSES.has(r.verdict) && !r.strict.pass);
 
+/** 1 Jan 2027: the kinds of level on trial (unfilled gaps, anchored VWAP, today's value area): which hold, which break, which say nothing yet. */
+export function trialLine(trial) {
+  const of = (word) => trial.filter((r) => r.verdict === word && (!r.strict || r.strict.pass || word !== "holds better than chance"));
+  const holds = of("holds better than chance");
+  const breaks = of("breaks more than chance");
+  const rest = trial.length - holds.length - breaks.length;
+  const names = (rows) => rows.map((r) => `${r.name} (held ${r.holdPct}% against ${r.mirrorPct}% for its mirror price)`).join("; ");
+  return `On trial, drawn on the map only once they hold: ${trial.length} kinds from unfilled gaps, anchored VWAP and today's own value area.${holds.length ? ` Holding: ${names(holds)}.` : ""}${breaks.length ? ` Breaking more than chance: ${names(breaks)}.` : ""}${rest ? ` ${rest} not proven either way.` : ""}`;
+}
+
+/**
+ * 1 Jan 2027: the 70% band by kind of stock (sector, and the third by what it trades), in one line an engine: the groups where it
+ * fails first, each with its share inside and its count; nothing for an engine whose groups are all too few to say.
+ */
+export function bandLines(fc) {
+  return (fc || [])
+    .filter((r) => Array.isArray(r.bandBy) && r.bandBy.some((g) => g.word !== "too few to say"))
+    .map((r) => {
+      const judged = r.bandBy.filter((g) => g.word !== "too few to say");
+      const off = judged.filter((g) => g.word !== "as promised");
+      const said = off.slice(0, 4).map((g) => `${g.word} for ${g.id} (${g.pct}% inside of ${g.n.toLocaleString("en-IN")})`);
+      const rest = judged.length - off.length;
+      return `${r.name}, its 70% band by kind of stock: ${off.length ? `${said.join("; ")}${off.length > 4 ? `; and ${off.length - 4} more` : ""}${rest ? `; as promised in the other ${rest}` : ""}` : `as promised in all ${judged.length} groups counted`}.`;
+    });
+}
+
 function Rows({ rows, figure, wrap = false }) {
   return (
     <ul className={`fs-bench__rows${wrap ? " is-wrap" : ""}`}>
@@ -132,6 +158,11 @@ export default function BenchPanel() {
           <article aria-label="Forecasts">
             <h3>Forecasts, scored on their kept live calls</h3>
             <Rows rows={fc} figure={(r) => (r.judged ? `${r.judged} calls · ${r.hitPct}% right${r.netPct == null ? "" : ` · ${r.netPct > 0 ? "+" : ""}${r.netPct}% each after charges`}` : "no calls judged")} />
+            {bandLines(fc).map((t) => (
+              <p className="fs-dim" key={t}>
+                {t}
+              </p>
+            ))}
           </article>
         )}
         {lev && (
@@ -141,6 +172,7 @@ export default function BenchPanel() {
             <p className="fs-dim">
               {holding} of {kinds.length} kinds of level held more often than their mirror price (the same distance on the other side){said.length > 12 ? `; ${said.length - 12} more with a verdict are in the record` : ""}. The rest are not proven and not listed.
             </p>
+            {Array.isArray(lev.trial) && lev.trial.length > 0 ? <p className="fs-dim">{trialLine(lev.trial)}</p> : null}
           </article>
         )}
         {rng.length > 0 && (

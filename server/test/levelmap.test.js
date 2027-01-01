@@ -250,3 +250,68 @@ test("30 Dec 2026: on a weekend the map for the next session counts last week an
   assert.ok(surely(surely(monday)[0]) > 1030 && surely(surely(monday)[0]) < 1032 && surely(surely(monday)[1]) > 1030 && surely(surely(monday)[1]) < 1032, `the week of 26–30 October and October itself (${monday})`);
   for (const day of ["2026-10-31", "2026-11-01", undefined]) assert.deepEqual([priceOf(day, "Last week's high"), priceOf(day, "Last month's high")], monday, `${day}: the same levels as on Monday morning`);
 });
+
+test("1 Jan 2027: kinds on trial (unfilled gaps, anchored VWAP, today's value area) are benched apart and drawn only once proven", () => {
+  for (const [id, [name, fam]] of Object.entries(LM.TRIAL)) assert.ok(name && LM.FAMILIES[fam] && LM.SOURCE[fam] && !LM.KINDS[id], id);
+  // thirty sessions; from the 26th on every price is 20% higher: a gap up from 104 to 122.4 that is never traded back to
+  const raw = shaped(30, (_, made) => (made >= 25 ? 1.2 : 1));
+  const S = LM.sessionsOf(raw);
+  const k = S.length;
+  const { adr } = surely(LM.levelsFor(S, k, "2026-04-13", null));
+  const got = LM.trialFor(S, k, adr);
+  assert.deepEqual(priceOf(got, "gapf"), [104], "the close before the gap");
+  // the VWAP from the first bar of the gap session (also the bar of the 20-session high) to yesterday's close: equal volumes
+  const typical = (/** @type {any[]} */ bars) => bars.reduce((a, b) => a + (b.h + b.l + b.c) / 3, 0) / bars.length;
+  const since = S.slice(25).flatMap((s) => s.bars);
+  assert.ok(near(priceOf(got, "avh")[0], typical(since)) && near(priceOf(got, "avg")[0], typical(since)));
+  // the 20-session low is the second bar of the first of the twenty sessions
+  const low = [...S[k - 20].bars.slice(1), ...S.slice(k - 19).flatMap((s) => s.bars)];
+  assert.ok(near(priceOf(got, "avl")[0], typical(low)));
+  // a gap that was traded back to is no level; nor is there anything with too little history
+  const filled = LM.sessionsOf(shaped(30, (_, made) => (made === 25 ? 1.2 : 1)));
+  // (one session 20% higher: the gap up to it was traded back to the next day; the gap down from its close of 124.8 never was)
+  assert.deepEqual(priceOf(LM.trialFor(filled, filled.length, 10), "gapf"), [124.8]);
+  assert.deepEqual(LM.trialFor(S, 10, adr), []);
+  // none of them is among the levels every map draws, and the formulas above are untouched by them
+  assert.equal(surely(LM.levelsFor(S, k, "2026-04-13", null)).levels.some((/** @type {any} */ x) => LM.TRIAL[x.kind]), false);
+
+  // today's own value area: only once the first hour is over
+  const day = bars5(1, 5);
+  assert.deepEqual(LM.formedTrial(day.slice(0, 10)), []);
+  const formed = LM.formedTrial(day);
+  assert.deepEqual(formed.map((x) => [x.kind, x.from]), [["dpoc", 12], ["dvah", 12], ["dval", 12]]);
+  assert.ok(formed[1].price > formed[2].price && formed[0].price <= formed[1].price && formed[0].price >= formed[2].price);
+
+  // the map: without a verdict the gap is not drawn; with "holds" (stricter reading too) it is, under its own name
+  const zonesOf = (/** @type {any} */ rec) => {
+    // today (the 30th session) trades back down at the old prices, beside the close the gap left behind: the five nearest are listed
+    const m = /** @type {any} */ (LM.mapNow(shaped(30, (_, made) => (made >= 25 && made < 29 ? 1.2 : 1)), rec));
+    return [...m.supports, ...m.resistances].flatMap((/** @type {any} */ z) => z.names);
+  };
+  const row = (/** @type {string} */ verdict, pass = true) => ({ rows: [], zones: [], trial: [{ id: "gapf", name: LM.TRIAL.gapf[0], verdict, strict: { pass, why: "" }, latest: { holdPct: 61, mirrorPct: 50, edgePct: 9, tests: 400 } }] });
+  assert.equal(zonesOf(null).includes(LM.TRIAL.gapf[0]), false);
+  assert.equal(zonesOf(row("not proven")).includes(LM.TRIAL.gapf[0]), false);
+  assert.equal(zonesOf(row(LM.HOLDS, false)).includes(LM.TRIAL.gapf[0]), false);
+  assert.equal(zonesOf(row(LM.HOLDS)).includes(LM.TRIAL.gapf[0]), true);
+});
+
+test("1 Jan 2027: the bench tests the kinds on trial and reports them apart; the other kinds' figures do not move", () => {
+  const acc = LM.newAcc();
+  const stocks = Array.from({ length: 6 }, (_, j) => bars5(120, 700 + j));
+  stocks.forEach((b, j) => LM.benchStock(acc, `S${j}`, b));
+  const rep = /** @type {any} */ (LM.report(acc));
+  assert.ok(rep.available);
+  const ids = rep.trial.map((/** @type {any} */ r) => r.id);
+  for (const id of ["avh", "avl", "dpoc", "dvah", "dval"]) assert.ok(ids.includes(id), id);
+  for (const r of rep.trial) assert.ok(LM.TRIAL[r.id] && r.strict && typeof r.strict.pass === "boolean" && r.levelTests > 0, r.id);
+  assert.equal(rep.rows.some((/** @type {any} */ r) => LM.TRIAL[r.id]), false);
+  // the same sessions without the kinds on trial: every other row and zone is the same to the last figure
+  const bare = LM.newAcc();
+  stocks.forEach((b, j) => LM.benchStock(bare, `S${j}`, b));
+  for (const id of Object.keys(LM.TRIAL)) bare.keys.delete(id);
+  const plain = /** @type {any} */ (LM.report(bare));
+  assert.deepEqual(plain.rows, rep.rows);
+  assert.deepEqual(plain.zones, rep.zones);
+  assert.deepEqual(plain.control, rep.control);
+  assert.deepEqual(plain.trial, []);
+});

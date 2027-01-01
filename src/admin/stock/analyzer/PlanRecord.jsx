@@ -100,6 +100,11 @@ export function OwnTrades({ own }) {
         <div>
           <h3>Your own trades, last {own.days} days</h3>
           <p>{t.all.text.charAt(0).toUpperCase() + t.all.text.slice(1)}</p>
+          {t.reach && t.reach.text ? (
+            <p data-tip="From the price path of your own closed intraday trades (the journal's excursions): how far each went against you and your way while it was open, as a share of the entry. A measure to set a stop and a target by; the desk changes no plan from it.">
+              {t.reach.text}
+            </p>
+          ) : null}
         </div>
       </header>
       <div className="pr-grid">

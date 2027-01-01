@@ -65,7 +65,7 @@ function wilson(/** @type {number} */ k, /** @type {number} */ n) {
 // eN/eAbs/eSq: the error of a predicted move (MAE, RMSE), and rwAbs/rwSq the random walk's (it predicts no move) — 4 Dec 2026
 const emptyDay = () => ({ n: 0, leaning: 0, flat: 0, judged: 0, hits: 0, pN: 0, pSum: 0, ups: 0, bN: 0, bIn: 0, eN: 0, eAbs: 0, eSq: 0, rwAbs: 0, rwSq: 0, net: 0, paid: 0, bins: BINS.map(() => [0, 0]) });
 function newAcc() {
-  return { days: new Map(), stocks: new Set() };
+  return { days: new Map(), stocks: new Set(), /** @type {Map<string, number[]>} */ band: new Map() }; // band: stock → [checked, inside]
 }
 
 /**
@@ -89,6 +89,12 @@ function addCall(/** @type {NewAccOut} */ acc, /** @type {Shape} */ c) {
   if (c.inBand === true || c.inBand === false) {
     d.bN += 1;
     if (c.inBand) d.bIn += 1;
+    if (c.symbol) {
+      const b = acc.band.get(c.symbol) || [0, 0];
+      b[0] += 1;
+      if (c.inBand) b[1] += 1;
+      acc.band.set(c.symbol, b);
+    }
   }
   const flat = Math.abs(c.movePct) < FLAT_PCT;
   const up = c.movePct > 0 ? 1 : 0;
@@ -218,6 +224,34 @@ function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }}
   let band = null;
   if (all.bandN >= 200) band = Number(all.bandPct) < 60 ? "too narrow: fewer outcomes inside than the 70% it promises" : Number(all.bandPct) > 80 ? "too wide: more outcomes inside than the 70% it promises" : "about as wide as it promises";
   return { verdict, why, band, stocks: acc.stocks.size, ...all, earlier: strip(earlier), latest: strip(latest) };
+}
+
+/**
+ * 1 Jan 2027 (docs/architecture/76, point 3): the band's share inside, by kind of stock. "Holds 70% overall" can hide a group where
+ * it does not: the thinly traded, one sector. `groups(symbol)` names the groups a stock belongs to ([{ kind, id }]); a group is
+ * judged in words only on BAND_BY.min checked bands (the same 200 the whole band needs), and listed from BAND_BY.show.
+ */
+const BAND_BY = { min: 200, show: 50 };
+const bandWord = (/** @type {number} */ pct) => (pct < 60 ? "too narrow" : pct > 80 ? "too wide" : "as promised");
+function bandBy(/** @type {NewAccOut} */ acc, /** @type {(symbol: string) => { kind: string, id: string }[]} */ groups) {
+  /** @type {Map<string, { kind: string, id: string, n: number, inside: number, stocks: number }>} */ const sum = new Map();
+  for (const [symbol, [n, inside]] of acc.band || []) {
+    for (const g of groups(symbol) || []) {
+      const key = `${g.kind}|${g.id}`;
+      const row = sum.get(key) || { kind: g.kind, id: g.id, n: 0, inside: 0, stocks: 0 };
+      row.n += n;
+      row.inside += inside;
+      row.stocks += 1;
+      sum.set(key, row);
+    }
+  }
+  return [...sum.values()]
+    .filter((r) => r.n >= BAND_BY.show)
+    .map((r) => {
+      const pct = r1((r.inside / r.n) * 100);
+      return { kind: r.kind, id: r.id, stocks: r.stocks, n: r.n, pct, word: r.n >= BAND_BY.min ? bandWord(pct) : "too few to say" };
+    })
+    .sort((a, b) => (a.kind === b.kind ? a.pct - b.pct : a.kind < b.kind ? -1 : 1));
 }
 
 /* ============================================================ the engines' stored calls, read back */
@@ -421,16 +455,19 @@ function collect(/** @type {(name: string) => object[]} */ items) {
   return accs;
 }
 
-function report(/** @type {CollectOut} */ accs) {
+function report(/** @type {CollectOut} */ accs, /** @type {{ groups?: ((symbol: string) => { kind: string, id: string }[]) | null }} */ { groups = null } = {}) {
   /** @type {Set<string>} */ const dates = new Set();
   for (const a of Object.values(accs)) for (const d of a.days.keys()) dates.add(d);
   const cut = cutOf([...dates]);
   const all = [...dates].sort();
-  const rows = ENGINES.filter((e) => accs[e.id]).map((e) => ({ id: e.id, name: e.name, what: e.what, ...judge(accs[e.id], { cut }) }));
+  const rows = ENGINES.filter((e) => accs[e.id]).map((e) => {
+    const by = groups ? bandBy(accs[e.id], groups) : [];
+    return { id: e.id, name: e.name, what: e.what, ...judge(accs[e.id], { cut }), ...(by.length ? { bandBy: by } : {}) };
+  });
   return { version: RULES.version, rules: { ...RULES }, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
 }
 
-module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
+module.exports = { RULES, FLAT_PCT, BINS, BAND_BY, bandBy, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */

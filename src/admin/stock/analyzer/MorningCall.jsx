@@ -10,6 +10,7 @@ import { useExchangeNow } from "../../clock/exchangeClock";
 import { inr, isNum, num, pct } from "./format";
 import { RangeMap } from "./DeskTopVisuals";
 import useRead from "../../useRead";
+import CardRecord from "../../CardRecord";
 
 const enc = encodeURIComponent;
 const STAGE = {
@@ -256,6 +257,7 @@ export default function MorningStrip({ m, day = null }) {
             </div>
           )}
           <p className="mc-rule">{m.rule}</p>
+          <CardRecord ids={["morning:opening"]} className="mc-rule" />
         </div>
       )}
     </section>

@@ -116,3 +116,66 @@ test("on the ticket: an intraday entry is told the stock, the side and the minut
   assert.ok(Array.isArray((await d.svc.preview(ticket())).nudges));
   assert.doesNotMatch((await warns({})).join(" "), /Your own trades/);
 });
+
+test("1 Jan 2027: how far the owner's own trades went against and for them before they ended; nothing under twelve trades with a price path", () => {
+  // the journal's excursion becomes the two distances; a trade never followed on bars has none
+  const trip = { open: false, intraday: true, exchange: "NSE", net: 120, entryAvg: 100, qty: 10, side: "long", symbol: "SBIN", entryAt: Date.parse("2026-12-21T10:00:00+05:30"), exitAt: Date.parse("2026-12-21T11:00:00+05:30") };
+  const seen = /** @type {any} */ (O.tradeOf(/** @type {any} */ ({ ...trip, exc: { maePct: -0.4, mfePct: 0.9 } }), new Map()));
+  assert.deepEqual([seen.against, seen.forIt], [0.4, 0.9]);
+  const bare = /** @type {any} */ (O.tradeOf(/** @type {any} */ (trip), new Map()));
+  assert.equal("against" in bare, false);
+  // eight winners that dipped 0.1 to 0.8% and ran 1%; six losers that fell 1% after being 0.2 to 0.7% up
+  const won = rows(8, 0.5).map((r, i) => ({ ...r, net: 50, against: 0.1 * (i + 1), forIt: 1 }));
+  const lost = rows(6, -0.5).map((r, i) => ({ ...r, net: -50, against: 1, forIt: 0.2 + 0.1 * i }));
+  const r = /** @type {any} */ (O.ownReach(/** @type {any} */ ([...won, ...lost, ...rows(5, 0.2)])));
+  assert.deepEqual([r.n, r.against, r.forIt], [14, 0.75, 1]);
+  assert.deepEqual([r.winners, r.losers], [{ n: 8, against: 0.63 }, { n: 6, forIt: 0.45 }]);
+  assert.equal(r.text, "On 14 trades with a price path, half went 0.75% or more against you before they ended and half went 1.00% or more your way. Three in four of your 8 winners never went more than 0.63% against you. Half of your 6 losers had been 0.45% or more in profit.");
+  // too few: the count and what is needed, no sentence
+  assert.deepEqual(O.ownReach(/** @type {any} */ (won)), { n: 8, need: 12, text: "" });
+  assert.equal(own(won, lost).reach.n, 14, "it is part of the owner's trades as the Record page reads them");
+  assert.equal(own(rows(20, 0.2)).reach.text, "");
+});
+
+test("1 Jan 2027: the price path of closed trades is measured without a press: what is still to do, done once, a failed read not asked for again", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "own-paths-"));
+  const store = { data: /** @type {any} */ ({}), update: (/** @type {(d: any) => void} */ fn) => fn(store.data) };
+  const at = (/** @type {string} */ hhmm) => Date.parse(`2026-12-21T${hhmm}:00+05:30`);
+  let down = false;
+  const asked = /** @type {string[]} */ ([]);
+  const market = {
+    ticker: null,
+    kiteState: () => ({ connected: false }),
+    kiteAuth: () => null,
+    minuteBarsBetween: async (/** @type {string} */ symbol, /** @type {number} */ from, /** @type {number} */ to) => {
+      asked.push(symbol);
+      if (down) throw new Error("no answer");
+      // a minute bar each minute: 0.5 below and 1 above the 800 entry while the trade is open
+      return Array.from({ length: Math.ceil((to - from) / 60000) }, (_, i) => ({ t: from + i * 60000, o: 800, h: 808, l: 796, c: 800, v: 10 }));
+    },
+  };
+  const svc = new TradingService(/** @type {any} */ ({ dir, store, market, now: () => at("16:30"), log: quiet }));
+  let n = 0;
+  const fill = (/** @type {string} */ symbol, /** @type {string} */ hhmm, /** @type {string} */ side, /** @type {number} */ px) => ({ id: `p${(n += 1)}`, exchange: "NSE", symbol, side, qty: 10, price: px, product: "MIS", at: at(hhmm) });
+  svc.journal.add(/** @type {any} */ ([fill("SBIN", "09:30", "BUY", 800), fill("SBIN", "10:30", "SELL", 804), fill("TCS", "11:00", "BUY", 800), fill("TCS", "11:40", "SELL", 798)]), "kite");
+  assert.equal(svc.excursionsBehind(), 2);
+  const r = await svc.excursions({ limit: 25 });
+  assert.deepEqual([r.done, r.failed, r.left], [2, [], 0]);
+  assert.equal(svc.excursionsBehind(), 0, "measured once, never again");
+  const trips = svc.journal.trips({});
+  assert.deepEqual(trips.map((t) => [t.symbol, /** @type {any} */ (t.exc).maePct, /** @type {any} */ (t.exc).mfePct]), [["SBIN", -0.5, 1], ["TCS", -0.5, 1]]);
+  // the Record page's measure reads them
+  const row = /** @type {any} */ (O.tradeOf(/** @type {any} */ (trips[0]), new Map()));
+  assert.deepEqual([row.against, row.forIt], [0.5, 1]);
+  // a trade whose bars cannot be read: counted as a failure, and the supervisor is not sent round again for it in this run
+  svc.journal.add(/** @type {any} */ ([fill("INFY", "12:00", "BUY", 800), fill("INFY", "12:30", "SELL", 801)]), "kite");
+  down = true;
+  assert.equal(svc.excursionsBehind(), 1);
+  const bad = await svc.excursions({ limit: 25 });
+  assert.deepEqual([bad.done, bad.failed], [0, ["INFY: no answer"]]);
+  assert.equal(svc.excursionsBehind(), 0);
+  down = false;
+  assert.equal((await svc.excursions({ limit: 25 })).done, 1, "the Journal's button still measures it");
+  assert.equal(asked.filter((s) => s === "SBIN").length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
