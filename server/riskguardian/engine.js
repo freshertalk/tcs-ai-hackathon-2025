@@ -1192,6 +1192,8 @@ class RiskGuardian extends EventEmitter {
       Object.assign(tr, { entryAt: saved.entryAt || now, seenAt: saved.seenAt || now, state: { ...saved.state, qty }, mem: { ...PL.newMemory(), ...(saved.mem || {}) }, gmem: { ...tr.gmem, ...(saved.gmem || {}) }, sized: Boolean(saved.sized), shadows: saved.shadows || null, mfePeak: M.num(saved.mfePeak) ? saved.mfePeak : p.average, recovered: true, slice: saved.slice || 0 });
       if (saved.paper && this.settings().mode === "paper") tr.paper = { ...tr.paper, ...saved.paper };
       if (saved.day === day && saved.tag) tr.tag = saved.tag;
+      // a cut sent just before the restart may still be rejected: it is known as ours, and due again then
+      if (saved.day === day) Object.assign(tr, { exitIds: saved.exitIds || [], exitHow: saved.exitHow || {}, bookDue: saved.bookDue || null });
     }
     // the owner's word about this position's stop outlives a restart, also when shares were added or sold meanwhile; not when it was closed
     const outNow = side === "long" ? p.sellQty : p.buyQty;
@@ -1385,9 +1387,11 @@ class RiskGuardian extends EventEmitter {
       return;
     }
 
-    if (tr.state.book && (held < 2 || (tr.book && held < tr.book.held))) {
+    // the trail says a booking is due at one look only: kept here until it has gone out (1 Jan 2027: one refusal, and it was never tried again)
+    if (tr.state.book) tr.bookDue = tr.state.book;
+    if (tr.bookDue && (held < 2 || (tr.book && held < tr.book.held))) {
       // it went out after all (an answer that never came), or the owner took some off
-      delete tr.state.book;
+      tr.bookDue = null;
       tr.book = null;
     }
     // the size against the per-trade risk limit: the size gives way, never the stop (not while an exit is handed over)
@@ -1404,9 +1408,9 @@ class RiskGuardian extends EventEmitter {
       }
       if (!actions.length) tr.sized = true; // else once the cut has gone out (1 Jan 2027: one refusal, and the position stayed five times the limit all day)
     }
-    if (!only && !hand && cutNow && tr.state.book && !actions.length) {
+    if (!only && !hand && cutNow && tr.bookDue && !actions.length) {
       if (!tr.book) tr.book = { held };
-      actions.push({ kind: "exit", quantity: Math.min(tr.state.book.qty, held - 1), how: "book", why: `partial booking at +${tr.params.bookAt}R: ${tr.state.book.qty} booked, the rest trailed` });
+      actions.push({ kind: "exit", quantity: Math.min(tr.bookDue.qty, held - 1), how: "book", why: `partial booking at +${tr.params.bookAt}R: ${tr.bookDue.qty} booked, the rest trailed` });
     }
 
     if (!actions.length) {
@@ -1568,7 +1572,7 @@ class RiskGuardian extends EventEmitter {
       if (how === "resize" || how === "book") {
         // a cut: due again, a little later each time; it never holds an exit back
         if (how === "resize") tr.sized = false;
-        else if (tr.state && tr.booked) tr.state.book = tr.booked;
+        else tr.bookDue = { qty: (tr.bookDue ? tr.bookDue.qty : 0) + (Number(o.quantity) || 0) }; // what this order was for, not what its other slices sold
         this._cutFailed(tr, now);
         this._say(tr, { level: "warn", title: `${tr.symbol}: the reduction was ${o.status}`, text: `${said(o)} The position keeps its size for now and the reduction is tried again.`, key: "cut-refused" });
         continue;
@@ -1589,6 +1593,8 @@ class RiskGuardian extends EventEmitter {
     }
     if (!last) return;
     tr.mem = PL.settle(tr.mem, { kind: "place" }, { ok: false, now }); // one try, in however many slices it went
+    // a stop the exchange took away is put back in this same look, as it always was; only one that does not hold waits longer each time
+    if (last.status === "CANCELLED" && tr.mem.failures === 1) tr.mem.retryAt = now;
     if (!tr.waived) this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was ${last.status}`, text: `${said(last)} ${rests ? "Another stop order still rests at Zerodha." : "No stop rests at Zerodha for this position."} Attempt ${tr.mem.failures}; it is tried again, and this server watches the price itself. Check Kite.`, key: tr.mem.failures >= 2 ? "stop-refused-again" : "stop-refused" });
   }
 
@@ -1752,7 +1758,10 @@ class RiskGuardian extends EventEmitter {
         // an order above the exchange's freeze quantity: the size of one order is halved and the stop goes out in slices
         if ((a.kind === "place" || (a.kind === "modify" && a.quantity)) && /freeze|maximum allowed quantity|quantity exceeds/i.test(r.error || "")) {
           const lot = tr.feed && tr.feed.lot > 1 ? tr.feed.lot : 1;
+          const before = tr.slice || Infinity;
           tr.slice = Math.max(lot, Math.floor((a.quantity || tr.qty) / 2 / lot) * lot);
+          // finding the size Zerodha takes is no failed try: the smaller order goes at the next look (1 Jan 2027: in Live, three halvings came to the deadline and a sound position was closed)
+          if (tr.slice < before) tr.mem = { ...tr.mem, failures: Math.max(0, (tr.mem.failures || 0) - 1), retryAt: now };
           this._audit("slice", { key: tr.key, symbol: tr.symbol, slice: tr.slice, why: "Zerodha refused the quantity as above the freeze limit: orders are cut into slices" });
         }
         // 8 Dec 2026 (additive): Zerodha's static-IP refusal says nothing about what it means here — every order from this server
@@ -1776,10 +1785,7 @@ class RiskGuardian extends EventEmitter {
     tr.cutAt = 0;
     if (how === "resize") tr.sized = true;
     else {
-      if (tr.state) {
-        tr.booked = tr.state.book || null; // due again if Zerodha rejects it a moment later
-        delete tr.state.book;
-      }
+      tr.bookDue = null; // due again if Zerodha rejects it a moment later (_lateRefusals)
       tr.book = null;
     }
   }
@@ -2551,7 +2557,7 @@ class RiskGuardian extends EventEmitter {
     if (!force && now - this._savedAt < 1500) return;
     this._savedAt = now;
     try {
-      const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, paper: t.paper, outSeen: t.outSeen, waived: t.waived || null, forgiven: t.forgiven || [] })).concat(/** @type {any[]} */ ([...(this._saved || new Map()).values()].filter((t) => t && t.wish && !this.trackers.has(t.key))));
+      const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, exitIds: t.exitIds || [], exitHow: t.exitHow || {}, bookDue: t.bookDue || null, paper: t.paper, outSeen: t.outSeen, waived: t.waived || null, forgiven: t.forgiven || [] })).concat(/** @type {any[]} */ ([...(this._saved || new Map()).values()].filter((t) => t && t.wish && !this.trackers.has(t.key))));
       /** @type {Partial<NonNullable<typeof this.dayRec>>} */ const { fresh, ...day } = this.dayRec || {};
       this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : this._savedDay || null, capital: this._capital, capitalGood: this._capitalGood || null });
     } catch (err) {
@@ -2685,7 +2691,7 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["defaults"]>} StateDefaults */
 /** @typedef {NonNullable<NonNullable<ReturnType<RiskGuardian["state"]>>["health"]>} StateHealth */
 /** @typedef {NonNullable<ReturnType<RiskGuardian["_overlay"]>>[number]} OverlayRow */
-/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number, exitIds?: string[], exitWhy?: string, exitHow?: Record<string, string>, exitFailAt?: number, booked?: State["book"] | null }} Tracker */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, side: string, qty: number, multiplier: number, entry: number, entryAt: number, seenAt: number, tag: string, state: State | null, mem: Mem, gmem: Gmem, cover?: Cover | null, sized: boolean, closing: { how: string, why: string } | null, last: number, shadows?: NewShadowsOut | null, paper: Paper, recovered?: boolean, offSaid?: boolean, waived?: { at: number, id: string } | null, forgiven?: string[], ownSince?: number, mfePeak: number, slice: number, exitAt?: number, hitSince: number | null, outSeen?: number, feed?: TrackerFeed, params?: CleanParamsOut, paramsFrom?: string[], calibrated?: Calibrated | null, profile?: TrackerProfile, want?: Want | null, holding?: { qty: number, at: number }, risk?: { maxRisk: number, allowed: number, pct: number }, waitSince?: number, exitUnsure?: Unsure | null, noRecord?: boolean, handover?: Handover | null, lagging?: number | null, cancelFails?: number, cutAt?: number, cutFails?: number, book?: { held: number } | null, exitFails?: number, exitRetryAt?: number, exitIds?: string[], exitWhy?: string, exitHow?: Record<string, string>, exitFailAt?: number, bookDue?: { qty: number } | null }} Tracker */
 /** @typedef {import("./trail").State} State */
 /** @typedef {import("./plan").Memory} Mem */
 /** @typedef {{ at: number, clearAt: number, quantity: number, trigger?: number, side?: string, known?: string[] }} Unsure */

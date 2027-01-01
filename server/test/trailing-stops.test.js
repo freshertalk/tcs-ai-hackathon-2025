@@ -804,3 +804,59 @@ test("the chat's kill switch: an exit the exchange cancels is not told as closed
     await s.close();
   }
 });
+
+test("a stop the exchange takes away is back at the very look that sees it gone", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    for (let i = 0; i < 4; i += 1) await s.look();
+    const [stop] = s.stops("SBIN");
+    Object.assign(s.sim.order(stop.order_id || stop.id), { status: "CANCELLED", status_message: "17070: cancelled by the exchange", pending_quantity: 0, cancelled_quantity: 10 });
+    await s.look();
+    assert.equal(s.stops("SBIN").length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("Live: a partial booking that is refused, at once or a moment later, is tried again until it has gone", async () => {
+  for (const late of [true, false]) {
+    const s = await start({ trail: false, funds: 5e7 });
+    try {
+      await s.request("PUT", `${RG}/mode`, { cookie: s.admin, body: { mode: "live", confirm: "GO LIVE" } });
+      s.rg.setSettings({ trail: { bookAt: 1 }, engine: { oversize: "alert" } }, "x");
+      s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 60 });
+      for (let i = 0; i < 4; i += 1) await s.look();
+      const x = late ? rejects(s, (f) => f.transaction_type === "SELL" && f.order_type === "MARKET") : null;
+      if (!late) s.sim.fail({ method: "POST", path: /^\/orders\/regular/, times: 1, status: 400, message: "RMS: blocked", type: "OrderException" });
+      s.rg.trackers.get("NSE:SBIN:MIS").bookDue = { qty: 30 };
+      if (x) {
+        for (let i = 0; i < 3; i += 1) await s.look();
+        assert.equal(s.qty("SBIN"), 60, "refused");
+        x.on = false;
+      }
+      for (let i = 0; i < 20; i += 1) await s.look();
+      assert.equal(s.qty("SBIN"), 30, late ? "rejected late" : "refused at the call");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("Live: finding the size Zerodha takes in one order is no failed stop, and closes nothing", async () => {
+  const s = await start({ trail: false, funds: 5e7 });
+  try {
+    await s.request("PUT", `${RG}/mode`, { cookie: s.admin, body: { mode: "live", confirm: "GO LIVE" } });
+    s.rg.setSettings({ engine: { oversize: "alert" } }, "x");
+    s.sim.freeze.set("NSE:SBIN", 12);
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 80 });
+    for (let i = 0; i < 20; i += 1) await s.look();
+    assert.equal(s.qty("SBIN"), 80);
+    assert.equal(
+      s.stops("SBIN").reduce((/** @type {number} */ n, /** @type {any} */ o) => n + o.quantity, 0),
+      80
+    );
+  } finally {
+    await s.close();
+  }
+});

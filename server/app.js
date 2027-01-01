@@ -4262,7 +4262,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       return v.available && v.charges && v.charges.net !== null ? v.charges.net : null;
     },
     // a stop or an exit of the Risk Guardian's that Zerodha rejected: it says so itself, with what it does next
-    toldElsewhere: (/** @type {{ tag?: string | null }} */ o) => isGuardians(String(o.tag || "")) && riskGuardian.settings().alerts.telegram !== false,
+    toldElsewhere: (/** @type {{ tag?: string | null }} */ o) => isGuardians(String(o.tag || "")) && riskGuardian.settings().alerts.telegram !== false && notifier.on("risk"),
     docs: store.docs,
     now: opts.now,
     log: opts.log || console,

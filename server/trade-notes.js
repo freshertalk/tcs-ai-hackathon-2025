@@ -124,6 +124,17 @@ class TradeNotes {
     /** @type {Map<string, Group>} */ this.groups = new Map();
     /** @type {Map<string, number>} */ this.refused = new Map();
     /** @type {Map<string, string>} */ this.stopIds = new Map(); // a resting stop order → its stock
+    this._known();
+  }
+
+  /** After a restart the stops on record are known by their order again; a record of before 1 Jan 2027, noon, kept one stop in another shape. */
+  _known() {
+    for (const [key, p] of Object.entries(this.d.open || {})) {
+      const old = /** @type {{ stopId?: string | null }} */ (p).stopId;
+      if (!p.stops) p.stops = num(p.stop) && old ? { [old]: { at: p.stop, qty: p.cover || null } } : {};
+      for (const id of Object.keys(p.stops)) this.stopIds.set(id, key);
+    }
+    for (const [key, w] of Object.entries(this.d.wait || {})) for (const id of Object.keys(w.stops || {})) this.stopIds.set(id, key);
   }
 
   /** One of Zerodha's order updates. Never throws. */
@@ -207,7 +218,7 @@ class TradeNotes {
     if (Object.keys(g.want).length !== ids.size) return this._later(key, g); // another order filled while the list was read
     this.groups.delete(key);
     // an exit refused while the position was closing another way is no news; one refused while it stays open is
-    if (g.refused) setImmediate(() => (g.refused || []).forEach((o) => this.d.open[key] && this._refusal(key, o, /^SL/.test(String(o.order_type || "").toUpperCase()))));
+    if (g.refused) setImmediate(() => (g.refused || []).forEach((o) => (this.d.open[key] || (!have && this._row(key))) && this._refusal(key, o, /^SL/.test(String(o.order_type || "").toUpperCase()))));
     if (!have) {
       delete this.d.open[key]; // what is open now is read from the live book when it is next needed
       this._keep();

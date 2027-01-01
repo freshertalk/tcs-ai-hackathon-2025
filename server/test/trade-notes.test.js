@@ -242,3 +242,16 @@ test("a stop changed into a limit exit is no stop; an exit refused while the pos
   await d.fill("BUY", 8, 805);
   assert.match(d.sent[d.sent.length - 1], /POSITION REVERSED[\s\S]*long 3/);
 });
+
+test("after a restart a stop that goes is no longer counted, also one on record in the old shape", async () => {
+  for (const old of [false, true]) {
+    const d = desk();
+    const file = /** @type {any} */ ({ day: "2027-01-04", told: {}, open: { "NSE:SBIN:MIS": { side: "long", avg: 800, qty: 15, most: 15, stop: 790, cover: 5, first: 790, past: false, said: 0, saidStop: null, at: T0, ...(old ? { stopId: "s1" } : { stops: { s1: { at: 790, qty: 5 } } }) } } });
+    d.notes = new TradeNotes({ voice: new Voice({ now: () => d.t }), send: (m) => d.sent.push(m), trades: async () => d.trades, rows: () => [], docs: /** @type {any} */ ({ read: () => file, write: () => {} }), now: () => d.t, quiet: 1e6, soon: 1, log: /** @type {any} */ (console) });
+    d.notes.order({ order_id: "s1", status: "CANCELLED", exchange: "NSE", tradingsymbol: "SBIN", product: "MIS", transaction_type: "SELL", order_type: "SL-M", quantity: 5, filled_quantity: 0 });
+    d.t += 5 * 60000;
+    await d.stop("SELL", 785, "s2");
+    assert.match(d.sent[0], /₹785/);
+    assert.equal(Object.keys(file.open["NSE:SBIN:MIS"].stops).join(), "s2");
+  }
+});
