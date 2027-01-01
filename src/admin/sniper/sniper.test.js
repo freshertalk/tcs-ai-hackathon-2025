@@ -127,6 +127,10 @@ test("a proposal on a shot under way carries its own button", async () => {
 
 test("the board: nearest to a shot first, what is missing, the distance, the record and where the odds come from", async () => {
   await draw(<SniperBoard />);
+  // one slim line until it is opened (1 Jan 2027): it says how many wait, and a ready shot is never behind the fold
+  expect(box.textContent).toMatch(/1 armed: waiting for the trigger · 1 of 3 shots used today/);
+  expect(box.querySelector(".sn-more-box")).toBeNull();
+  await act(async () => button(/^Sniper$/).click());
   const rows = [...box.querySelectorAll(".sn-row b")].map((x) => x.textContent);
   expect(rows[0]).toBe("SBIN");
   const text = box.textContent;
@@ -137,6 +141,7 @@ test("the board: nearest to a shot first, what is missing, the distance, the rec
 
 test("the limits are saved from one form", async () => {
   await draw(<SniperBoard groups={[{ id: "list:1", name: "Mine", kind: "own" }]} />);
+  await act(async () => button(/^Sniper$/).click());
   await act(async () => button(/^Limits$/).click());
   await act(async () => button(/^Save$/).click());
   expect(posts()[0][2]).toMatchObject({ maxShots: 3, grade: "A", fromMin: 570, chaseR: 0.25 });
@@ -151,6 +156,7 @@ test("measured odds: what was said against what happened, a miss is called off, 
   };
   try {
     await draw(<SniperBoard />);
+    await act(async () => button(/^Sniper$/).click());
     const text = box.textContent;
     for (const w of ["42.1%41.5%37–46%1,200", "48% (off)", "would have given 120 shots (3 a week): 47.5% reached the target, +0.12R each after costs", "VWAP crossed back (not used)", "4 of 60 kinds of shot passed"]) expect(text).toContain(w);
   } finally {

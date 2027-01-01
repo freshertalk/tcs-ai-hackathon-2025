@@ -228,7 +228,7 @@ test("every tick is a look (at most four a second); a change to EXIT NOW is reco
   await new Promise((r) => setImmediate(r)); // the message leaves on the next turn of the loop
   assert.equal(sent.length, 1);
   assert.equal(sent[0].kind, "risk");
-  assert.match(sent[0].text, /EXIT NOW — SBIN long 100/);
+  assert.match(sent[0].text, /EXIT NOW: SBIN\* long 100/);
   assert.match(sent[0].text, /nothing was traded/);
   const ev = slot.flight.events.filter((e) => e.kind === "signal");
   assert.equal(ev[ev.length - 1].state, "exit-now");

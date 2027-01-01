@@ -644,7 +644,7 @@ test("Social Media live: the stream says hello to a signed-in admin, and high-im
   await new Promise((res) => setTimeout(res, 50));
   assert.equal(sent.length, 1, "one alert for the stock, however many items");
   assert.equal(/** @type {import("./helpers/surely").With<typeof sent[number], "kind">} */ (sent[0]).kind, "alerts");
-  assert.match(sent[0].text, /📰 .*SBIN — high-impact news/);
+  assert.match(sent[0].text, /🟢 \*SBIN\*: good news, high impact\nSBI Q2 net profit jumps 28%[\s\S]*a news alert, nothing was traded/);
   assert.match(sent[0].text, /nothing was traded/);
 });
 

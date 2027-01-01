@@ -1,5 +1,4 @@
 // Trade Analysis — the Execution Lab, in four parts:
-//   Live board  every open position watched tick by tick by the exit coach (LiveBoard.jsx)
 //   A day       every closed intraday trade replayed on that day's 1-minute bars (server/analysis/
 //               lab.js): how far it went for you and against you, the share of the best move you
 //               kept, the best moment to have left with its time, when the coach would have said
@@ -7,13 +6,9 @@
 //   Snapshots   the day as a timeline with a timestamp on every moment — the best moment of each trade and
 //               what you did about it, the day's own profit curve (Snapshots.jsx)
 //   Outcomes    every trade of every recorded day and what became of its best moment (Snapshots.jsx)
-//   Do not repeat  the register of learnings: each costly habit with its price, its rule and your status
-//   Robot       the AI paper trader: takes the advisor's calls with play money, flight-records them, is compared
-//               with your day, corrects its own mistakes, studies the NIFTY 100's levels (Robot.jsx)
-//   Coach       the day against your own history: what to prevent, what to keep (LabExtras.jsx)
 //   A period    the days added up, with the lessons in plain words
 //
-// The daily profit-and-loss reports now live in the Journal's Day book. Everything here is worked out
+// The daily profit-and-loss reports live in the Journal's Day book. Everything here is worked out
 // by the server by itself (the hourly sweep replays every recent day with trades) — no AI, no
 // typing, no orders.
 
@@ -23,10 +18,8 @@ import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
 import { DateField } from "../../DatePicker";
 import { HBars, Spark, dayLong, rs, rsSigned, tone } from "./charts";
-import LiveBoard from "./LiveBoard";
-import { CoachView, ExitTiming, TradeChart, aiLevelsOf, flightOf, useFlightDay } from "./LabExtras";
-import { DaySnapshot, Learnings, Outcomes } from "./Snapshots";
-import Robot from "./Robot";
+import { ExitTiming, TradeChart, aiLevelsOf, flightOf, useFlightDay } from "./LabExtras";
+import { DaySnapshot, Outcomes } from "./Snapshots";
 import { PageBar, PageHead } from "../../ux/PageKit";
 import "./analysis.css";
 
@@ -39,6 +32,7 @@ const PERIODS = [
   { id: "60", label: "60 days", days: 60 },
 ];
 const MODE_KEY = "vpt.lab.mode";
+const asked = (k) => new URLSearchParams(window.location.search).get(k) || "";
 /** Today, or the Friday before it at a weekend. */
 const lastWeekday = () => {
   let d = todayIst();
@@ -439,28 +433,19 @@ function PeriodLab() {
   );
 }
 
-/** NSE hours on a weekday (IST): the Live board is the first thing shown while the market is open. */
-const marketOpenNow = () => {
-  const d = new Date(Date.now() + IST);
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && m >= 555 && m <= 930;
-};
+// 1 Jan 2027: what is used elsewhere stands there: the Live board with the open position (Positions), the Coach and "Don't repeat" in the Journal's
+// Retrospective, the paper robot under Paper
 const PARTS = [
-  { id: "live", label: "Live board", tip: "Every open position, tick by tick: HOLD, TIGHTEN, BOOK PART or EXIT NOW, with the price." },
   { id: "day", label: "A day", tip: "The day replayed: the best moment to have left each trade, with its time." },
   { id: "snap", label: "Snapshots", tip: "The day as a timeline: the time of each trade's best moment, whether you booked it, and the day's own profit curve." },
   { id: "outcomes", label: "Outcomes", tip: "Every trade, every day, and what became of its best moment: booked, given back, left early, never paid." },
-  { id: "learn", label: "Don't repeat", tip: "The register of costly habits: how often, what each cost, the rule to follow, and your own status on each." },
-  { id: "robot", label: "Robot", tip: "The AI paper trader: it takes the advisor's calls with play money, records every frame, is compared with your day after the close, corrects its own mistakes and learns the NIFTY 100's levels." },
-  { id: "coach", label: "Coach", tip: "The day against your own history: what to prevent and what to keep." },
   { id: "period", label: "A period", tip: "The days added up, with the lessons." },
 ];
 
 export default function TradeAnalysis() {
   const [mode, setMode] = useState(() => {
-    if (marketOpenNow()) return "live";
-    const m = read(MODE_KEY, "live");
-    return PARTS.some((p) => p.id === m) ? m : "live";
+    const m = asked("part") || read(MODE_KEY, "day");
+    return PARTS.some((p) => p.id === m) ? m : "day";
   });
   const [date, setDate] = useState(null);
   // the last 60 days as read on opening (to find the day to open on): also the page bar's headline figures
@@ -473,7 +458,9 @@ export default function TradeAnalysis() {
       if (!on) return;
       const a = lab && lab.trend && lab.trend.length ? lab.trend[lab.trend.length - 1].date : "";
       const b = days && days.days && days.days[0] ? days.days[0].date : "";
-      setDate([a, b].filter(Boolean).sort().pop() || lastWeekday());
+      // a link to one day opens that day (the Journal's "Don't repeat")
+      const day = asked("day");
+      setDate(/^\d{4}-\d{2}-\d{2}$/.test(day) ? day : [a, b].filter(Boolean).sort().pop() || lastWeekday());
       if (lab && typeof lab.days === "number") setRecent({ at: Date.now(), lab });
     });
     return () => {
@@ -494,7 +481,7 @@ export default function TradeAnalysis() {
     setMode(m);
     keep(MODE_KEY, m);
   };
-  // the page bar (the eight parts of the lab and the headline figures) stays on screen; the part's own bar (its day,
+  // the page bar (the parts of the lab and the headline figures) stays on screen; the part's own bar (its day,
   // its filters) stays right under it, so the bar's height is written where the layout can read it (--ta-head-h) —
   // on opening, on a new part, when the figures arrive and on a resize
   const root = useRef(null);
@@ -528,14 +515,14 @@ export default function TradeAnalysis() {
         title="Trade Analysis — Execution Lab"
         text={
           <>
-            Your trading&rsquo;s flight recorder. While you are in a trade the <b>Live board</b> says when to leave, tick by tick; after the close every trade is replayed on Zerodha&rsquo;s 1-minute bars — the best moment to have left with its time, where you came in, the habits that cost money — and
-            the <b>Coach</b> sets the day against your own history. <b>Snapshots</b> keep each day as a timeline with a timestamp on every moment, <b>Outcomes</b> tabulate what became of every best moment, and <b>Don&rsquo;t repeat</b> counts the habits that cost you. Daily profit-and-loss reports are in the Journal&rsquo;s <b>Day book</b>.
+            Your trading&rsquo;s flight recorder: after the close every trade is replayed on Zerodha&rsquo;s 1-minute bars — the best moment to have left with its time, where you came in, the habits that cost money. <b>Snapshots</b> keep each day as a timeline with a timestamp on every moment, and{" "}
+            <b>Outcomes</b> tabulate what became of every best moment. The Live board is on Positions, with the open trade; the Coach and Don&rsquo;t repeat are in the Journal&rsquo;s Retrospective; the robot is under Paper.
           </>
         }
       />
       <PageBar
         kpis={[
-          { label: "Lab day", value: date ? dayShort(date) : "—", tip: "The day A day, Snapshots and the Coach open on: the newest day with trades (pick another in the part)." },
+          { label: "Lab day", value: date ? dayShort(date) : "—", tip: "The day A day and Snapshots open on: the newest day with trades (pick another in the part)." },
           { label: "Score · 60 days", value: score !== null ? `${score}/100` : "—", tone: score === null ? "" : score >= 75 ? "up" : score >= 50 ? "warn" : "down", tip: r60 ? `The average execution score of the ${r60.days} day${r60.days === 1 ? "" : "s"} replayed in the last 60 days (A period → 60 days).` : "No day of the last 60 has been replayed yet." },
           { label: "Net · 60 days", value: s60 ? rsSigned(s60.net) : "—", tone: s60 ? (s60.net > 0 ? "up" : s60.net < 0 ? "down" : "") : "", tip: s60 ? `${s60.trades} trade${s60.trades === 1 ? "" : "s"}, after ${rs(s60.charges)} of charges.` : undefined },
           { label: "Exit efficiency", value: s60 && typeof s60.efficiency === "number" ? `${s60.efficiency}%` : "—", more: true, tip: "Your profit as a share of the most that was on offer while you were in each trade, over the last 60 days." },
@@ -547,23 +534,9 @@ export default function TradeAnalysis() {
         updatedAt={recent ? recent.at : null}
         tabsLabel="Execution Lab"
       />
-      {mode === "live" && <LiveBoard onReplay={() => pick("day")} />}
       {mode === "day" && (date ? <DayLab key={date} date={date} setDate={pickDate} /> : <Loading label="Opening the lab…" />)}
       {mode === "snap" && (date ? <DaySnapshot key={date} date={date} setDate={pickDate} /> : <Loading label="Opening the snapshots…" />)}
       {mode === "outcomes" && <Outcomes onOpenDay={openDay} />}
-      {mode === "learn" && <Learnings onOpenDay={openDay} />}
-      {mode === "robot" && <Robot />}
-      {mode === "coach" &&
-        (date ? (
-          <>
-            <div className="lab-bar">
-              <DateField value={date} max={todayIst()} onChange={pickDate} label="Day" />
-            </div>
-            <CoachView key={date} date={date} />
-          </>
-        ) : (
-          <Loading label="Opening the coach…" />
-        ))}
       {mode === "period" && <PeriodLab />}
       <p className="ta-dim ta-foot">A replay of the past on 1-minute bars (Zerodha keeps about 60 days of them): it measures how trades were handled; it does not predict the next one and is not advice. Charges are the journal&rsquo;s estimate.</p>
     </div>

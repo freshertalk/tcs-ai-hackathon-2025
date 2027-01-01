@@ -1,7 +1,6 @@
 "use strict";
-const { BRAND } = require("./brand");
+const { Voice } = require("./messages");
 const { isOpenAt } = require("./market/nse-holidays");
-const { clockAt } = require("./market/session");
 // Price alerts that fire with no page open.
 //
 // The open terminal already checks alerts on every tick. This watcher does the same on the server
@@ -35,6 +34,7 @@ class AlertWatch {
     this.notifier = notifier;
     this.docs = docs;
     this.now = now;
+    this.voice = new Voice({ now });
     this.log = log;
     this.every = every;
     this.timer = null;
@@ -165,7 +165,7 @@ class AlertWatch {
     if (this.notifier) {
       const side = `${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}`;
       const what = price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
-      this.unsent.push({ id: a.id, text: `🔔 Price alert: ${a.symbol} ${what}${a.note ? `\n${a.note}` : ""}\n(${BRAND.name} · ${clockAt(this.now())} · nothing was traded)`, tries: 0, next: 0 });
+      this.unsent.push({ id: a.id, text: this.voice.price({ symbol: a.symbol, what, note: a.note }), tries: 0, next: 0 });
       this._keep();
     }
   }

@@ -8,6 +8,7 @@
 //   • never at the very top of the page
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { glideTo } from "../../softScroll";
 
 const SHOW_AFTER = 420; // px from top before it can appear at all
 const UP_THRESHOLD = 8; // px of upward travel that counts as intent
@@ -17,6 +18,7 @@ export default function ScrollTop() {
   const [visible, setVisible] = useState(false);
   const lastY = useRef(0);
   const idle = useRef(null);
+  const up = useRef(0); // the way up since the last move down: a soft scroll goes up a few pixels a frame
 
   useEffect(() => {
     lastY.current = window.scrollY;
@@ -30,6 +32,7 @@ export default function ScrollTop() {
       const y = window.scrollY;
       const delta = lastY.current - y; // positive = scrolling up
       lastY.current = y;
+      up.current = delta > 0 ? up.current + delta : 0;
 
       if (y < SHOW_AFTER) {
         setVisible(false);
@@ -37,7 +40,7 @@ export default function ScrollTop() {
         return;
       }
 
-      if (delta > UP_THRESHOLD) {
+      if (up.current > UP_THRESHOLD) {
         setVisible(true);
         armIdleTimer();
       } else if (delta < 0) {
@@ -55,8 +58,7 @@ export default function ScrollTop() {
   }, []);
 
   const toTop = useCallback(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+    glideTo(0);
     setVisible(false);
   }, []);
 

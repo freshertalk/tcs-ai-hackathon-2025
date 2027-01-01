@@ -19,9 +19,8 @@ const ICONS = {
   setup: <path {...P} d="M4 6l1.5 1.5L8 5M4 12.5L5.5 14 8 11.5M4 19l1.5 1.5L8 18M11.5 6.5H20M11.5 13H20M11.5 19.5H20" />,
   analysis: <path {...P} d="M3 20h18M7 20V9M7 6V4M12 20v-7M12 10V7M17 20V7M17 4V3" />,
   paper: <path {...P} d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4" />,
-  indices: <path {...P} d="M4 20V13M9 20V8M14 20v-9M19 20V4" />,
   loans: <path {...P} d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" />,
-  advisor: (
+  record: (
     <>
       <circle {...P} cx="12" cy="12" r="9" />
       <path {...P} d="M8.2 12.4l2.6 2.6 5-6" />

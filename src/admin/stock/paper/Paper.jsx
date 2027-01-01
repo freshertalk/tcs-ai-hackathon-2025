@@ -8,7 +8,9 @@ import { api } from "../../api";
 import { Alert, Loading } from "../../ui";
 import { isExchangeToday } from "../../clock/exchangeClock";
 import { inr, isNum, num, when } from "../analyzer/format";
+import { useAuth } from "../../auth";
 import { useDialog } from "../../dialog/DialogProvider";
+import Robot from "../analysis/Robot";
 import "./paper.css";
 import { everyVisible } from "../../visible";
 import { Flash, useLivePrices } from "../../live/prices";
@@ -21,7 +23,8 @@ const PARTS = [
   { id: "history", label: "On history", tip: "The setup replayed on past sessions: session by session, stock by stock, and the latest paper trades." },
   { id: "findings", label: "What they show", tip: "What the finished paper trades show, split a few fixed ways — the findings written into the trading-skills file." },
 ];
-const PART_IDS = PARTS.map((p) => p.id);
+// the owner's AI paper trader (from Trade Analysis, 1 Jan 2027): the other play-money system of this desk
+const ROBOT = { id: "robot", label: "Robot", tip: "The AI paper trader: it takes the advisor's calls with play money, records every frame, is compared with your day after the close, and corrects its own mistakes." };
 
 const rText = (r) => (isNum(r) ? `${r > 0 ? "+" : ""}${num(r, 2)}R` : "—");
 const rs = (x) => (isNum(x) ? `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
@@ -156,7 +159,12 @@ export default function Paper() {
   const [msg, setMsg] = useState({ kind: "", text: "" });
   const [busy, setBusy] = useState("");
   const [form, setForm] = useState(null);
-  const [part, setPart] = usePageTab("paper", PART_IDS);
+  const { user } = useAuth() || {};
+  const parts = user && user.role === "superadmin" ? [...PARTS, ROBOT] : PARTS;
+  const [part, setPart] = usePageTab(
+    "paper",
+    parts.map((p) => p.id)
+  );
 
   const load = useCallback(
     () =>
@@ -277,7 +285,7 @@ export default function Paper() {
           { label: "All · won", value: t.all.finished ? `${t.all.winPct}%` : "—", more: true, tip: "Share of every finished paper trade on this setup that ended above zero after costs." },
           { label: "All · avg", value: rText(t.all.avgR), tone: dir(t.all.avgR), more: true, tip: "The average finished paper trade on this setup, in multiples of the risk taken." },
         ]}
-        tabs={PARTS.map((p) => {
+        tabs={parts.map((p) => {
           const count = p.id === "live" ? s.today.trades.length : p.id === "history" ? (s.history ? s.history.summary.trades : 0) : s.findings ? s.findings.findings.length : 0;
           return count ? { ...p, count } : p;
         })}
@@ -456,6 +464,12 @@ export default function Paper() {
         </p>
       </section>
       </PagePart>
+
+      {part === "robot" && (
+        <div className="ta lab">
+          <Robot />
+        </div>
+      )}
 
       {s.log.length > 0 && (
         <details className="an-card pp-more">

@@ -29,7 +29,7 @@ export const MONEY_ZONES = [
   // /vdesk's first screen: your funds, positions and holdings (the market's own prices beside them stay readable)
   ".xg-money", // the Exit Guard popup's profit and charges (its prices stay readable)
   ".ct-money", // Chat Trade: the margin needed and available on an order card (5 Dec 2026)
-  ".fs-acct",
+  ".hs-money", // the account in one line (1 Jan 2027)
   ".ck-money", // "Trading now" (11 Dec 2026): today's P&L, loss room and margin
   ".fs-pos",
   ".td",

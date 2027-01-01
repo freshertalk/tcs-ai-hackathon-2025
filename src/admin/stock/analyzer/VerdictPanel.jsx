@@ -76,8 +76,11 @@ function SessionBar({ session }) {
   );
 }
 
-/** The live call: the first thing on the panel while the market is open. */
-export function LiveCall({ d, onSize, fallback }) {
+/**
+ * The live call: the first thing on the panel while the market is open.
+ * @param planAt  where the Desk already has the entry, the stop and the targets ("the trade plan"): they are not written a second time
+ */
+export function LiveCall({ d, onSize, fallback, planAt = "" }) {
   if (!d.available) {
     return (
       <div className="vd-live vd-live--off">
@@ -86,7 +89,7 @@ export function LiveCall({ d, onSize, fallback }) {
           <span aria-hidden="true">■</span> Off
         </p>
         <p className="vd-live__detail">{d.reason}</p>
-        {fallback && (
+        {fallback && !planAt && (
           <p className="vd-live__detail">
             For {fallback.forSession}: long only above <b>{inr(fallback.long.entry)}</b>, short only below <b>{inr(fallback.short.entry)}</b> (from {fallback.basedOn}).
           </p>
@@ -120,7 +123,20 @@ export function LiveCall({ d, onSize, fallback }) {
       </div>
       <p className="vd-live__detail">{d.detail}</p>
 
-      {p ? (
+      {p && planAt ? (
+        <>
+          <p className="vd-note">The entry, the stop and the targets are in {planAt} at the top of the Desk.</p>
+          {p.nextLevels.length > 0 && (
+            <dl className="vd-live__plan">
+              {p.nextLevels.map((x) => (
+                <Row key={x.label} k={`Level: ${x.label}`}>
+                  {inr(x.price)}
+                </Row>
+              ))}
+            </dl>
+          )}
+        </>
+      ) : p ? (
         <dl className="vd-live__plan">
           <Row k={`${proven(d) ? (p.side === "long" ? "Buy" : "Sell") : p.side === "long" ? "Long" : "Short"} ${p.entryNote}`} strong>
             {inr(p.entry)}
@@ -144,8 +160,8 @@ export function LiveCall({ d, onSize, fallback }) {
         </dl>
       ) : (
         <dl className="vd-live__plan">
-          {!d.triggers.shut && <Row k="Long only above">{inr(d.triggers.long)}</Row>}
-          {!d.triggers.shut && <Row k="Short only below">{inr(d.triggers.short)}</Row>}
+          {!planAt && !d.triggers.shut && <Row k="Long only above">{inr(d.triggers.long)}</Row>}
+          {!planAt && !d.triggers.shut && <Row k="Short only below">{inr(d.triggers.short)}</Row>}
           <Row k="VWAP">{inr(d.movement.vwap)}</Row>
         </dl>
       )}
@@ -534,7 +550,7 @@ function LongTerm({ lt }) {
 }
 
 /**
- * Jumps to the panel's sections. The panel is long (the live call, the order book, three horizons, every level); in its
+ * Jumps to the panel's sections. The panel is long (the live call, the order book, the movement, every level); in its
  * rail it scrolls on its own, and this row — which stays at the top of it — takes you to any part in one press. The
  * sections are read from the panel itself, so a block that is not on screen has no jump.
  */
@@ -545,10 +561,7 @@ const JUMP_NAMES = [
   [/^movement|^how it is moving/i, "Movement"],
   [/^why|factors/i, "Why"],
   [/^intraday levels/i, "Intraday"],
-  [/^swing/i, "Swing"],
-  [/^long term/i, "Long term"],
   [/^circuit/i, "Circuits"],
-  [/argues against/i, "Against"],
   [/^every level/i, "All levels"],
 ];
 function jumpName(text) {
@@ -595,7 +608,45 @@ function RailJumps({ sig }) {
   );
 }
 
-export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, copilot = null, book = null, className = "" }) {
+/**
+ * The two slower horizons, in a part of their own (1 Jan 2027: the Desk is for today's trades; these stood inside its verdict): the swing
+ * verdict with its delivery plan and what argues against it, and the long-term trend.
+ * @param vs  useVerdict's state, read once by the Desk
+ */
+export function SlowHorizons({ vs, onSize }) {
+  const v = vs.data;
+  if (vs.loading) return <Loading label="Reading the market…" />;
+  if (vs.error) return <p className="adm-alert adm-alert--error">{vs.error}</p>;
+  if (!v || !v.available) return <p className="adm-alert adm-alert--info">{(v && v.reason) || "No reading yet."}</p>;
+  const lt = v.longTerm || { available: false, reason: OLD_SERVER };
+  return (
+    <section className="vd an-card" aria-label="Swing and long term">
+      {v.stale && (
+        <p className="adm-alert adm-alert--error">
+          <b>Not live.</b> {v.staleReason}
+        </p>
+      )}
+      <div className="vd__grid">
+        <Swing v={v} onSize={onSize} />
+        <div className="vd-block vd-against">
+          <h4>What argues against the swing reading</h4>
+          {v.against.length ? (
+            <ul>
+              {v.against.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="vd-note">Nothing in the rules argues against it right now. News, results and gaps are outside what this can see.</p>
+          )}
+        </div>
+        <LongTerm lt={lt} />
+      </div>
+    </section>
+  );
+}
+
+export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, copilot = null, book = null, planAt = "", className = "" }) {
   const state = vs;
   const live = status.mode === "kite";
   const v = state.data;
@@ -626,47 +677,19 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
   // never assume a field is there: an older API server simply lacks the newer ones
   const outdated = !v.day || !v.longTerm;
   const d = v.day || { available: false, reason: OLD_SERVER };
-  const lt = v.longTerm || { available: false, reason: OLD_SERVER };
   const i = v.intraday;
   const m = v.movement;
-  const inPlay = d.available && (d.state === "long" || d.state === "short");
-  const dayWord = !d.available ? "Off" : inPlay ? `${STATE_WORD[d.state]}${proven(d) ? " in play" : " · watch"}` : `${STATE_WORD[d.state]}${d.side !== "none" ? ` · ${d.side} side` : ""}`;
-  const dayTone = !d.available ? "off" : inPlay && !proven(d) ? "watch" : STATE_TONE[d.state];
-  const ltTone = !lt.available ? "off" : lt.trend === "up" ? "long" : lt.trend === "down" ? "short" : "flat";
-  const swTone = v.direction === "bullish" ? "long" : v.direction === "bearish" ? "short" : "flat";
 
   return (
     <section className={`vd an-card ${className}`} aria-labelledby="vd-h">
       {head}
-      <RailJumps sig={`${d.available}|${Boolean(copilot)}|${Boolean(book)}|${lt.available}|${i ? i.forSession : ""}`} />
+      <RailJumps sig={`${d.available}|${Boolean(copilot)}|${Boolean(book)}|${i ? i.forSession : ""}`} />
 
       {outdated && <p className="adm-alert adm-alert--error">{OLD_SERVER}</p>}
-      <LiveCall d={d} onSize={onSize} fallback={i} />
+      <LiveCall d={d} onSize={onSize} fallback={i} planAt={planAt} />
       {copilot}
       {book}
       {d.available && <CallLog log={log} events={events} alerts={alerts} onToggleAlerts={onToggleAlerts} />}
-
-      {/* the three horizons, side by side */}
-      <ul className="vd-horizons" aria-label="The three horizons">
-        <li className={`is-${dayTone}`}>
-          <small>Intraday · today</small>
-          <b>{dayWord}</b>
-          <span>{d.available ? `tape score ${d.score > 0 ? "+" : ""}${d.score}` : "no live tape"}</span>
-        </li>
-        <li className={`is-${swTone}`}>
-          <small>Swing · days to weeks</small>
-          <b>{v.stance}</b>
-          <span>
-            score {v.composite > 0 ? "+" : ""}
-            {v.composite}
-          </span>
-        </li>
-        <li className={`is-${ltTone}`}>
-          <small>Long term · months to years</small>
-          <b>{lt.available ? (lt.trend === "up" ? "Uptrend" : lt.trend === "down" ? "Downtrend" : "No clear trend") : "Too little history"}</b>
-          <span>{lt.available ? `${lt.met} of ${lt.total} checks` : "—"}</span>
-        </li>
-      </ul>
 
       <p className="vd__asof">
         {v.source === "demo" ? "Demo prices" : v.quoteLive ? `Live price ${inr(v.last)}` : `Last close ${inr(v.last)}`}
@@ -688,10 +711,14 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
         {!d.available && (
           <div className="vd-block">
             <h4>Intraday levels · for {i.forSession}</h4>
-            <div className="vd-sides">
-              <Side name="long" word="Buy above" plan={i.long} preferred={i.preferred === "long"} dimmed={i.preferred === "short"} />
-              <Side name="short" word="Sell below" plan={i.short} preferred={i.preferred === "short"} dimmed={i.preferred === "long"} />
-            </div>
+            {planAt ? (
+              <p className="vd-note">Both sides, with their stops and targets, are in {planAt} at the top of the Desk.</p>
+            ) : (
+              <div className="vd-sides">
+                <Side name="long" word="Buy above" plan={i.long} preferred={i.preferred === "long"} dimmed={i.preferred === "short"} />
+                <Side name="short" word="Sell below" plan={i.short} preferred={i.preferred === "short"} dimmed={i.preferred === "long"} />
+              </div>
+            )}
             <p className="vd-note">
               <b>{i.preferredNote}</b>
             </p>
@@ -700,9 +727,6 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
             </p>
           </div>
         )}
-
-        <Swing v={v} onSize={onSize} />
-        <LongTerm lt={lt} />
 
         {/* ------------------------------------------- circuits and daily range */}
         <div className="vd-block">
@@ -740,20 +764,6 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
             </Row>
             {isNum(m.relVolume) && <Row k="Volume vs 20-day">{num(m.relVolume, 1)}×</Row>}
           </dl>
-        </div>
-
-        {/* ------------------------------------------------- what is against */}
-        <div className="vd-block vd-against">
-          <h4>What argues against the swing reading</h4>
-          {v.against.length ? (
-            <ul>
-              {v.against.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="vd-note">Nothing in the rules argues against it right now. News, results and gaps are outside what this can see.</p>
-          )}
         </div>
 
         {/* ----------------------------------------------------------- ladder */}

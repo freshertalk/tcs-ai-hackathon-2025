@@ -23,7 +23,10 @@ import { useLiveBook } from "./liveBook";
 import { ChargesBreakdown, MonthCalendar } from "./JournalLedger";
 import OtherLedger from "./OtherLedger";
 import PnlGrid from "./PnlGrid";
-import Retrospective from "./Retrospective";
+import RetroParts from "./RetroParts";
+import Fold from "../../home/Fold";
+import TradingDays from "../../home/TradingDays";
+import PageAi, { usePageReview } from "../review/PageAi";
 import GreenDays from "./GreenDays";
 import { fyWords, periodPart, printName, printPage } from "../../ux/print";
 import Trading2 from "./Trading2";
@@ -262,6 +265,12 @@ function TagEditor({ trip, setups, mistakes, onSaved, onClose }) {
   );
 }
 
+/** The AI's review of the open book (from Positions, 1 Jan 2027): NVIDIA's free models by themselves; a paid model on a press. */
+function BookReview() {
+  const [review, reload] = usePageReview("positions");
+  return review ? <PageAi page="positions" title="AI review of your book" data={review} onDone={reload} /> : null;
+}
+
 /* ------------------------------------------------------------ AI review */
 function ReviewPanel({ sel, label }) {
   const [st0, setSt] = useState({ configured: false, reviews: [] });
@@ -367,10 +376,11 @@ const PART_KEY = "vpt.journal.part";
  * The Journal: its trades and analytics, and the Day book — every trading day's report, saved by
  * itself at 3:45 PM (and any missed day within the hour). Nothing in either is saved by hand.
  */
-export default function Journal() {
+export default function Journal({ onOpenDay }) {
   const [part, setPart] = useState(() => {
     try {
-      const v = window.localStorage.getItem(PART_KEY);
+      const asked = new URLSearchParams(window.location.search).get("part"); // a link to one part of the page
+      const v = ["days", "retro", "green"].includes(asked) ? asked : window.localStorage.getItem(PART_KEY);
       return v === "days" || v === "retro" || v === "green" ? v : "trades";
     } catch (_) {
       return "trades";
@@ -409,7 +419,15 @@ export default function Journal() {
           Retrospective <small>learn, don't repeat</small>
         </button>
       </div>
-      {part === "days" ? <DayBook /> : part === "retro" ? <Retrospective /> : part === "green" ? <GreenDays /> : <TradesJournal />}
+      {part === "days" ? (
+        <>
+          {/* the days you traded, green and red, with the sessions NSE held (from /vdesk, 1 Jan 2027) */}
+          <Fold id="days" title="Trading days" jump="">
+            <TradingDays />
+          </Fold>
+          <DayBook />
+        </>
+      ) : part === "retro" ? <RetroParts onOpenDay={onOpenDay} /> : part === "green" ? <GreenDays /> : <TradesJournal />}
     </div>
   );
 }
@@ -1127,6 +1145,7 @@ function TradesJournal() {
 
 
       <ReviewPanel sel={sel} label={label} />
+      <BookReview />
 
         </>
       )}

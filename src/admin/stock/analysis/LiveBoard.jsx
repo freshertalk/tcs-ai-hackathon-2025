@@ -10,7 +10,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { Alert, GearButton, Loading } from "../../ui";
+import { Alert, GearButton } from "../../ui";
+import { adminPath } from "../../paths";
 import { useTrade } from "../trade/TradeContext";
 import { chime } from "../trade/DailyGoal";
 import { rsSigned, tone } from "./charts";
@@ -458,7 +459,8 @@ function Settings({ s, onSave }) {
   );
 }
 
-export default function LiveBoard({ onReplay }) {
+/** On the Positions page, with the open position (1 Jan 2027; it was a part of Trade Analysis). With nothing open and nothing closed today it takes no room. */
+export default function LiveBoard() {
   const trade = useTrade();
   const [b, setB] = useState(null);
   const [live, setLive] = useState(false);
@@ -588,8 +590,9 @@ export default function LiveBoard({ onReplay }) {
     return { open, closed, worst };
   }, [b]);
 
-  if (!b && !err) return <Loading label="Opening the Live board…" />;
-  if (!b) return <Alert>{err}</Alert>;
+  if (!b && !err) return null;
+  if (!b) return <Alert>{`The Live board could not be read: ${err}`}</Alert>;
+  if (!err && !b.positions.length && !(b.landed && b.landed.length) && !(b.other && b.other.length)) return null;
   const mk = b.market || {};
   return (
     <div className="fb">
@@ -631,25 +634,7 @@ export default function LiveBoard({ onReplay }) {
       <Alert>{err ? `The board cannot be refreshed: the prices, P&L and advice below are not live. Check your position in Kite. ${err}` : ""}</Alert>
       <Alert>{msg || (b.watch && b.connected ? b.watch.error : "")}</Alert>
 
-      {b.positions.length === 0 ? (
-        <section className="ta-card fb-empty">
-          <h3>{b.connected ? "No open position" : "Zerodha is not connected"}</h3>
-          <p>
-            {b.connected
-              ? b.marketOpen
-                ? "The board wakes the moment you enter a trade — long or short — and stays on it to the exit: the word (HOLD, TIGHTEN, BOOK PART, EXIT NOW), the price to exit at, the stop, the target and the reasons, on every tick."
-                : "The market is closed. Tomorrow the board wakes with your first position. The replay of the last trading day is under “A day”, and what to change is under “Coach”."
-              : "Log in to Kite on the Desk: the board reads your open positions from Zerodha and follows each one tick by tick."}
-          </p>
-          {onReplay && (
-            <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={onReplay}>
-              Open the day&rsquo;s replay
-            </button>
-          )}
-        </section>
-      ) : (
-        b.positions.map((p) => <Strip key={p.key} p={p} trade={trade} onAsk={ask} asking={asking === p.key} aiReady={b.settings && b.settings.aiReady} onResearch={research} researching={researching === p.key} record={b.levelsRecord} evidence={evRows[`${p.symbol}|${p.side}`]} />)
-      )}
+      {b.positions.map((p) => <Strip key={p.key} p={p} trade={trade} onAsk={ask} asking={asking === p.key} aiReady={b.settings && b.settings.aiReady} onResearch={research} researching={researching === p.key} record={b.levelsRecord} evidence={evRows[`${p.symbol}|${p.side}`]} />)}
 
       {b.other && b.other.length > 0 && (
         <p className="fb-dim">
@@ -698,15 +683,9 @@ export default function LiveBoard({ onReplay }) {
               </tbody>
             </table>
           </div>
-          {onReplay && (
-            <p className="fb-dim">
-              The full replay — the best moment to have left each trade, with its time — is under{" "}
-              <button type="button" className="fb-link" onClick={onReplay}>
-                A day
-              </button>
-              . Exact prices and charges come from the journal.
-            </p>
-          )}
+          <p className="fb-dim">
+            The full replay — the best moment to have left each trade, with its time — is under <a href={`${adminPath("/stock-report")}?view=analysis`}>Trade Analysis</a>. Exact prices and charges come from the journal.
+          </p>
         </section>
       )}
       <p className="ta-dim ta-foot">

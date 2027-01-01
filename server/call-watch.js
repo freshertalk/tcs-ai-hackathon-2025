@@ -11,8 +11,7 @@
 //
 // What was said is kept for the day, so a restart repeats nothing.
 
-const { BRAND } = require("./brand");
-const { clockAt } = require("./market/session");
+const { Voice } = require("./messages");
 
 const NAME = "market/call-watch.json"; // { day, state: { SBIN: "wait-long" }, touched: { "SBIN:long": true }, near: { key: true }, at: { "calls:SBIN": ms }, n: { calls: 3 } }
 const IST = 5.5 * 3600000;
@@ -34,6 +33,7 @@ class CallWatch {
    */
   constructor(/** @type {ConstructorArgs} */ { docs = null, calls = async () => ({}), prices = () => null, positions = () => [], wanted = () => false, send = async () => {}, callWord = null, isOpen = () => false, now = () => Date.now(), log = console } = {}) {
     this.docs = docs;
+    this.voice = new Voice({ now });
     this.calls = calls;
     this.prices = prices;
     this.positions = positions;
@@ -81,8 +81,7 @@ class CallWatch {
     const room = side === "short" ? stop - last : last - stop;
     if (room > CLEAR_R * risk) delete this.d.near[key];
     if (room > NEAR_R * risk || this.d.near[key]) return;
-    const where = room > 0 ? `is ${rs(room)} from its stop` : "is at or past its stop";
-    if (this._say("stops", symbol, `⚠️ ${symbol} (${side}) ${where}\nNow ${rs(last)}, stop ${rs(stop)}. Check that the stop order stands at Zerodha.`)) this.d.near[key] = true;
+    if (this._say("stops", symbol, this.voice.nearStop({ symbol, side, last, stop, room }))) this.d.near[key] = true;
   }
 
   _call(/** @type {string} */ symbol, /** @type {Call} */ call, /** @type {number} */ since) {
@@ -94,7 +93,7 @@ class CallWatch {
     if (was && was !== call.state && (call.state === "long" || call.state === "short")) {
       const p = call.plan;
       const plan = p ? `Entry ${rs(p.entry)}, stop ${rs(p.stop)}${num(p.target) ? `, target ${rs(p.target)}` : ""}.\n` : "";
-      this._say("calls", symbol, `${call.state === "long" ? "▲" : "▼"} ${symbol}: the live call turned ${call.state.toUpperCase()}\n${plan}${record}`, call.state);
+      this._say("calls", symbol, this._words(`${call.state === "long" ? "▲" : "▼"} *${symbol}: the live call turned ${call.state.toUpperCase()}*`, `${plan}${record}`), call.state);
       return;
     }
     const side = call.state === "wait-long" ? "long" : call.state === "wait-short" ? "short" : "";
@@ -108,7 +107,11 @@ class CallWatch {
     this.lastPx.set(symbol, { at: now, last: px.last });
     const from = before && now - before.at <= 60000 ? before.last : side === "long" ? px.low : px.high;
     if (!(side === "long" ? px.high >= trigger && from <= trigger : px.low <= trigger && from >= trigger)) return;
-    if (this._say("calls", symbol, `${side === "long" ? "▲" : "▼"} ${symbol} touched its ${side} trigger ${rs(trigger)} (now ${rs(px.last)})\nThe call still waits: it is not a trade yet.\n${record}`, "touch")) this.d.touched[`${symbol}:${side}`] = true;
+    if (this._say("calls", symbol, this._words(`${side === "long" ? "▲" : "▼"} *${symbol} touched its ${side} trigger ${rs(trigger)}* (now ${rs(px.last)})`, `The call still waits: it is not a trade yet.\n${record}`), "touch")) this.d.touched[`${symbol}:${side}`] = true;
+  }
+
+  _words(/** @type {string} */ head, /** @type {string} */ body) {
+    return this.voice.say([head, body], { warm: "call", note: "nothing was traded" });
   }
 
   /** @param what which thing about the stock it says @returns true when it was sent, false when that or the day has had its share */
@@ -118,10 +121,9 @@ class CallWatch {
     if (now - (this.d.at[id] || 0) < GAP_MS || (this.d.n[kind] || 0) >= MAX_A_DAY) return false;
     this.d.at[id] = now;
     this.d.n[kind] = (this.d.n[kind] || 0) + 1;
-    const full = `${text}\n(${BRAND.name} · ${clockAt(now)} · nothing was traded)`;
-    /** @type {string[]} */ (this.out).push(full);
+    /** @type {string[]} */ (this.out).push(text);
     Promise.resolve()
-      .then(() => this.send(full, kind))
+      .then(() => this.send(text, kind))
       .catch((err) => this.log.error(`[calls] ${err && err.message ? err.message : err}`));
     return true;
   }

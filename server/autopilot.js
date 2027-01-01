@@ -20,6 +20,7 @@
 //
 // It reads the market and the account. It cannot place, change or cancel an order.
 
+const { Voice } = require("./messages");
 const { onBand } = require("./market/ticks");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
@@ -513,7 +514,7 @@ class Autopilot {
     };
     this._save(rec);
     if (g.allowed && !practice && this.notifier && this.settings().notify) {
-      const text = `Autopilot proposal: ${sc.side === "long" ? "BUY" : "SELL"} ${g.qty} ${symbol} near ₹${price} — ${sc.label}. Stop ₹${plan.stop}, target ₹${plan.targets[0]} (${g.rr}×), risk ₹${g.riskRs}. Open the terminal and press Review; nothing is sent until you place it.`;
+      const text = new Voice({ now: this.now }).say([`🤖 *Autopilot proposal: ${sc.side === "long" ? "BUY" : "SELL"} ${g.qty} ${symbol}* near ₹${price}`, `Stop ₹${plan.stop} · target ₹${plan.targets[0]} (${g.rr}×) · risk ₹${g.riskRs}`, `${sc.label}. Open the terminal and press Review; nothing is sent until you place it.`], { warm: "call" });
       this.notifier.send(text, "alerts").catch(() => {});
     }
     return g.allowed;

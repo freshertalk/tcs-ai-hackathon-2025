@@ -11,7 +11,7 @@ import { MisChip, useMorning } from "./MorningCall";
 import { History, Indicators, Levels, ScoreCard, Setups } from "./Panels";
 import PositionSizer from "./PositionSizer";
 import BacktestPanel from "./BacktestPanel";
-import VerdictPanel from "./VerdictPanel";
+import VerdictPanel, { SlowHorizons } from "./VerdictPanel";
 import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
 import Trust, { proofOf } from "../../Trust";
@@ -316,8 +316,8 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
       {/* on a phone this row is docked above the bottom bar (house.css), so the price, Buy and Sell stay in reach */}
       <div className="sv__trade">
         {plan && (
-          <button type="button" className={`sv__dockplan ${plan.watch ? "is-watch" : ""}`} onClick={plan.onOpen} aria-label="Open the trade plan">
-            <span>{plan.watch ? "Watch" : "Plan"}: {plan.side}</span> <b>{num(plan.entry, 2)}</b> <span>Stop</span> <b className="is-down">{num(plan.stop, 2)}</b> <span>Target</span> <b className="is-up">{num(plan.target, 2)}</b>
+          <button type="button" className={`sv__dockplan ${plan.watch ? "is-watch" : ""}`} onClick={plan.onOpen} data-tip="The entry, the stop, the target and the size are in the trade plan.">
+            {plan.watch ? "Watch" : "Plan"}: {plan.side}
           </button>
         )}
         <span className="sv__dock" aria-hidden="true">
@@ -331,7 +331,7 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
   );
 }
 
-export default function StockView({ symbol, quote, quoteOld = null, status, streaming = false, inWatchlist = true, onAdd = null }) {
+export default function StockView({ symbol, quote, quoteOld = null, status, streaming = false, inWatchlist = true, onAdd = null, onNow = null }) {
   const [state, setState] = useState({ loading: true });
   const [intraday, setIntraday] = useState(null);
   // before any part of the page asks (a layout effect runs first): the first screen's reads come in one request
@@ -457,8 +457,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
     remeasure();
   }, [remeasure, chartMode, state.loading, wide, Boolean(a && a.stale), Boolean(verdict.state.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a link in the first-sight panel opens its analysis tab and brings the tabs into view
-  // 11 Dec 2026: the same forecasts for every followed stock sit in the Desk's market part
-  const allCasts = () => parts.show("market");
   const openTab = (id) => {
     setTab(id);
     parts.show("more");
@@ -517,8 +515,12 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const dayHigh = quote && isNum(quote.high) ? quote.high : a.price.high;
   const dayLow = quote && isNum(quote.low) ? quote.low : a.price.low;
 
+  // 1 Jan 2027: one place for the entry, the stop and the target: the trade plan while there is one, else the clear picture
+  const planned = hasPlan && core.data.plan ? core.data.plan.side : "";
+  const planAt = planned ? "the trade plan" : vd && vd.available && vd.picture && (vd.picture.buy || vd.picture.sell) && !(morning && morning.show && morning.stage === "opening") ? "the clear picture" : "";
   const panel = (
     <VerdictPanel
+      planAt={planAt}
       className={wide ? "sv__rail" : ""}
       status={status}
       vs={verdict.state}
@@ -620,17 +622,19 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       <DeskGuide place="top" />
       <NextMoves
         symbol={symbol}
-        onAll={allCasts}
+        onAll={onNow}
         state={cast}
         lead={
           <>
-            <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="call" />
+            <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} planned={planned} parts="call" />
             {/* 27 Dec 2026: the trade plan — one grade, the sized plan, the risk gate and one button — right under the call */}
             {hasPlan && <TradePlan symbol={symbol} state={core} extra={forecastWarns} />}
           </>
         }
         aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={castNow} price={px} squareOff={morning && morning.squareOff} />}
       />
+      {/* 1 Jan 2027: the news stands with the plan: under it on a phone, under the plan and the chart on a wider screen */}
+      {parts.phone && news}
       </DeskPart>
 
       {/* 29 Dec 2026: the chart stands beside the clear picture on a wide screen and right under it on a narrow one */}
@@ -705,6 +709,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       </div>
       </DeskPart>
 
+      {!parts.phone && news}
+
       <DeskPartsBar low />
       <DeskPart id="levels">
       {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
@@ -715,12 +721,9 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
 
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
       <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" levels={false} />
-      {!parts.phone && news}
       </DeskPart>
 
-      <DeskPart id="news">
-      {parts.phone && news}
-
+      <DeskPart id="ai">
       {/* the AI strip (AI Live, AI Research, the next session, the plan, the predicted open…) */}
       <div className="sv__top">
         <AiBrain symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} foldable={parts.phone} />
@@ -816,6 +819,11 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
           )}
         </div>
       </div>
+      </DeskPart>
+
+      {/* 1 Jan 2027: days to years have a part of their own; the Desk itself is for today */}
+      <DeskPart id="long">
+        <SlowHorizons vs={verdict.state} onSize={sizeThis} />
       </DeskPart>
     </div>
       <DeskPart id="more">

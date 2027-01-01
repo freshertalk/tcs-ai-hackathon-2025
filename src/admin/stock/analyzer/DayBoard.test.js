@@ -60,13 +60,13 @@ test("the radar ranks the watchlist against the Nifty and ignores stocks that ha
 
 const status = (over = {}) => ({ mode: "kite", marketHours: true, kite: { configured: true, user: "Test User", expiresAt: "2026-11-18T00:30:00Z" }, ...over });
 
-test("the board shows the four cards, and the radar chip opens its stock", async () => {
+test("the board shows the session, the radar and the checklist (the market is the strip above it), and the radar chip opens its stock", async () => {
   const onPick = jest.fn();
   const quotes = { "NIFTY 50": { open: 100, last: 100 }, UP: { open: 100, last: 103, avgPrice: 101.5, high: 103.2, low: 99.8 } };
   render(<DayBoard status={status()} quotes={quotes} symbols={["UP"]} onPick={onPick} />);
   await act(async () => Promise.resolve());
   expect(screen.getByLabelText("Trading session")).toBeTruthy();
-  expect(screen.getByLabelText("Market gauge")).toBeTruthy();
+  expect(screen.queryByLabelText("Market gauge")).toBeNull();
   expect(screen.getByLabelText("Watchlist radar")).toBeTruthy();
   expect(screen.getByLabelText("Pre-trade checklist")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: /^UP/ }));

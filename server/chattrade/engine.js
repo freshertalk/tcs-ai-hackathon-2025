@@ -2542,6 +2542,8 @@ class ChatTrade {
   _tell(/** @type {{ level: string, title: string, text: string }} */ n) {
     try {
       if (typeof this.trading.notice === "function") this.trading.notice(n);
+      const phone = /** @type {{ onTell?: (n: unknown) => void }} */ (this).onTell; // 1 Jan 2027: a square-off or a circuit exit was told on the open pages only
+      if (typeof phone === "function") phone(n);
     } catch (_) {
       /* telling never stops the square-off */
     }

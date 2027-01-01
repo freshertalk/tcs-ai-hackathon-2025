@@ -54,7 +54,7 @@ const toneClass = (t) => (t === "up" ? "is-up" : t === "down" ? "is-down" : t ==
  */
 export function PageHead({ title, text, actions, children, className = "", id, as = "h3" }) {
   const H = as;
-  const [open, setOpen] = useState(false); // on a phone what the page is for waits behind its "i" (house.css)
+  const [open, setOpen] = useState(false); // what the page is for waits behind its "i" (house.css)
   return (
     <section className={`an-card wk-head ${className}`.trim()} id={id}>
       <header className="an-card__head">
@@ -88,6 +88,7 @@ export function PageHead({ title, text, actions, children, className = "", id, a
  * @param onRefresh  read again now (omit when the page refreshes only by itself)
  * @param tools      anything else for the right end (a chip, a link)
  * @param clock      NSE's ticking time and how long ago the data was read (on unless false)
+ * @param flat       inside another page's section: its figures and tabs scroll with it, and the page's own bar keeps the clock
  */
 export function PageBar({
   label,
@@ -105,7 +106,8 @@ export function PageBar({
   ariaLabel = "This page at a glance",
   tabsLabel = "Sections of this page",
   onLabel,
-  clock = true,
+  flat = false,
+  clock = !flat,
 }) {
   const at = updatedAt ? new Date(typeof updatedAt === "number" ? updatedAt : Date.parse(updatedAt)) : null;
   const Label = onLabel ? "button" : "div";
@@ -118,6 +120,7 @@ export function PageBar({
     if (!el || typeof document === "undefined") return undefined;
     hold(el);
     const put = () => {
+      if (flat) return;
       document.documentElement.style.setProperty("--wk-bar-h", `${Math.ceil(el.offsetHeight || 0) + 10}px`);
       // 4 Dec 2026 (ux/space.css): the row of figures says how tall it is. Where it has wrapped onto more than one line (a
       // phone, a page with many figures) the stylesheet lets that row scroll away under the top bar and keeps only the tabs
@@ -135,9 +138,9 @@ export function PageBar({
     return () => {
       window.removeEventListener("resize", put);
       if (ro) ro.disconnect();
-      document.documentElement.style.removeProperty("--wk-bar-h");
+      if (!flat) document.documentElement.style.removeProperty("--wk-bar-h");
     };
-  }, [hold]);
+  }, [hold, flat]);
   // 30 Dec 2026: the open tab is always on screen. On a phone a page opened at its fifth tab (a link, or the tab left open last time)
   // showed the first four and no sign of where one was. Only the row of tabs moves, never the page.
   useLayoutEffect(() => {
@@ -148,7 +151,7 @@ export function PageBar({
     nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
   }, [tab]);
   return (
-    <div className="wk-bar" role="region" aria-label={ariaLabel} ref={ref}>
+    <div className={`wk-bar${flat ? " wk-bar--flat" : ""}`} role="region" aria-label={ariaLabel} ref={ref}>
       {filled && (
         <div className="wk-bar__row">
           {label !== undefined && (

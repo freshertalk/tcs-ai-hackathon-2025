@@ -520,7 +520,7 @@ const ENTRIES = [
   [["Later days"], "The set-up’s result on sessions that had no part in choosing it. Only these can prove it.", ".sx-lab"],
   [["Earlier days"], "The sessions that chose the set-up. A good figure here proves nothing: it was picked for being good.", ".sx-lab"],
 
-  /* ---- Advisor: measured odds */
+  /* ---- Research → Advisor: measured odds */
   [["Advisor"], "Your watchlist read by measured odds: what followed the past days most like today, whether such calls held up when tested forward, and a plan sized for your risk."],
   [["Measured odds"], "Frequencies from this stock’s own past: how the days most like today turned out, and whether calls like this held up when each was made from earlier data only. Not a forecast."],
   [["Risk per trade"], "The money you accept losing if a trade hits its stop. Every quantity on the board is this amount divided by the distance to the stop."],

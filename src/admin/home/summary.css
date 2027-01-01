@@ -1,0 +1,62 @@
+/* Ideas, account and market in one line each (Summary.jsx), and the record in one line (TrustBoard.jsx TrustLine) */
+.adm .hm.hm--kite .fs .hs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .hs-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.adm .hs-row:first-child {
+  padding-top: 0;
+}
+.adm .hs-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm .hs-row > b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .hs-row > p {
+  margin: 0;
+  color: var(--ink);
+}
+.adm .hs-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: flex-end;
+}
+.adm .fs-trustline {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.adm .fs-trustline b {
+  color: var(--ink);
+}
+.adm .fs-trustline a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .adm .hs-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .hs-links {
+    justify-content: flex-start;
+  }
+}

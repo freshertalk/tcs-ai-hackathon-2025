@@ -67,7 +67,11 @@ const order = () => [...today().querySelectorAll(":scope > .fs > *")].map((el) =
 
 test("in trading hours the live market leads: Trading now, your positions, the indices, in play; the next trading day closes the part", async () => {
   await open("11:40");
-  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
+  expect(order()).toEqual(["open-positions", "indices", "in-play", "summary"]);
+  // 1 Jan 2027: Trading now is above the controls and the tabs
+  const lead = document.querySelector(".hm-lead");
+  expect(lead.querySelector('[data-fold="cockpit"]')).toBeTruthy();
+  expect(lead.compareDocumentPosition(document.querySelector(".hm-tabs")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(today().firstElementChild.classList.contains("fs")).toBe(true);
   expect(today().lastElementChild.classList.contains("ns")).toBe(true);
   expect(screen.getByRole("region", { name: "Trading now" })).toBeTruthy();
@@ -78,23 +82,22 @@ test("in trading hours the live market leads: Trading now, your positions, the i
   expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(ways.querySelector("a:last-child").getAttribute("href")).toBe("/vdesk/tradeai");
   expect(ways.querySelector("a").getAttribute("href")).toBe("/vdesk/stock-report?view=watchlist");
-  // what is in play is read from the server's own list; the picks and the market's charts wait for their tabs
+  // what is in play is read from the server's own list; the market's charts are on the Research page
   const asked = (re) => api.mock.calls.some(([u]) => re.test(String(u)));
   expect(asked(/watchboard\/inplay\?limit=6/)).toBe(true);
-  expect(asked(/daypicks|screener/)).toBe(false);
-  fireEvent.click(screen.getByRole("tab", { name: "Ideas" }));
+  expect(asked(/screener|social|review\/home/)).toBe(false);
+  // the other parts do not carry it
+  fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
   await settle();
-  expect(asked(/daypicks/)).toBe(true);
+  expect(lead.hidden).toBe(true);
 });
 
-test("outside trading hours the next trading day comes first, and the review has its tab", async () => {
+test("outside trading hours the next trading day comes first, and the review is in the Journal", async () => {
   await open("18:45");
   expect(today().firstElementChild.classList.contains("ns")).toBe(true);
-  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
+  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "summary"]);
   expect(document.querySelector('[data-fold="days"]')).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Account" }));
-  await settle();
-  expect(document.querySelector('[data-part="account"] [data-fold="days"]')).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Trading days" }).getAttribute("href")).toBe("/vdesk/stock-report?view=journal");
 });
 
 test("an admin without an account: no money tile, no Positions way in, and no account is asked for", async () => {
@@ -103,7 +106,7 @@ test("an admin without an account: no money tile, no Positions way in, and no ac
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
   expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(api.mock.calls.some(([u]) => String(u).startsWith("/api/admin/trading/"))).toBe(false);
-  // the Journal's review is a superadmin's: this person has no such tab
-  expect(screen.queryByRole("tab", { name: "Account" })).toBeNull();
+  // the Journal's review is a superadmin's: this person has no such way in
+  expect(screen.queryByRole("link", { name: "Trading days" })).toBeNull();
   expect(document.querySelector('[data-fold="days"]')).toBeNull();
 });

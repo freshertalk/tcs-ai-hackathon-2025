@@ -1,10 +1,11 @@
-// Now — the command screen: everything the desk is watching, on one page, live.
-//   THE MARKET     the NIFTY tide, India VIX, GIFT NIFTY, the sectors
-//   YOUR POSITIONS each with its P&L at the streamed price and the evidence for its next 15 minutes: with you or against you
-//   THE BOARD      every followed stock: its price as it ticks, the call for 5 and 15 minutes, how many readings lean each
-//                  way, any early call (a reversal warned, momentum building) — strongest proven leans first
-//   THE CHECKS     how the calls have done so far, counted by the server
-//   THE SYSTEMS    what every automatic system is doing right now
+// Now — the command screen: everything the desk is watching, live, in two tabs.
+//   LIVE
+//     the market strip   the tide, the sectors, the indices and the rest of the day (MarketStrip.jsx, the Watchlist's own)
+//     your positions     each with its P&L at the streamed price and the evidence for its next 15 minutes
+//     the day board      the session and its clock, the radar, your checklist before a trade (DayBoard.jsx)
+//     the board          every followed stock: its price as it ticks, the forecast price and its band for 15 and 5 minutes with the
+//                        evidence's lean under it, how many readings lean each way, any early call — strongest proven leans first
+//   AUTOMATIC SYSTEMS    what each of them is doing right now, and the autopilot's playbooks, triggers and proposals
 // Prices come down the tick stream; everything else is re-read the moment the server says it changed (the live channel)
 // and every 20 seconds as a safety net. Nothing here places an order. Read 58% as 58%.
 
@@ -12,11 +13,18 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { useLive } from "../../live";
-import { useLiveTicks } from "../analyzer/liveTicks";
+import useRead from "../../useRead";
+import { adminPath } from "../../paths";
+import { TickContext, useLiveTicks } from "../analyzer/liveTicks";
+import DayBoard from "../analyzer/DayBoard";
+import MarketStrip from "../analyzer/MarketStrip";
+import { CastCell, recordWords, useFollowedCasts } from "../analyzer/NextMoves";
+import { TrustLine } from "../../home/TrustBoard";
+import AutopilotPanel from "../autopilot/AutopilotPanel";
 import { useLiveBook } from "../trade/liveBook";
 import { PositionEvidence, usePositionEvidence } from "../analyzer/EvidenceCard";
 import { isNum } from "../analyzer/format";
-import { PageBar, PageHead } from "../../ux/PageKit";
+import { PageBar, PageHead, usePageTab } from "../../ux/PageKit";
 import "../analyzer/evidence.css";
 import "./now.css";
 import { canvasOk } from "../../motion/engine";
@@ -24,9 +32,14 @@ import { canvasOk } from "../../motion/engine";
 // the sectors as towers (28 Dec 2026): a small download of its own, over the figures the page already holds
 const Skyline = lazy(() => import("../../motion/scenes").then((s) => ({ default: s.Skyline })));
 
-// The Journal's anatomy (23 Nov 2026): a head card (the live connection on its right) and the sticky bar with the
-// headline figures. No tabs: this page is everything the desk is watching on one screen, read at a glance.
-const INTRO = "Everything the desk is watching, on one page. Prices tick; the calls, the checks and the systems refresh the moment they change.";
+const PARTS = [
+  { id: "live", label: "Live", tip: "The market, your positions, the day, and every followed stock with its next 5 and 15 minutes." },
+  { id: "systems", label: "Automatic systems", tip: "What every automatic system is doing, and the autopilot: playbooks, the event calendar and order proposals (never orders)." },
+];
+const IDS = PARTS.map((p) => p.id);
+// the index streams the strip and the radar read
+const INDICES = ["NIFTY 50", "SENSEX", "NIFTY BANK", "INDIA VIX"];
+const INTRO = "Everything the desk is watching, on one page. Prices tick; the forecasts, the calls and the systems refresh the moment they change.";
 
 const URL = "/api/admin/market/now";
 const TOPICS = ["evidence", "horizon", "ahead", "market", "automation", "trading", "health"];
@@ -143,7 +156,18 @@ export default function NowView({ onOpen }) {
   const d = s.d;
   const key = d ? d.rows.map((r) => r.symbol).join(",") : "";
   const symbols = useMemo(() => (key ? key.split(",") : []), [key]);
-  const ticks = useLiveTicks(symbols, symbols.length > 0);
+  const ticks = useLiveTicks(useMemo(() => [...new Set([...symbols, ...INDICES])], [symbols]), symbols.length > 0);
+  const [part, setPart] = usePageTab("now", IDS);
+  const { data: status } = useRead("/api/admin/market/status", { every: 5 * 60000, topics: ["market"], seen: 60000 });
+  const kite = Boolean(status && status.mode === "kite");
+  const casts = useFollowedCasts(kite);
+  // the radar weighs the day so far, which only the quotes carry (the open, the high and the low)
+  const { data: q } = useRead(kite && part === "live" ? "/api/admin/market/quotes" : "", { every: status && status.marketHours ? 15000 : 60000, topics: ["market"], hold: true });
+  const quotes = useMemo(() => {
+    const out = { ...((q && q.quotes) || {}) };
+    for (const [x, t] of Object.entries(ticks.slow)) out[x] = { ...(out[x] || {}), ...t };
+    return out;
+  }, [q, ticks.slow]);
   const book = useLiveBook();
   const held = useMemo(() => (book && book.available && Array.isArray(book.positions) ? book.positions.filter((p) => p.quantity !== 0 && p.exchange === "NSE") : []), [book]);
   const heldEv = usePositionEvidence(held.map((p) => ({ symbol: p.symbol, side: p.quantity > 0 ? "long" : "short" })));
@@ -156,7 +180,10 @@ export default function NowView({ onOpen }) {
       </section>
     );
 
-  const rows = [...d.rows].sort((a, b) => weight(b) - weight(a));
+  // a stock opened in the last three hours has its forecasts before it is on the board: it is listed too
+  const listed = new Set(d.rows.map((r) => r.symbol));
+  const opened = [...casts.by.values()].filter((r) => !listed.has(r.symbol)).map((r) => ({ symbol: r.symbol, available: false, last: r.price, changePct: null, reason: r.available ? "Opened in the last three hours: not on your watchlist" : r.reason }));
+  const rows = [...d.rows, ...opened].sort((a, b) => weight(b) - weight(a));
   const c15 = (r) => (r.available && r.calls ? r.calls[15] : null);
   const count = {
     all: rows.length,
@@ -178,9 +205,9 @@ export default function NowView({ onOpen }) {
   const flagged = systems.filter((x) => ["needs-zerodha", "needs-you", "attention", "unknown"].includes(x.state));
   // the bar's figures, from what the page already holds: the market, the board's count, your positions, the checks
   const heldPnl = held.reduce((sum, p) => sum + (isNum(p.pnl) ? p.pnl : 0), 0);
-  const tideTone = m.tide && m.tide.label === "Rising" ? "up" : m.tide && m.tide.label === "Falling" ? "down" : "";
 
   return (
+    <TickContext.Provider value={ticks.store}>
     <section className="nw" aria-label="Now: everything the desk is watching">
       <PageHead
         title="Now"
@@ -197,15 +224,32 @@ export default function NowView({ onOpen }) {
       />
       <PageBar
         kpis={[
-          { label: "NIFTY tide", value: m.available ? `${m.tide ? m.tide.label : "—"} · ${sgn(m.nifty && m.nifty.changePct)}` : "not read", tone: m.available ? tideTone : "", tip: m.available ? (m.tide ? m.tide.summary : "") : m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY." },
           { label: "Next 15 min", value: `▲ ${count.up} · ▽ ${count.down}`, tip: "Of the stocks on the board, how many the evidence leans up and down over the next 15 minutes." },
           { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : book && book.available ? "none" : "not read", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
-          { label: "Systems on", value: `${working} of ${systems.length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
+          { label: "Calls right, 15 min", value: t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none checked yet", more: true, tip: `Every call is kept and checked 15 minutes later: it is right when the price ended on the side it named.${f15 && f15.n ? ` The forecaster: ${pc(f15.ok / f15.n)} of ${f15.n.toLocaleString("en-IN")}.` : ""} The records are on the Record page.` },
+          { label: "AI reads today", value: d.ai ? (d.ai.mode === "off" ? "switched off" : `${d.ai.usedToday} of ${d.ai.perDay}`) : null, more: true, tip: `The AI is asked about a stock you open only when its readings are undecided, within the daily limit (AI page).${d.ai && d.ai.record && d.ai.record.n ? ` Right ${pc(d.ai.record.right)} of ${d.ai.record.n} checked.` : ""}` },
         ]}
+        tabs={PARTS.map((p) => (p.id === "systems" && flagged.length ? { ...p, count: `${flagged.length} need${flagged.length === 1 ? "s" : ""} you` } : p))}
+        tab={part}
+        onTab={setPart}
         updatedAt={d.at || null}
         ariaLabel="Now at a glance"
+        tabsLabel="Parts of Now"
       />
       {s.error && <p className="adm-alert adm-alert--info">{s.error}</p>}
+      {part === "systems" ? (
+        <>
+          <div className="nw-card" aria-label="The automatic systems">
+            <h3>
+              The automatic systems <small>{working} of {systems.length} running{flagged.length ? "" : ", none needs you"}</small>
+            </h3>
+            <Systems list={[...flagged, ...systems.filter((x) => !flagged.includes(x))]} />
+          </div>
+          <AutopilotPanel />
+        </>
+      ) : (
+        <>
+      {m.available ? kite && <MarketStrip status={status} /> : <p className="adm-alert adm-alert--info">{`The market is not read: ${m.reason || "connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY."}`}</p>}
 
       {held.length > 0 && (
         <div className="nw-card" aria-label="Your open positions">
@@ -235,62 +279,12 @@ export default function NowView({ onOpen }) {
         </div>
       )}
 
-      <div className="nw-tiles" aria-label="The market now">
-        {m.available ? (
-          <>
-            {m.sensex && (
-              <div className={`nw-tile nw-tile--${m.sensex.changePct > 0 ? "up" : m.sensex.changePct < 0 ? "down" : "flat"}`} data-tip="SENSEX: BSE's index of 30 large companies.">
-                <small>SENSEX</small>
-                <b>{isNum(m.sensex.last) ? m.sensex.last.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}</b>
-                <span>{sgn(m.sensex.changePct)} today</span>
-              </div>
-            )}
-            <div className="nw-tile" data-tip="India VIX: the market's own measure of expected swings. A jump goes with selling.">
-              <small>India VIX</small>
-              <b>{m.vix && isNum(m.vix.last) ? m.vix.last.toFixed(2) : "—"}</b>
-              <span>{sgn(m.vix && m.vix.changePct)} today</span>
-            </div>
-            <div className="nw-tile" data-tip="GIFT NIFTY: NIFTY futures on the international exchange, set against NIFTY itself.">
-              <small>GIFT NIFTY</small>
-              <b>{m.gift ? sgn(m.gift.changePct) : "—"}</b>
-              <span>{m.gift && m.nifty && isNum(m.nifty.changePct) ? `${sgn(m.gift.changePct - m.nifty.changePct)} vs NIFTY` : "not read"}</span>
-            </div>
-            <div className="nw-tile" data-tip={(m.sectors || []).map((x) => `${x.name} ${sgn(x.changePct)}`).join(" · ")}>
-              <small>Sectors</small>
-              <b>{m.breadth ? `${m.breadth.up} up · ${m.breadth.down} down` : "—"}</b>
-              <span>{m.sectors && m.sectors.length ? `best ${m.sectors[0].name} ${sgn(m.sectors[0].changePct)}` : ""}</span>
-            </div>
-          </>
-        ) : (
-          <div className="nw-tile nw-tile--wide">
-            <small>The market</small>
-            <b>Not read</b>
-            <span>{m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY."}</span>
-          </div>
-        )}
-        <div className="nw-tile" data-tip="Every call is kept and checked 15 minutes later. A lean counts as right when the price ended on the side it named. These are the live checks on this desk, not a promise.">
-          <small>Checked, 15 min</small>
-          <b>{t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet"}</b>
-          <span>{f15 && f15.n ? `forecaster ${pc(f15.ok / f15.n)} of ${f15.n.toLocaleString("en-IN")}` : "no forecast checked yet"}</span>
-        </div>
-        <div className="nw-tile" data-tip="The AI is asked about a stock you open only when its readings are undecided, within the daily limit (AI page).">
-          <small>AI reads today</small>
-          <b>
-            {d.ai ? d.ai.usedToday : 0} of {d.ai ? d.ai.perDay : 0}
-          </b>
-          <span>{d.ai && d.ai.record && d.ai.record.n ? `right ${pc(d.ai.record.right)} of ${d.ai.record.n} checked` : d.ai && d.ai.mode === "off" ? "switched off" : "none checked yet"}</span>
-        </div>
-      </div>
-      {m.available && m.sectors && m.sectors.length > 0 && canvasOk() && (
-        <Suspense fallback={null}>
-          <Skyline items={m.sectors.map((x) => ({ symbol: x.name, changePct: x.changePct }))} title="Sectors today" what="The sectors in 3D" wide />
-        </Suspense>
-      )}
+      {status && status.mode !== "none" && <DayBoard status={status} quotes={quotes} symbols={status.watchlist || []} onPick={(x) => onOpen && onOpen(x)} />}
 
       <div className="nw-card" aria-label="The board">
         <div className="nw-bar">
           <h3>
-            The board <small>strongest proven leans first</small>
+            The board <small>strongest proven leans first{casts.asOf ? ` · forecasts made on every 5-minute bar, read ${clock(casts.asOf)}` : ""}</small>
           </h3>
           <div className="nw-filter" role="group" aria-label="Show">
             {[
@@ -331,6 +325,7 @@ export default function NowView({ onOpen }) {
               <tbody>
                 {shown.map((r) => {
                   const day = dayPct(r);
+                  const cast = casts.by.get(r.symbol);
                   return (
                     <tr key={r.symbol} className={r.available ? "" : "is-off"}>
                       <th scope="row">
@@ -344,8 +339,14 @@ export default function NowView({ onOpen }) {
                         <LivePrice value={lastOf(r)} />
                         <small className={isNum(day) ? (day >= 0 ? "is-up" : "is-down") : ""}>{sgn(day)}</small>
                       </td>
-                      <td data-label="15 min">{r.available ? <Lean c={r.calls[15]} /> : "—"}</td>
-                      <td data-label="5 min">{r.available ? <Lean c={r.calls[5]} /> : "—"}</td>
+                      <td data-label="15 min">
+                        <CastCell h={cast && cast.h15} />
+                        {r.available ? <Lean c={r.calls[15]} /> : cast && cast.h15 ? null : "—"}
+                      </td>
+                      <td data-label="5 min">
+                        <CastCell h={cast && cast.h5} />
+                        {r.available ? <Lean c={r.calls[5]} /> : cast && cast.h5 ? null : "—"}
+                      </td>
                       <td>{r.available ? <Split up={r.up} down={r.down} /> : "—"}</td>
                       <td data-label="Early call" className={r.available && r.early && EARLY[r.early.tone] ? "" : "is-none"}>
                         {r.available && r.early && EARLY[r.early.tone] ? (
@@ -370,19 +371,24 @@ export default function NowView({ onOpen }) {
             </table>
           </div>
         )}
+        {casts.record && (
+          <p className="nw-dim">
+            The forecast prices so far. 5 min: {recordWords(casts.record["5"])}. 15 min: {recordWords(casts.record["15"])}. <a href={`${adminPath("/stock-report")}?view=record&part=forecasts`}>All the records</a>
+          </p>
+        )}
       </div>
 
-      <div className="nw-card" aria-label="The automatic systems">
-        <h3>
-          The automatic systems <small>{working} of {systems.length} running{flagged.length ? "" : ", none needs you"}</small>
-        </h3>
-        {flagged.length > 0 && <Systems list={flagged} />}
-        <details className="tr-fold">
-          <summary>{flagged.length ? "All the others" : "Each system and what it is doing"}</summary>
-          <Systems list={systems.filter((x) => !flagged.includes(x))} />
-        </details>
-      </div>
+      {/* the sectors as towers: the strip above has them as figures */}
+      {m.available && m.sectors && m.sectors.length > 0 && canvasOk() && (
+        <Suspense fallback={null}>
+          <Skyline items={m.sectors.map((x) => ({ symbol: x.name, changePct: x.changePct }))} title="Sectors today" what="The sectors in 3D" wide />
+        </Suspense>
+      )}
+        </>
+      )}
+      <TrustLine href={`${adminPath("/stock-report")}?view=record`} />
       <p className="nw-foot">A call is a measured chance, never a promise: most leans are a few points over the usual rate, and each is checked 15 minutes later. Nothing on this page places an order.</p>
     </section>
+    </TickContext.Provider>
   );
 }

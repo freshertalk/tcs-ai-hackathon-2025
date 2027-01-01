@@ -1,7 +1,7 @@
-// The day board: what a day trader needs in front of them before looking at any one stock.
+// The day board: what a day trader needs in front of them before looking at any one stock. On the Now page (1 Jan 2027; it stood under
+// every stock's Desk); the market's tide, VIX and breadth are in the strip above it (MarketStrip.jsx).
 //   Session    where the trading day is — its zones (opening noise, prime window, midday lull, wind-down, square-off),
 //              the time to the next change, and the broker's square-off warning
-//   Market     the tide, India VIX and breadth, in one glance
 //   Radar      the stocks on the watchlist that are strongest and weakest against the index right now (tap to open)
 //   Checklist  six questions to answer before every entry; the time-of-day one answers itself
 // Everything here is read from data the desk already has; it advises nothing, and the checklist is only a prompt.
@@ -10,7 +10,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import { exchangeNow, useExchangeNow } from "../../clock/exchangeClock";
-import { isNum, num, pct } from "./format";
 import { radarScore } from "./radar";
 import "./dayboard.css";
 
@@ -97,48 +96,6 @@ function SessionCard({ now, status }) {
       </p>
       <p className="dkb-tip">{s.tip}</p>
       {s.phase === "open" && now.min < 15 * 60 && <p className="dkb-flag">{squareOffWords(now.date)}</p>}
-    </section>
-  );
-}
-
-function MarketCard({ ctx }) {
-  const ok = ctx && ctx.available;
-  const t = ok ? ctx.tide : null;
-  const tone = !t ? "flat" : t.score >= 30 ? "up" : t.score <= -30 ? "down" : "flat";
-  return (
-    <section className={`dkb-card is-${tone}`} aria-label="Market gauge">
-      <h3>Market</h3>
-      {ok ? (
-        <>
-          <p className="dkb-big">
-            <b>
-              {t.label} {t.score > 0 ? `+${t.score}` : t.score}
-            </b>
-            <span>{t.live ? "market tide, live" : "tide at the close"}</span>
-          </p>
-          <dl className="dkb-kv">
-            {ctx.vix && (
-              <div title="India VIX: the market’s expected swing. Higher means wider moves, so smaller size and wider stops.">
-                <dt>India VIX</dt>
-                <dd>
-                  {num(ctx.vix.last)} <em className={isNum(ctx.vix.changePct) && ctx.vix.changePct < 0 ? "is-down" : "is-up"}>{pct(ctx.vix.changePct)}</em>
-                </dd>
-              </div>
-            )}
-            {ctx.breadth && (
-              <div title="How many of the tracked stocks are up against down.">
-                <dt>Breadth</dt>
-                <dd>
-                  <span className="is-up">{ctx.breadth.up} up</span> · <span className="is-down">{ctx.breadth.down} down</span>
-                </dd>
-              </div>
-            )}
-          </dl>
-          {ctx.vix && ctx.vix.level && <p className="dkb-tip">VIX is {String(ctx.vix.level).toLowerCase()}.</p>}
-        </>
-      ) : (
-        <p className="dkb-tip">{ctx && ctx.reason ? ctx.reason : "The market reading appears once the index has quotes today."}</p>
-      )}
     </section>
   );
 }
@@ -290,7 +247,6 @@ export default function DayBoard({ status, quotes, symbols, onPick }) {
   return (
     <div className="dkb" role="region" aria-label="Day board">
       <SessionCard now={now} status={status} />
-      <MarketCard ctx={live ? ctx : null} />
       <RadarCard symbols={symbols} quotes={quotes} onPick={onPick} live={live} />
       <ChecklistCard now={now} status={status} ctx={ctx} />
     </div>

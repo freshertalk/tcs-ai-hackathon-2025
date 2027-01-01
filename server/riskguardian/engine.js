@@ -535,7 +535,7 @@ class RiskGuardian extends EventEmitter {
     }
     if (level === "danger" || level === "warn") {
       const line = `${level === "danger" ? "🛑" : "⚠️"} Risk Guardian${paper ? " (paper)" : ""}: ${a.title}\n${a.text}`;
-      if (s.alerts.telegram && this.notify) Promise.resolve().then(() => /** @type {(text: string) => unknown} */ (this.notify)(line)).catch(() => {});
+      if (s.alerts.telegram && this.notify) Promise.resolve().then(() => /** @type {(text: string, a?: Said) => unknown} */ (this.notify)(line, a)).catch(() => {});
       if (s.alerts.email && this.mail && level === "danger") Promise.resolve().then(() => /** @type {(o: unknown) => unknown} */ (this.mail)({ subject: `Risk Guardian: ${a.title}`, text: a.text })).catch(() => {});
     }
   }
@@ -2575,7 +2575,8 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {Partial<Omit<typeof ENGINE, 'oversize'>> & { oversize?: string }} Input */
 /** @typedef {Partial<Omit<Settings, 'limits' | 'trail' | 'engine' | 'alerts' | 'shadow' | 'segments' | 'symbols' | 'preset'>> & { preset?: string, limits?: Partial<CleanOut>, trail?: import("./trail").Input, engine?: Input, alerts?: Partial<Settings['alerts']>, shadow?: Partial<Shadow>, segments?: Record<string, object>, symbols?: Record<string, object> }} Input2 */
 /** @typedef {{ on: boolean, autoPromote: boolean, variant: string, since: string | null }} Shadow */
-/** @typedef {{ trading: TradingService, feeds: Feeds, docs: FileDocs, publish?: (() => PublishOut) | null, notify?: ((text: string) => unknown) | null, mail?: ((o: unknown) => unknown) | null, isTradingDay?: ((d: string) => boolean) | null, journalDays?: ((o: { fromDay: string, toDay: string }) => FinishedDay[]) | null, lease?: TradingLease | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** One thing said: what the pages, the phone and the mail are given. @typedef {{ at: string, level: string, title: string, text: string, symbol: string, paper: boolean }} Said */
+/** @typedef {{ trading: TradingService, feeds: Feeds, docs: FileDocs, publish?: (() => PublishOut) | null, notify?: ((text: string, a?: Said) => unknown) | null, mail?: ((o: unknown) => unknown) | null, isTradingDay?: ((d: string) => boolean) | null, journalDays?: ((o: { fromDay: string, toDay: string }) => FinishedDay[]) | null, lease?: TradingLease | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {Record<string, unknown>} Data */
 /** @typedef {Partial<import("./limits").CleanOut>} Limits */
 /** @typedef {import("./trail").Input} Trail */

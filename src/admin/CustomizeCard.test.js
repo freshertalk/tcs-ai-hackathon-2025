@@ -46,16 +46,16 @@ test("the look: each choice is saved the moment it is made, and the one that is 
 });
 
 test("the workspaces: yours to order and to hide — the Desk always stays, and a hidden one cannot be where the terminal opens", () => {
-  mockPrefs = { nav: { order: ["research", "analyzer"], hidden: ["paper"] }, start: "advisor" };
+  mockPrefs = { nav: { order: ["research", "analyzer"], hidden: ["paper"] }, start: "screener" };
   render(<CustomizeCard />);
   // the by-use order (27 Dec 2026) for the ones nobody has ranked; Vinaypedia, AI Engine and Document live on /vdesk
   expect(names().slice(0, 6)).toEqual(["Research", "Watchlist", "Desk", "Positions", "Now", "Trade setup"]);
-  expect(screen.getByText(/13 of 14 shown/)).toBeTruthy();
+  expect(screen.getByText(/12 of 13 shown/)).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "Desk" }).disabled).toBe(true);
   expect(screen.getByRole("checkbox", { name: "Paper" }).checked).toBe(false);
   // hiding the workspace the terminal opens on sends it back to the Desk
-  fireEvent.click(screen.getByRole("checkbox", { name: "Advisor" }));
-  expect(mockSave).toHaveBeenLastCalledWith({ nav: { hidden: ["paper", "advisor"] }, start: "analyzer" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Screener" }));
+  expect(mockSave).toHaveBeenLastCalledWith({ nav: { hidden: ["paper", "screener"] }, start: "analyzer" });
   // showing one again
   fireEvent.click(screen.getByRole("checkbox", { name: "Paper" }));
   expect(mockSave).toHaveBeenLastCalledWith({ nav: { hidden: [] } });
@@ -76,7 +76,7 @@ test("a person sees only the workspaces their role allows; their own Zerodha acc
   expect(names()).not.toContain("Positions");
   expect(names()).not.toContain("Journal");
   expect(names()).not.toContain("Trade Analysis");
-  expect(screen.getByText(/11 of 11 shown/)).toBeTruthy();
+  expect(screen.getByText(/10 of 10 shown/)).toBeTruthy();
   expect(names()).not.toContain("Vinaypedia"); // on /vdesk since 27 Nov 2026, not in the terminal's row
   first.unmount();
   mockUser = { role: "admin", trader: true };

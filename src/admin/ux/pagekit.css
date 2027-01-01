@@ -56,6 +56,11 @@
   transition: top var(--mo-3) var(--mo-ease);
   animation: wk-in var(--mo-3) var(--mo-ease) both;
 }
+/* a bar inside another page's section: it scrolls with what it belongs to */
+.wk-bar.wk-bar--flat {
+  position: static;
+  box-shadow: none;
+}
 .wk-bar__row {
   display: flex;
   flex-wrap: wrap;

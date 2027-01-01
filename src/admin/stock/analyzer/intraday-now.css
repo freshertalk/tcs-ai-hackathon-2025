@@ -244,6 +244,7 @@
       "notes notes notes"
       "guide guide guide"
       "now low low"
+      "news news news"
       "bar bar bar"
       "part part part";
     grid-template-rows: auto;
@@ -256,21 +257,20 @@
     grid-area: part;
     margin-top: 12px;
   }
-  /* the day's figures and the news beside the whole verdict */
+  /* the news under the plan and the chart (1 Jan 2027), the filings beside the headlines */
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .nwe {
+    grid-area: news;
+    margin-top: 12px;
+  }
+  /* the day's figures beside the whole verdict */
   .sv--now > .dkl--levels {
     grid-template-columns: minmax(0, 1fr) clamp(380px, 34vw, 600px);
-    grid-template-areas:
-      "day rail"
-      "news rail";
-    grid-template-rows: auto 1fr;
+    grid-template-areas: "day rail";
     align-items: start;
     gap: 12px 14px;
   }
   .dkl--levels > .dg {
     grid-area: day;
-  }
-  .dkl--levels > .nw {
-    grid-area: news;
   }
   /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
      into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
@@ -285,17 +285,13 @@
   }
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .nm {
     grid-area: now;
+    align-content: start;
     margin-top: 12px;
   }
 }
 
 /* one column (phones, small tablets): the stock opened comes first; the table of every followed stock follows it, then the
    day board (it had stood above the stock since 11 Dec, pushing the price a screen down) */
-@media (max-width: 1000px) {
-  .adm .tm .an.dk4 .an__grid.an__grid--one > .nm-list {
-    order: 2;
-  }
-}
 
 /* ---------------------------------------------------------------- the trade plan (27 Dec 2026): grade, plan, one button */
 .tp {
@@ -541,7 +537,7 @@
 }
 
 /* News & events on the Desk (27 Dec 2026): the event flag, the AI's read, the exchange's filings and today's headlines */
-.nw {
+.nwe {
   display: grid;
   min-width: 0;
 }
@@ -740,6 +736,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+/* the side the trade plan below already carries: one sentence across the card */
+.pc__planned:only-child {
+  grid-column: 1 / -1;
 }
 .pc__side {
   min-width: 0;

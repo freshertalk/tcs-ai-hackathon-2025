@@ -517,7 +517,7 @@ test("a break that holds becomes a proposal with its size, stop, targets and rea
   assert.match(p.ticket.plan.source, /Autopilot/);
   assert.match(p.why, /previous session's high/);
   assert.equal(s.sent.length, 1);
-  assert.match(s.sent[0], /BUY \d+ ABC.*nothing is sent until you place it/);
+  assert.match(s.sent[0], /BUY \d+ ABC[\s\S]*nothing is sent until you place it/);
   // it fires once a day, however long the price stays there
   r = await s.run("09:45", "09:50", 503);
   assert.equal(r.created, 0);

@@ -155,3 +155,24 @@ test("the i beside each control: a press opens what it is, why, ON, OFF and how 
   expect(screen.getByRole("tooltip").textContent).toContain("When pressed");
   expect(sent()).toEqual([]); // reading about a control changes nothing
 });
+
+test("the section folds into one line that keeps the Trading switch, names what is off and keeps the Kill Switch; the device remembers it", async () => {
+  window.localStorage.clear();
+  const { unmount } = await (async () => {
+    mockAnswers[`GET ${URL}`] = view({ shield: false });
+    const r = render(<div className="adm"><Controls /></div>);
+    await settle();
+    return r;
+  })();
+  fireEvent.click(screen.getByRole("button", { name: "Fold" }));
+  expect(document.querySelector(".ctl-groups").hidden).toBe(true);
+  expect([...document.querySelectorAll(".ctl-one [role=switch]")].map((x) => x.getAttribute("aria-label") || x.textContent)).toHaveLength(1);
+  expect(document.querySelector(".ctl-head").textContent).toMatch(/2 of 4 others on\. Off: Loss Shield, Risk guard/);
+  expect(document.querySelector(".ctl-head .ctl-kill, .ctl .ctl-kill")).toBeTruthy();
+  unmount();
+  render(<div className="adm"><Controls /></div>);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(document.querySelector(".ctl-groups").hidden).toBe(false);
+  window.localStorage.clear();
+});

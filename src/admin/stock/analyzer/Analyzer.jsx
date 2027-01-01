@@ -13,11 +13,9 @@ import { api, peek } from "../../api";
 import { Alert, Loading } from "../../ui";
 import ConnectPanel from "./ConnectPanel";
 import LoggedOut from "./LoggedOut";
-import DayBoard from "./DayBoard";
-import { FollowedCasts } from "./NextMoves";
 import { SymbolSearch } from "./Watchlist";
 import StockView from "./StockView";
-import { DeskPart, DeskPartsProvider, useDeskParts } from "./DeskParts";
+import { DeskPartsProvider } from "./DeskParts";
 import ErrorBoundary from "./ErrorBoundary";
 import { TickContext, useLiveTicks } from "./liveTicks";
 import { useTabTitle } from "./useTabTitle";
@@ -37,14 +35,15 @@ export default function Analyzer() {
   );
 }
 function Desk() {
-  const { show, phone } = useDeskParts();
   const [params, setParams] = useSearchParams();
-  const openWatchlist = () => {
+  const openView = (view) => {
     const next = new URLSearchParams(params);
-    next.set("view", "watchlist");
+    next.set("view", view);
     setParams(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
+  const openWatchlist = () => openView("watchlist");
+  const openNow = () => openView("now");
   // ?s=SYMBOL keeps the stock across a refresh and makes the page linkable
   const fromUrl = useRef(undefined);
   if (fromUrl.current === undefined) {
@@ -137,12 +136,6 @@ function Desk() {
   const pick = (symbol) => {
     if (!symbols.includes(symbol)) setAdhoc(symbol);
     setSelected(symbol);
-  };
-  // on a phone the followed stocks and the day board are the Desk's last part: picking from it opens the stock's plan
-  const pickHere = (symbol) => {
-    pick(symbol);
-    show("plan"); // a wider screen has no such part: its plan is at the top, always
-    if (!phone && typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
   };
   // a stock opened from outside the Desk while it is on screen — the command palette, the
   // Advisor, a link — arrives through the address bar
@@ -264,8 +257,9 @@ function Desk() {
           <button type="button" className="dk-fold" onClick={openWatchlist} data-tip="Your watchlist, on its own page.">
             <span aria-hidden="true">☰</span> Watchlist
           </button>
-          <button type="button" className="dk-fold" onClick={() => show("market")} data-tip="The followed stocks' next minutes, the session, the market, the radar and your checklist before a trade.">
-            <span aria-hidden="true">▾</span> Day board
+          {/* 1 Jan 2027: the day board and every followed stock's next 5 and 15 minutes are on the Now page, once, not under each stock */}
+          <button type="button" className="dk-fold" onClick={openNow} data-tip="The market, the session, the radar, your checklist and every followed stock's next 5 and 15 minutes: the Now page.">
+            <span aria-hidden="true">◉</span> Now
           </button>
           </>
         )}
@@ -317,6 +311,7 @@ function Desk() {
                   status={status}
                   streaming={streaming}
                   inWatchlist={symbols.includes(selected)}
+                  onNow={openNow}
                   onAdd={mode === "kite" ? () => changeList([...symbols, selected]) : null}
                 />
               </ErrorBoundary>
@@ -327,15 +322,6 @@ function Desk() {
               </section>
             )}
           </div>
-          <DeskPart id="market">
-          {/* 11 Dec 2026, the owner: the next 5 and 15 minutes for every followed stock (newest per stock; a name opens it) */}
-          {mode === "kite" && <FollowedCasts onPick={pickHere} current={selected} />}
-          {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): across the full
-              width under the stock, so it never pushes the chart down */}
-          <div id="dk-board">
-            <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pickHere} />
-          </div>
-          </DeskPart>
         </div>
       )}
 

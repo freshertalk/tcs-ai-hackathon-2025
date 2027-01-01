@@ -1,7 +1,4 @@
 /* Base styles live in src/styles/site.css
-   NOTE: scroll-behavior is deliberately NOT set to `smooth` here.
-   The JS scroll engine calls window.scrollTo() every frame; with CSS smooth
-   scrolling the browser would animate toward each of those calls, so
-   window.scrollY would lag far behind the engine and the page would barely
-   move. Anchor jumps pass { behavior: "smooth" } explicitly instead. */
+   scroll-behavior is not `smooth` here: a turn of the wheel and the way to a section are eased by src/softScroll.js, which sets
+   the position on every frame; CSS smooth scrolling would chase each of those steps. */
 html { scroll-behavior: auto; }

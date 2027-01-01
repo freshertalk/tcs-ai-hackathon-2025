@@ -1,4 +1,4 @@
-// The sniper's board (28 Dec 2026), at the top of the Watchlist: every watched stock with its state, the one thing it still
+// The sniper's board (28 Dec 2026), one slim line above the Watchlist's table (1 Jan 2027; a press opens the rest, a READY stock is always in view): every watched stock with its state, the one thing it still
 // waits for, and how far its price is from the trigger. "No shot today" is a normal answer. Reads only; the order is on the popup.
 import React, { useState } from "react";
 import { api } from "../api";
@@ -7,7 +7,6 @@ import { useTick } from "../stock/analyzer/liveTicks";
 import { SymbolSearch } from "../stock/analyzer/Watchlist";
 import { rs } from "../exitguard/ExitGuard";
 import { URL, refresh, useSniper } from "./store";
-import Setups from "./Setups";
 import ControlsLink from "../controls/ControlsLink";
 import "./sniper.css";
 
@@ -223,6 +222,7 @@ const Exits = ({ list }) => (
 export default function SniperBoard({ groups = [] }) {
   const v = useSniper();
   const [set, setSet] = useState(false);
+  const [open, setOpen] = useState(false);
   if (!v) return null;
   const s = v.settings;
   const save = async (next, done = "Saved") => {
@@ -238,26 +238,32 @@ export default function SniperBoard({ groups = [] }) {
   const pin = (sym) => save({ stocks: [...s.stocks, sym] }, `${sym} is watched`);
   const unpin = (sym) => save({ stocks: s.stocks.filter((x) => x !== sym) }, `${sym} is not watched any more`);
   const rows = v.rows.map((r, i) => [r, i]).sort((a, b) => STATES.indexOf(b[0].state) - STATES.indexOf(a[0].state) || a[1] - b[1]).map(([r]) => r);
+  const shown = open ? rows : rows.filter((r) => r.state === "ready"); // a ready shot never waits behind the fold
   const n = (st) => v.rows.filter((r) => r.state === st).length;
   const m = v.measured;
   const down = Object.values(v.demoted || {});
   return (
-    <>
-    <section className="sn" aria-label="Sniper">
+    <section className={`sn sn--slim${open ? " is-open" : ""}`} aria-label="Sniper">
       <header className="sn-top">
-        <h3>Sniper</h3>
+        <h3>
+          <button type="button" className="sn-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+            Sniper
+          </button>
+        </h3>
         <p className="sn-sum">
           {v.note || (n("ready") ? `${n("ready")} ready, ${n("armed")} armed` : n("armed") ? `${n("armed")} armed: waiting for the trigger` : "Nothing lines up now. Waiting is the plan.")}
           {v.open && s.enabled ? ` · ${v.today.taken} of ${v.today.max} shots used today` : ""}
         </p>
-        {s.stocks.length < v.max && <SymbolSearch id="sn-add" onPick={pin} taken={v.rows.map((r) => r.symbol)} label="Watch a stock" placeholder="Watch a stock" />}
-        <button type="button" className="adm-btn" aria-expanded={set} onClick={() => setSet(!set)}>
-          Limits
-        </button>
+        {open && s.stocks.length < v.max && <SymbolSearch id="sn-add" onPick={pin} taken={v.rows.map((r) => r.symbol)} label="Watch a stock" placeholder="Watch a stock" />}
+        {open && (
+          <button type="button" className="adm-btn" aria-expanded={set} onClick={() => setSet(!set)}>
+            Limits
+          </button>
+        )}
       </header>
-      {set && <SniperSettings s={s} range={v.range} groups={groups.filter((g) => g.kind === "own" || g.kind === "index")} onSave={save} />}
-      {rows.length > 0 && <ul className="sn-list">{rows.map((r) => <BoardRow key={r.symbol} r={r} onUnpin={s.stocks.includes(r.symbol) ? unpin : null} />)}</ul>}
-      {v.suggested.length > 0 && v.rows.length < v.max && (
+      {open && set && <SniperSettings s={s} range={v.range} groups={groups.filter((g) => g.kind === "own" || g.kind === "index")} onSave={save} />}
+      {shown.length > 0 && <ul className="sn-list">{shown.map((r) => <BoardRow key={r.symbol} r={r} onUnpin={s.stocks.includes(r.symbol) ? unpin : null} />)}</ul>}
+      {open && v.suggested.length > 0 && v.rows.length < v.max && (
         <p className="sn-sugg">
           <span>From this morning’s list:</span>
           {v.suggested.map((x) => (
@@ -267,6 +273,7 @@ export default function SniperBoard({ groups = [] }) {
           ))}
         </p>
       )}
+      {open && (
       <details className="sn-more-box">
         <summary>
           Today’s shots and the record{v.today.shots.length ? ` (${v.today.shots.length} today)` : ""}
@@ -302,8 +309,7 @@ export default function SniperBoard({ groups = [] }) {
         {v.slippage.byStock.length > 0 && <p className="sn-note">By stock: {v.slippage.byStock.map((x) => `${x.key} ${x.avgPct}% (${x.n})`).join(", ")}. By time: {v.slippage.byTime.map((x) => `${x.key} ${x.avgPct}% (${x.n})`).join(", ")}.</p>}
         {down.length > 0 && <p className="sn-note">Stood down: {down.map((d) => d.why).join(" ")}</p>}
       </details>
+      )}
     </section>
-    <Setups v={v.factory} />
-    </>
   );
 }

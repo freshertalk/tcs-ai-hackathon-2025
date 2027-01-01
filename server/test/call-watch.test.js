@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { CallWatch } = require("../call-watch");
 const { Notifier } = require("../notify");
+const { plain } = require("../messages");
 const { nseOpen } = require("../alert-watch");
 const { FileDocs } = require("../docs");
 const { bootDay } = require("../perf/day");
@@ -19,7 +20,7 @@ function desk({ docs = docsOf(), kinds = ["calls", "stops"], t = at("10:00:00"),
   const x = /** @type {any} */ ({ t, calls: /** @type {any} */ ({}), px: {}, pos: [], sent: [], asked: 0 });
   x.make = () => new CallWatch({ docs, isOpen: nseOpen, now: () => x.t, wanted: (k) => kinds.includes(k), calls: async () => ((x.asked += 1), x.calls), prices: (s) => x.px[s] || null, positions: () => x.pos, send: async (m, k) => x.sent.push(/** @type {any} */ ([k, m])), ...rest });
   x.w = x.make();
-  x.look = async (min = 0) => ((x.t += min * 60000), (await x.w.look()).map((/** @type {string} */ m) => m.split("\n")[0]));
+  x.look = async (min = 0) => ((x.t += min * 60000), (await x.w.look()).map((/** @type {string} */ m) => plain(m.split("\n")[0])));
   return x;
 }
 
@@ -29,7 +30,7 @@ test("a call that turns to a real side is told once, with its plan and its hones
   assert.deepEqual(await d.look(), []);
   d.calls = { SBIN: call("long", { plan: { entry: 801.2, stop: 797, target: 808 } }), INFY: call("wait") };
   assert.deepEqual(await d.look(1), ["▲ SBIN: the live call turned LONG"]);
-  assert.match(d.sent[0][1], /\nEntry ₹801\.2, stop ₹797, target ₹808\.\nRecord of these calls: not proven after costs\.\n\(.* · 10:01 AM · nothing was traded\)$/);
+  assert.match(d.sent[0][1], /\nEntry ₹801\.2, stop ₹797, target ₹808\.\nRecord of these calls: not proven after costs\.\n.+\n\(.* · 10:01 AM · nothing was traded\)$/);
   assert.equal(d.sent[0][0], "calls");
   assert.deepEqual(await d.look(1), [], "it stays long: nothing new");
   d.calls.SBIN = call("wait");

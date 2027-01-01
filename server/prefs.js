@@ -14,7 +14,9 @@ const crypto = require("crypto");
 
 // every workspace a person may show, hide, order or open on (Trade setup and Vinaypedia were missing until 24 Nov 2026:
 // hiding or moving them was not kept)
-const VIEWS = ["watchlist", "analyzer", "now", "setup", "research", "advisor", "screener", "account", "indices", "analysis", "calendar", "journal", "paper", "debrief", "loans", "learning", "engine", "document"];
+const VIEWS = ["watchlist", "analyzer", "now", "setup", "research", "screener", "account", "analysis", "record", "calendar", "journal", "paper", "debrief", "loans", "learning", "engine", "document"];
+// 1 Jan 2027: the Advisor is a part of Research and Indices of the Calendar; a record that opened on one opens on its new page
+/** @type {Record<string, string>} */ const MOVED = { advisor: "research", indices: "calendar" };
 const OPTIONS = {
   theme: ["dark", "light"],
   accent: ["blue", "teal", "green", "amber", "rose", "violet"],
@@ -60,7 +62,7 @@ function clean(/** @type {Input | null} */ input) {
   const desk = p.desk && typeof p.desk === "object" ? p.desk : /** @type {Partial<NonNullable<Input["desk"]>>} */ ({});
   const home = p.home && typeof p.home === "object" ? p.home : /** @type {Partial<Home>} */ ({});
   const hidden = uniqViews(nav.hidden).filter((v) => v !== "analyzer"); // the Desk is the way in: it cannot be hidden
-  const start = pick(p.start, VIEWS, DEFAULTS.start);
+  const start = pick(MOVED[String(p.start)] || p.start, VIEWS, DEFAULTS.start);
   return {
     theme: pick(p.theme, OPTIONS.theme, DEFAULTS.theme),
     accent: pick(p.accent, OPTIONS.accent, DEFAULTS.accent),

@@ -77,6 +77,37 @@
   font-size: 15px;
   font-weight: 600;
 }
+/* one slim line above the Watchlist's table; a press opens the rest */
+.sn--slim {
+  padding: 6px 12px;
+}
+.sn--slim.is-open {
+  padding: 10px 12px;
+}
+.sn-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sn-fold::before {
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform 0.18s;
+}
+.sn-fold[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
 .sn-sum {
   flex: 1 1 240px;
   margin: 0;

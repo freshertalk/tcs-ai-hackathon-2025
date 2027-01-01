@@ -233,35 +233,35 @@
    has them.
    ========================================================================== */
 
-.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) {
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) {
   --kp-pad: 16px;
   --kp-gap: 12px;
 }
-.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) .an-card:not(.wk-head) {
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) .an-card:not(.wk-head) {
   padding: 14px var(--kp-pad);
 }
 /* the head: the title and its one plain line share a row where there is room, and the block is as tall as its words */
-.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head {
+.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head {
   gap: 8px;
   margin-top: 0;
   margin-bottom: 0;
   padding: 10px 16px;
 }
-.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles p {
+.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head .wk-head__titles p {
   margin-top: 2px;
   line-height: 1.45;
 }
 @media (min-width: 1100px) {
-  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles {
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head .wk-head__titles {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 16px;
   }
-  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles :is(h1, h3) {
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head .wk-head__titles :is(h1, h3) {
     flex: none;
   }
-  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles p {
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head .wk-head__titles p {
     flex: 1 1 420px;
     min-width: 0;
     margin-top: 0;
@@ -295,20 +295,20 @@
   }
 }
 /* tables: a row is its words and 8px above and under (it was 10px) */
-.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) thead th,
-.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) tbody :is(td, th) {
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) thead th,
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) tbody :is(td, th) {
   padding-top: 8px;
   padding-bottom: 8px;
 }
 @media (max-width: 760px) {
-  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) {
+  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) {
     --kp-pad: 12px;
     --kp-gap: 10px;
   }
-  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) .an-card:not(.wk-head) {
+  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="academy"]) .an-card:not(.wk-head) {
     padding: 12px var(--kp-pad);
   }
-  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head {
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"]), .adm-main) .wk-head {
     padding: 10px 12px;
   }
 }

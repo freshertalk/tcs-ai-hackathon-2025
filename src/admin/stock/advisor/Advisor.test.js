@@ -82,7 +82,7 @@ test("with no grade A or B reading, the panel says so", async () => {
   expect(screen.getByText(/No grade A or B reading today/)).toBeTruthy();
 });
 
-test("the records and the method are tabs of their own; the board opens first, without a second drawing of its columns", async () => {
+test("the method is a tab of its own, the record is on the Record page; the board opens first, without a second drawing of its columns", async () => {
   sessionStorage.clear();
   render(<Advisor onOpen={() => {}} />);
   await act(async () => Promise.resolve());
@@ -91,8 +91,7 @@ test("the records and the method are tabs of their own; the board opens first, w
   expect(screen.queryByRole("heading", { name: "How to read this" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "How to read" }));
   expect(screen.getByRole("heading", { name: "How to read this" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Record" }));
-  expect(screen.queryByRole("heading", { name: "How to read this" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "Record" })).toBeNull();
   sessionStorage.clear();
 });
 

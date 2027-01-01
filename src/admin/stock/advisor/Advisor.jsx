@@ -2,8 +2,8 @@
 //
 // For every stock: the best reading today (swing or day, long or short), how the days most
 // like today turned out, the forward test that decides whether to believe it, and a plan
-// priced at the latest price with the quantity for your chosen risk. Beside it, two records
-// that keep the engine honest: the method pooled across your watchlist, and the forward
+// priced at the latest price with the quantity for your chosen risk. Two records keep the
+// engine honest, both on the Record page: the method pooled across your watchlist, and the forward
 // record — every favourable call written down the day it was made and scored afterwards.
 //
 // First, the best graded calls laid out whole (27 Nov 2026). Then one board in three shapes. A phone gets a card per stock; a laptop gets the table, with a
@@ -23,19 +23,20 @@ import PageAi, { usePageReview } from "../review/PageAi";
 import EdgeCard, { Grade, OddsBar } from "./EdgeCard";
 import { callLabel, dayStillOpen, headline, planAt, qtyForRisk, rankRows, signedR, tally, ticketFor, verdictOf } from "./advisorMath";
 import { useRisk } from "./useRisk";
+import useRead from "../../useRead";
 import "./advisor.css";
 import "./advisor-kite.css"; // the Kite layout (27 Nov 2026): this page only, loaded after advisor.css
 import { useTopics } from "../../live";
-import { PageBar, PageHead, PagePart, SectionHead, usePageTab } from "../../ux/PageKit";
+import { PageBar, PagePart, SectionHead, usePageTab } from "../../ux/PageKit";
 import { glide } from "../../motion/flow";
 
 // The Journal's anatomy (23 Nov 2026): a head card (your risk per trade and the filter on its right), the sticky bar
 // with the headline figures, then the board and the selected stock (three shapes: phone, laptop, wide monitor).
+// 1 Jan 2027: the Advisor is a section of Research, and its two records are on the Record page (AdvisorRecord below).
 // 30 Dec 2026: the two records and the method are tabs of their own. They stood under the board, with four charts that drew the
 // board's own columns a second time: a page of 3,300 px on a phone for three stocks.
 const PARTS = [
   { id: "board", label: "Board", tip: "Today's readings: the best first, then every stock of your watchlist." },
-  { id: "record", label: "Record", tip: "Does the method work on your stocks, and how today's kind of call has ended so far." },
   { id: "how", label: "How to read", tip: "Similar days, the two fixed trades, the forward test, and sizing by risk." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
@@ -700,7 +701,7 @@ const EMPTY = "Nothing on the board meets that filter today. That is a result to
 
 export default function Advisor({ onOpen }) {
   const [board, setBoard] = useState(() => peek("/api/admin/market/edge", 10 * 60 * 1000));
-  const [log, setLog] = useState(() => peek("/api/admin/market/signals", 10 * 60 * 1000));
+  const [log, setLog] = useState(() => peek("/api/admin/market/signals", 10 * 60 * 1000)); // for the bar's one figure
   const [mode, setMode] = useState("");
   const [error, setError] = useState("");
   const [risk, setRisk] = useRisk();
@@ -782,11 +783,24 @@ export default function Advisor({ onOpen }) {
 
   return (
     <TickContext.Provider value={live.store}>
-      <PageHead
-        className="av-pagehead"
-        title="Advisor"
-        text={`Your watchlist, read by measured odds: what followed the days most like today, and whether such calls held up when tested forward.${asOf ? ` Readings from completed bars to ${day(asOf.asOf)}.` : ""}`}
-        actions={
+      <div className="av-page">
+      <PageBar
+        flat
+        label={(SHOW.find((s) => s.id === show) || SHOW[0]).label}
+        labelTitle="Showing"
+        kpis={[
+          { label: "Stocks", value: board ? num(rows.length, 0) : null, tip: "Stocks on your watchlist, each read by the measured-odds engine." },
+          { label: "Grade A or B", value: board ? num(t.A + t.B, 0) : null, tone: board && t.A + t.B > 0 ? "up" : "", tip: "Favourable today, with a forward test that is proven (A) or positive but not conclusive (B) on that stock." },
+          { label: "Forward record", value: fwdAll && fwdAll.scored ? `${num(fwdAll.winPct, 0)}% won of ${fwdAll.scored}` : log ? "no scored calls yet" : null, tone: fwdAll && fwdAll.scored ? (fwdAll.expR > 0 ? "up" : fwdAll.expR < 0 ? "down" : "") : "", tip: "Every favourable call, written down the day it was made and scored afterwards: the share that won, of those scored so far." },
+        ]}
+        tabs={PARTS}
+        tab={part}
+        onTab={setPart}
+        updatedAt={board ? board.at : null}
+        onRefresh={() => load()}
+        ariaLabel="The Advisor at a glance"
+        tabsLabel="Advisor sections"
+        tools={
           <div className="av-tools">
             <label className="av-risk" data-tip="The money you accept losing if a trade hits its stop. The quantity on every row is this amount divided by the distance to the stop. Remembered in this browser.">
               <span>Risk per trade</span>
@@ -805,23 +819,8 @@ export default function Advisor({ onOpen }) {
           </div>
         }
       />
-      <PageBar
-        label={(SHOW.find((s) => s.id === show) || SHOW[0]).label}
-        labelTitle="Showing"
-        kpis={[
-          { label: "Stocks", value: board ? num(rows.length, 0) : null, tip: "Stocks on your watchlist, each read by the measured-odds engine." },
-          { label: "Grade A or B", value: board ? num(t.A + t.B, 0) : null, tone: board && t.A + t.B > 0 ? "up" : "", tip: "Favourable today, with a forward test that is proven (A) or positive but not conclusive (B) on that stock." },
-          { label: "Forward record", value: fwdAll && fwdAll.scored ? `${num(fwdAll.winPct, 0)}% won of ${fwdAll.scored}` : log ? "no scored calls yet" : null, tone: fwdAll && fwdAll.scored ? (fwdAll.expR > 0 ? "up" : fwdAll.expR < 0 ? "down" : "") : "", tip: "Every favourable call, written down the day it was made and scored afterwards: the share that won, of those scored so far." },
-        ]}
-        tabs={PARTS}
-        tab={part}
-        onTab={setPart}
-        updatedAt={board ? board.at : null}
-        onRefresh={() => load()}
-        ariaLabel="The Advisor at a glance"
-        tabsLabel="Advisor sections"
-      />
       <PagePart id="board" tab={part}>
+      <p className="av-mute av-lead">{`Your watchlist, read by measured odds: what followed the days most like today, and whether such calls held up when tested forward.${asOf ? ` Readings from completed bars to ${day(asOf.asOf)}.` : ""}`}</p>
       <div className={`av ${split ? "av--split" : ""}`}>
         <div className="av-main">
           <Alert>{error}</Alert>
@@ -928,17 +927,25 @@ export default function Advisor({ onOpen }) {
 
       </div>
       </PagePart>
-      <PagePart id="record" tab={part}>
-        {board && (
-          <div className="av av-recs">
-            <Pooled board={board} />
-            <Forward log={log} proof={board.proof} />
-          </div>
-        )}
-      </PagePart>
       <PagePart id="how" tab={part}>
         <div className="av">{board && <Method board={board} />}</div>
       </PagePart>
+      </div>
     </TickContext.Provider>
+  );
+}
+
+/** The method's record and the forward record of its calls, on the Record page. */
+export function AdvisorRecord() {
+  const { data: board, error } = useRead("/api/admin/market/edge", { topics: ["research"] });
+  const { data: log } = useRead("/api/admin/market/signals", { topics: ["research"] });
+  if (!board) return error ? <Alert>{error}</Alert> : <p className="av-pending av-pending--block">Reading the record…</p>;
+  return (
+    <div className="av-page">
+      <div className="av av-recs">
+        <Pooled board={board} />
+        <Forward log={log} proof={board.proof} />
+      </div>
+    </div>
   );
 }

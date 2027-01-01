@@ -430,9 +430,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.an.dk #dk-board > .dkb {
-  margin-bottom: 0;
-}
 
 /* the price bar: the stock's name and its price are the two loudest things on the page */
 .an.dk .sv__ticker {

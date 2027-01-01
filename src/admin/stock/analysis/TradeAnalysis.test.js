@@ -2,6 +2,9 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import TradeAnalysis from "./TradeAnalysis";
 import { TradeChart } from "./LabExtras";
+import LiveBoard from "./LiveBoard";
+import Robot from "./Robot";
+import RetroParts from "../trade/RetroParts";
 
 const mockLab = {
   available: true,
@@ -242,6 +245,7 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockWrites.length = 0;
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 afterEach(() => {
   if (clockSpy) clockSpy.mockRestore();
@@ -263,7 +267,8 @@ test("a day replayed: the score, the share kept, the best other exit, the habits
   expect(screen.getByText("vs VWAP")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /SBIN/ }));
   expect(screen.getByText(/out at 830/)).toBeTruthy();
-  expect(screen.getByText(/Day book/)).toBeTruthy();
+  // what is used elsewhere stands there (1 Jan 2027): the Live board on Positions, the Coach in the Journal, the robot under Paper
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["A day", "Snapshots", "Outcomes", "A period"]);
 });
 
 test("a period: the lessons, the exit rules and the habits added up", async () => {
@@ -280,8 +285,7 @@ test("a period: the lessons, the exit rules and the habits added up", async () =
 });
 
 test("the Live board: each open position with its word, the exit price, the stop, the reasons — and the AI on request", async () => {
-  window.localStorage.setItem("vpt.lab.mode", "live");
-  render(<TradeAnalysis />);
+  render(<LiveBoard />);
   await settle();
   expect(mockCalls).toContain("/api/admin/flight");
   expect(screen.getByText("EXIT NOW")).toBeTruthy();
@@ -303,8 +307,7 @@ test("the Live board: each open position with its word, the exit price, the stop
 });
 
 test("the Live board's exit levels: the desk's level map, and the AI's research on request — only what passed the check, with what was left out", async () => {
-  window.localStorage.setItem("vpt.lab.mode", "live");
-  render(<TradeAnalysis />);
+  render(<LiveBoard />);
   await settle();
   expect(screen.getByText("Exit levels")).toBeTruthy();
   expect(screen.getByText(/The desk's own level map\. The AI has not researched this position yet/)).toBeTruthy();
@@ -328,8 +331,8 @@ test("the Live board's exit levels: the desk's level map, and the AI's research 
 
 test("the Coach: what to prevent with its cost and a rule, what to keep, and the day against the usual", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "coach");
-  render(<TradeAnalysis />);
+  window.sessionStorage.setItem("wk-tab:retro", "coach");
+  render(<RetroParts onOpenDay={() => {}} />);
   await settle();
   await settle();
   expect(mockCalls).toContain("/api/admin/analysis/compare/2026-11-13");
@@ -396,8 +399,8 @@ test("the outcomes table: every trade with what became of its best moment, filte
 
 test("the register of learnings: each habit with its cost and rule, a flag for one that came back, your status saved, a lesson of your own added", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "learn");
-  render(<TradeAnalysis />);
+  window.sessionStorage.setItem("wk-tab:retro", "repeat");
+  render(<RetroParts onOpenDay={() => {}} />);
   await settle();
   expect(screen.getByText("Trail the stop under the move.", { exact: false })).toBeTruthy();
   expect(screen.getByText("₹1,450")).toBeTruthy();
@@ -415,8 +418,7 @@ test("the register of learnings: each habit with its cost and rule, a flag for o
 
 test("the robot today: its open position, what finished and how, what it skipped — and the flight recorder of the day", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "robot");
-  render(<TradeAnalysis />);
+  render(<Robot />);
   await settle();
   expect(screen.getByText(/The paper robot is/)).toBeTruthy();
   expect(screen.getByText("on", { selector: "b" })).toBeTruthy();
@@ -439,9 +441,8 @@ test("the robot today: its open position, what finished and how, what it skipped
 
 test("the robot against you: the gap, what happened, the stocks you both traded, the calls you skipped and why the robot skipped yours", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "robot");
   window.localStorage.setItem("vpt.robot.view", "versus");
-  render(<TradeAnalysis />);
+  render(<Robot />);
   await settle();
   await settle();
   expect(mockCalls).toContain("/api/admin/robot/compare/2026-11-13");
@@ -457,9 +458,8 @@ test("the robot against you: the gap, what happened, the stocks you both traded,
 
 test("the robot's learning: where it is in its fifteen sessions, its mistakes, its corrections and how each fared — and Study now", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "robot");
   window.localStorage.setItem("vpt.robot.view", "learning");
-  render(<TradeAnalysis />);
+  render(<Robot />);
   await settle();
   expect(screen.getByText(/session 7 of 15/)).toBeTruthy();
   expect(screen.getByRole("progressbar", { name: "Sessions studied" })).toBeTruthy();
@@ -478,9 +478,8 @@ test("the robot's learning: where it is in its fifteen sessions, its mistakes, i
 
 test("the Level Book: the best levels for the next session, with the record each rests on", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "robot");
   window.localStorage.setItem("vpt.robot.view", "levels");
-  render(<TradeAnalysis />);
+  render(<Robot />);
   await settle();
   expect(screen.getByText("Best levels for the next session")).toBeTruthy();
   expect(screen.getByText(/RELIANCE/, { selector: "b" })).toBeTruthy();
@@ -492,9 +491,8 @@ test("the Level Book: the best levels for the next session, with the record each
 
 test("Day picks: the stocks the predictor ranks for the next session with their levels, its out-of-sample record, what it has learned — and the year of history it learns from by itself", async () => {
   outsideMarketHours();
-  window.localStorage.setItem("vpt.lab.mode", "robot");
   window.localStorage.setItem("vpt.robot.view", "picks");
-  render(<TradeAnalysis />);
+  render(<Robot />);
   await settle();
   expect(mockCalls).toContain("/api/admin/robot/predictor");
   expect(screen.getByText("Ranking with evidence")).toBeTruthy();
@@ -511,4 +509,18 @@ test("Day picks: the stocks the predictor ranks for the next session with their 
   expect(screen.getByText("Up to date")).toBeTruthy();
   expect(screen.getByText(/It reads, learns and updates/)).toBeTruthy();
   expect(screen.getByText("247", { selector: "b" })).toBeTruthy();
+});
+
+test("a link to one day opens that day, in market hours too; an old bookmark of a part that moved opens A day", async () => {
+  outsideMarketHours();
+  window.localStorage.setItem("vpt.lab.mode", "robot");
+  window.history.replaceState(null, "", "/?part=snap&day=2026-11-10");
+  const { unmount } = render(<TradeAnalysis />);
+  await settle();
+  expect(mockCalls).toContain("/api/admin/analysis/snapshot/2026-11-10");
+  unmount();
+  window.history.replaceState(null, "", "/");
+  render(<TradeAnalysis />);
+  await settle();
+  expect(screen.getByRole("tab", { name: "A day" }).getAttribute("aria-selected")).toBe("true");
 });

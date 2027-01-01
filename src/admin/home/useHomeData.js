@@ -64,16 +64,14 @@ const sparkUrl = (s) => `/api/admin/market/candles/${encodeURIComponent(s)}?inte
  * The charts and lists below the indices (29 Nov 2026). `live`: Zerodha is connected (the board and the candles come from it).
  * A block switched off under Customize reads nothing.
  */
-export function useDeskData({ analytics, picks, sparks, live, open }) {
+export function useDeskData({ analytics = false, picks = false, sparks = false, live, open }) {
   const lines = useReads(sparks && live ? Object.fromEntries(Object.entries(SPARKS).map(([k, s]) => [k, sparkUrl(s)])) : {}, open ? 60000 : 600000, ["market"]);
   const board = useReads(analytics && live ? { board: "/api/admin/market/screener/board?index=nifty500" } : {}, open ? 60000 : 300000, ["market"]);
   const news = useReads(analytics ? { social: "/api/admin/social/digest?hours=24" } : {}, 180000, ["social"]);
   const day = useReads(picks ? { daypicks: "/api/admin/daypicks" } : {}, open ? 30000 : 180000, ["daypicks"]);
-  // the ten at 8 AM, in brief (4 Dec 2026): it changes twice a day, so it is read rarely and at once when the server says so
-  const ten = useReads(picks ? { ten: "/api/admin/ten/brief" } : {}, 300000, ["ten"]);
   const candles = {};
   for (const [k, s] of Object.entries(SPARKS)) if (lines[k]) candles[s] = lines[k];
-  return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null, ten: ten.ten, tenError: ten.errors.ten || null };
+  return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null };
 }
 
 /**

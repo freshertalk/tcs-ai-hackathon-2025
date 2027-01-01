@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import FirstSight from "./FirstSight";
 import { accountNumbers, indexCells, placeInRange, watchSummary } from "./homeData";
 import { MONEY_ZONES, markAmounts } from "../privacy";
@@ -96,21 +96,19 @@ describe("the arithmetic", () => {
 });
 
 describe("the first screen", () => {
-  test("shows the indices, the account, what to know before a trade and open positions — by reading only", async () => {
+  test("shows the indices, open positions, and the account and the market in a line each — by reading only", async () => {
     draw();
     await settle();
     const idx = screen.getByRole("region", { name: "Market now" });
     expect(idx.textContent).toMatch(/NIFTY 50.*25,100\.00.*BANK NIFTY.*55,000\.00.*INDIA VIX.*13\.00/);
     expect(idx.textContent).toMatch(/Market closed: last prices from Zerodha/);
-    const acct = screen.getByRole("region", { name: "Your account" });
-    expect(acct.textContent).toMatch(/Trading OFF/);
-    expect(acct.textContent).toMatch(/Margin available₹61,240\.50/);
-    expect(acct.textContent).toMatch(/No stop-loss order in today’s order book for BETA/);
-    const read = screen.getByRole("region", { name: "Before you trade" });
-    expect(read.textContent).toMatch(/Leaning up.*score \+31 · 72% agree · 6 of 6 readings/);
-    expect(read.textContent).toMatch(/Pivot25,050\.00/);
-    expect(read.textContent).toMatch(/−₹1,844 cr/);
-    expect(read.textContent).toMatch(/Tue, 17 Mar · in 7 days/);
+    // the ideas, the account and the market: a line each, with the way to the page that has all of it
+    const sum = screen.getByRole("region", { name: "Ideas, account and market in short" });
+    const line = (id) => sum.querySelector(`.hs-row--${id}`);
+    expect(line("account").textContent).toMatch(/Margin free ₹61,240\.50 · holdings \+₹200\.00 · today's orders: 0 filled, 1 waiting/);
+    expect(line("market").textContent).toMatch(/Tide: Slack · morning lean: Leaning up/);
+    expect([...line("market").querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/vdesk/stock-report?view=research&part=market", "/vdesk/stock-report?view=setup"]);
+    expect([...line("account").querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Positions & orders"]);
     const positions = screen.getByRole("region", { name: "Open positions (2)" });
     expect(within(positions).getByText("No stop order")).toBeTruthy();
     expect(within(positions).getByRole("link", { name: "ALPHA" }).getAttribute("href")).toBe("/vdesk/stock-report?s=ALPHA");
@@ -126,7 +124,7 @@ describe("the first screen", () => {
   test("Hide amounts stars your own money and leaves the market's prices readable", async () => {
     draw();
     await settle();
-    expect(MONEY_ZONES).toContain(".fs-acct");
+    expect(MONEY_ZONES).toContain(".hs-money");
     expect(MONEY_ZONES).toContain(".fs-pos");
     markAmounts(document.querySelector(".adm"));
     const marked = (el) => Boolean(el.closest("[data-pv]"));
@@ -137,7 +135,7 @@ describe("the first screen", () => {
     expect(cell("P&L").querySelector("[data-pv]")).toBeNull(); // starred once, not twice
     for (const label of ["LTP", "Stop order"]) expect(cell(label).hasAttribute("data-pv")).toBe(false);
     expect(document.querySelector(".fs-idx [data-pv]")).toBeNull();
-    expect(document.querySelector(".fs-read [data-pv]")).toBeNull();
+    expect(document.querySelector(".hs-row--market [data-pv]")).toBeNull();
   });
 
   test("with Zerodha not connected the account says so, and its figures are not asked for", async () => {
@@ -146,24 +144,44 @@ describe("the first screen", () => {
     mockAnswers["/api/admin/market/quotes"] = { quotes: {}, at: null };
     draw();
     await settle();
-    expect(screen.getByRole("region", { name: "Your account" }).textContent).toMatch(/Zerodha is not connected/);
+    expect(document.querySelector(".hs-row--account").textContent).toMatch(/Zerodha is not connected/);
     expect(screen.getByRole("region", { name: "Market now" }).textContent).toMatch(/Zerodha is not connected: live prices appear after you log in/);
     expect(mockCalls.some(([u]) => u === "/api/admin/trading/summary")).toBe(false);
     expect(screen.queryByRole("region", { name: /Open positions/ })).toBeNull();
   });
 
+  test("in market hours “Trading now” stands first, above the controls and the tabs, also while another part is open", async () => {
+    const { container, rerender } = draw({ live: true, controls: <p id="c">controls</p>, row: <p id="r">tabs</p>, end: <p id="e">next day</p> });
+    await settle();
+    const hm = () => [...container.querySelector(".hm").children].map((x) => x.id || x.className);
+    expect(hm()).toEqual(["hm-main hm-lead", "c", "r", "wk-part hm-main"]);
+    expect(container.querySelector(".hm-lead [data-fold=cockpit]")).toBeTruthy();
+    expect(container.querySelector('[data-part="today"] [data-fold=cockpit]')).toBeNull();
+    expect(container.querySelector('[data-part="today"]').lastElementChild.id).toBe("e");
+    rerender(<div className="adm"><div className="hm"><FirstSight own show={ALL} controls={<p id="c">controls</p>} /></div></div>);
+    await settle();
+    expect(hm()).toEqual(["c", "wk-part hm-main"]);
+    expect(container.querySelector('[data-part="today"] [data-fold=cockpit]')).toBeTruthy();
+  });
+
+  test("the shortlist in a line: each stock with its side, and whether any is proven", async () => {
+    mockAnswers["/api/admin/daypicks"] = { oneList: { text: "x", shortlist: [{ symbol: "ALPHA", side: "long", proof: "not proven" }, { symbol: "BETA", side: "short", proof: "losing" }] } };
+    draw();
+    await settle();
+    expect(document.querySelector(".hs-row--ideas p").textContent).toBe("▲ ALPHA, ▼ BETA · none with a proven record yet: watch, or take them on paper");
+  });
+
   test("someone without an account here never asks for one", async () => {
     draw({ own: false });
     await settle();
-    expect(screen.queryByRole("region", { name: "Your account" })).toBeNull();
+    expect(document.querySelector(".hs-row--account")).toBeNull();
     expect(mockCalls.some(([u]) => u.startsWith("/api/admin/trading"))).toBe(false);
     expect(screen.getByRole("region", { name: "Market now" })).toBeTruthy();
   });
 
-  test("blocks switched off under Customize are not drawn and read nothing; the status line stays", async () => {
-    draw({ show: { status: true, market: false, account: false }, statusLine: <p>the status line</p> });
+  test("blocks switched off under Customize are not drawn and read nothing", async () => {
+    draw({ show: { status: true, market: false, account: false } });
     await settle();
-    expect(screen.getByText("the status line")).toBeTruthy();
     expect(screen.queryByRole("region")).toBeNull();
     expect(mockCalls).toHaveLength(0);
   });

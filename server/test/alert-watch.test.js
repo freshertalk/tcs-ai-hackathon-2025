@@ -132,7 +132,7 @@ test("a touch between two looks is not missed: the day's high and low tell it, a
     ["old"],
     "it waited since before the open: any trade of the day counts"
   );
-  assert.match(told[0], /SBIN touched ₹790 — at or below ₹791 \(now ₹795\)\n\(.* · 10:30 AM · nothing was traded\)$/);
+  assert.match(told[0], /SBIN\* touched ₹790 — at or below ₹791 \(now ₹795\)\n.+\n\(.* · 10:30 AM · nothing was traded\)$/);
   t += 15000;
   assert.deepEqual(await w.tick(), [], "the day's high of 803 was made before this alert was set");
   quote.SBIN = { ...quote.SBIN, high: 804.5 };
@@ -271,7 +271,7 @@ test("an alert that an open page marks first still reaches the phone, once", asy
   market.fireAlert("p1", 812); // the page, on the auction's price at 9:08
   await new Promise((r) => setImmediate(r));
   assert.equal(told.length, 1);
-  assert.match(told[0], /SBIN is at ₹812 — at or above ₹805/);
+  assert.match(told[0], /SBIN\* is at ₹812 — at or above ₹805/);
   w.now = () => at("2026-11-13T09:16:00");
   await w.tick();
   assert.equal(told.length, 1);

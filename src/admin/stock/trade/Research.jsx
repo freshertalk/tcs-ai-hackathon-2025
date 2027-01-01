@@ -15,17 +15,20 @@ import { Alert, Loading } from "../../ui";
 import { useAiStatus } from "../../aiStatus";
 import AiBrain from "../analyzer/AiBrain";
 import IntradayResearch from "./IntradayResearch";
-import { RsiWatch, TopPicks } from "./TopPicks";
-import { LiveScanner } from "./LiveScanner";
+import { TopPicks } from "./TopPicks";
 import { SetupLab } from "./SetupLab";
-import AutopilotPanel from "../autopilot/AutopilotPanel";
+import { ProvingSetups } from "../../sniper/Setups";
+import Advisor from "../advisor/Advisor";
 import StockResearch from "./StockResearch";
 import DayPicks, { useDayPicks } from "../daypicks/DayPicks";
+import { TrustLine } from "../../home/TrustBoard";
+import { adminPath } from "../../paths";
+import MarketToday from "./MarketToday";
 import MorningTen, { useMorningTen } from "../ten/MorningTen";
-import HorizonCard, { HorizonBoard } from "../analyzer/HorizonCard";
+import HorizonCard from "../analyzer/HorizonCard";
 import ConsensusCard from "../analyzer/ConsensusCard";
-import AheadCard, { AheadBoard } from "../analyzer/AheadCard";
-import EvidenceCard, { EvidenceBoard } from "../analyzer/EvidenceCard";
+import AheadCard from "../analyzer/AheadCard";
+import EvidenceCard from "../analyzer/EvidenceCard";
 import { inr, isNum, num, pct, when } from "../analyzer/format";
 import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
 import "./trade.css";
@@ -40,12 +43,11 @@ const PARTS = [
   { id: "day", label: "Stocks of the Day", tip: "The NIFTY 500 stocks most eligible for intraday now, long or short — with plans, 5/15-minute forecasts, the verified record and the AI review." },
   // 4 Dec 2026: ten stocks before the open, prepared the evening before from the NIFTY 500's stored history and published at 8:00 AM
   { id: "ten", label: "Ten at 8 AM", tip: "The ten NIFTY 100 stocks expected to move most in the coming session, published at 8:00 AM: levels, lean, trend, reasons and the measured record. No AI." },
+  { id: "market", label: "Market", tip: "Before you trade: the lean, the index levels and the option chain; the charts; the 7:30 AM AI analysis and the market briefing." },
+  { id: "advisor", label: "Advisor", tip: "The advisor reads every stock you follow by itself and keeps its calls open until the price decides them." },
   { id: "prep", label: "Preparation", tip: "The research you ran for the next session: the summary, a note per stock, and the intraday plans." },
-  { id: "top", label: "Top 10 & RSI watch", tip: "The Top 10 stocks to trade, picked by themselves, and the live RSI extremes of the NIFTY 500." },
-  { id: "scanner", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now." },
-  { id: "autopilot", label: "Autopilot", tip: "Playbooks, the event calendar and order proposals (never orders)." },
-  { id: "setups", label: "Set-ups", tip: "The set-ups measured on this desk's own history." },
-  { id: "records", label: "How the forecasts did", tip: "What the 15-minute forecaster, the early calls and the evidence desk have learned, and their measured records." },
+  { id: "top", label: "Top 10", tip: "The Top 10 stocks to trade, picked by themselves, each with its reasons." },
+  { id: "setups", label: "Set-ups", tip: "The set-ups measured on this desk's own history, and those that must prove themselves on paper first." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
 
@@ -413,13 +415,16 @@ export default function Research({ onOpen = null }) {
       loading={running}
       tabsLabel="Research sections"
     />
+    {part !== "stock" && part !== "market" && <TrustLine href={`${adminPath("/stock-report")}?view=record`} />}
     {part === "stock" && <StockResearch onOpen={onOpen} watchlist={watch} />}
     {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} group={day.group} setGroup={day.setGroup} />}
     {part === "ten" && <MorningTen data={ten.d} error={ten.error} reload={ten.reload} onOpen={onOpen} group={ten.group} setGroup={ten.setGroup} />}
+    {part === "market" && <MarketToday onOpen={onOpen} />}
+    {part === "advisor" && <Advisor onOpen={onOpen} />}
     {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
-    <div className={`rs${part === "prep" ? " rs--panes" : ""}`} hidden={part === "stock" || part === "day" || part === "ten"}>
+    <div className={`rs${part === "prep" ? " rs--panes" : ""}`} hidden={["stock", "day", "ten", "market", "advisor"].includes(part)}>
       {/* on a wide screen: what to prepare stays in view on the left of "Preparation", and what was prepared fills the right.
-          The lists the desk makes by itself (the scanner, the Top 10, …) have the whole width: nothing on the left belongs to them */}
+          The lists the desk makes by itself (the Top 10, the set-ups) have the whole width: nothing on the left belongs to them */}
       <div className="rs-side" hidden={part !== "prep"}>
       <IntradayResearch watchlist={watch} onOpen={onOpen} slot={slot} onResults={setHasPlans} />
       <section className="an-card rs-controls">
@@ -492,34 +497,13 @@ export default function Research({ onOpen = null }) {
       </section>
       </div>
       <div className="rs-main">
-        {/* made by themselves: the live NIFTY 100 scanner (eligible intraday stocks now), the Top 10 to
-            trade, and the live RSI extremes of the NIFTY 500 */}
-        <PagePart id="autopilot" tab={part}>
-          <AutopilotPanel />
-        </PagePart>
-        <PagePart id="scanner" tab={part}>
-          <LiveScanner onOpen={onOpen} />
-        </PagePart>
+        {/* made by themselves: the set-ups' records and the Top 10 to trade */}
         <PagePart id="setups" tab={part}>
           <SetupLab />
+          {user && user.role === "superadmin" && <ProvingSetups />}
         </PagePart>
         <PagePart id="top" tab={part}>
           <TopPicks onOpen={onOpen} />
-          <RsiWatch onOpen={onOpen} />
-        </PagePart>
-        <PagePart id="records" tab={part}>
-        <details className="rs-ai rs-hzboard" open>
-          <summary>15-minute forecaster — what it has learned and how it has done</summary>
-          <HorizonBoard />
-        </details>
-        <details className="rs-ai rs-hzboard">
-          <summary>Early calls (reversal, carry-on, momentum) — what they have learned and how they have done</summary>
-          <AheadBoard />
-        </details>
-        <details className="rs-ai rs-hzboard">
-          <summary>Evidence desk (40 techniques, order book, open interest, the world) — what each has measured</summary>
-          <EvidenceBoard />
-        </details>
         </PagePart>
         <PagePart id="prep" tab={part}>
         <div ref={setSlot} className="rs-slot" data-jump="Intraday plans" />

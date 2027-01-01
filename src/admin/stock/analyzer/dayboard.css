@@ -1,12 +1,12 @@
 /* ==========================================================================
-   The day board (DayBoard.jsx): four small cards where the connection strip used to be.
+   The day board (DayBoard.jsx): three small cards where the connection strip used to be.
    Colours from the desk's tokens, so both themes follow. On a phone the cards sit in one row
    you swipe along (each snaps into place), so the board costs one card of height, not four.
    ========================================================================== */
 
 .dkb {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr 1.15fr;
+  grid-template-columns: 1.25fr 1fr 1.15fr;
   gap: 10px;
   margin: 0 0 12px;
 }
@@ -129,28 +129,6 @@
 }
 
 /* the market gauge */
-.dkb-kv {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-}
-.dkb-kv > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: var(--t-base);
-}
-.dkb-kv dt {
-  color: var(--ink-3);
-}
-.dkb-kv dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.dkb-kv em {
-  font-style: normal;
-  font-size: var(--t-small);
-}
 
 /* the radar */
 .dkb-rrow {

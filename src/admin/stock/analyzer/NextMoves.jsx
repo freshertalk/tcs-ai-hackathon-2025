@@ -4,21 +4,23 @@
 //   NextMoves      under the stock's first-sight panel: about 5 and about 15 minutes ahead — the price, the move from now,
 //                  the likely band (aimed at 70%), the chance of a rise and the lean — with what it was made from and its
 //                  record on this desk.
-//   FollowedCasts  the same two forecasts for every stock the desk follows live (your watchlist and the stocks opened in the
-//                  last three hours), made on every 5-minute bar; a name opens it.
+//   useFollowedCasts, CastCell  the same two forecasts for every stock the desk follows live (your watchlist and the stocks
+//                  opened in the last three hours), made on every 5-minute bar: cells of the board on the Now page.
 //
 // The server combines every forecast the desk already makes for the same moment, and "no change", by their measured misses
 // (server/bestcast.js); this only shows it. It is a probability, not a promise: the record says how often it has been right.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
+import useRead from "../../useRead";
 import { inr, isNum } from "./format";
 import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./nextmoves.css";
 
 const enc = encodeURIComponent;
 const TOPICS = ["bestcast", "horizon", "consensus"];
+const CASTS = "/api/admin/market/bestcast";
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }) : "");
 const pc = (x) => (isNum(x) ? `${Math.round(x * 100)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");
@@ -202,7 +204,7 @@ export default function NextMoves({ symbol, onAll, state = null, lead = null, as
         <span className="nm-when">{data.available ? `Updated ${clock(data.asOf)}${old ? "" : " · moves with the live price"}` : ""}</span>
         {onAll && (
           <button type="button" className="nm-link" onClick={onAll}>
-            All followed stocks ↓
+            All followed stocks →
           </button>
         )}
       </div>
@@ -282,85 +284,26 @@ export default function NextMoves({ symbol, onAll, state = null, lead = null, as
   );
 }
 
-/** The same two forecasts for every followed stock, newest per stock; a name opens it on the Desk. */
-export function FollowedCasts({ onPick, current }) {
-  const url = "/api/admin/market/bestcast";
-  const [s, setS] = useState(() => ({ data: peek(url, 30000) || null, error: "" }));
-  useEffect(() => {
-    let alive = true;
-    const read = () =>
-      api(url)
-        .then((d) => alive && setS({ data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ data: p.data, error: e.message })));
-    read();
-    const stop = everyVisible(read, 20000, { topics: TOPICS });
-    return () => {
-      alive = false;
-      if (stop) stop();
-    };
-  }, []);
-  const d = s.data;
-  const rows = d ? d.rows || [] : [];
-  const cell = (x) =>
-    x ? (
-      <>
-        <b>{inr(x.price)}</b>
-        <span className={`nm-move nm-move--${sideOf(x)}`}>{sgn(x.pct)}</span>
-        <small className={`nm-lean nm-lean--${sideOf(x)}`}>{leanWords(x)}</small>
-        {isNum(x.low) && isNum(x.high) && (
-          <small>
-            {inr(x.low)} – {inr(x.high)}
-          </small>
-        )}
-        {x.passed && <small>its time has passed: a new one comes with the next bar</small>}
-      </>
-    ) : (
-      <small>—</small>
-    );
+/** The same two forecasts for every followed stock, read once for the board of the Now page (until 1 Jan 2027 a table under the Desk). */
+export function useFollowedCasts(enabled = true) {
+  const { data, error } = useRead(enabled ? CASTS : "", { every: 20000, topics: TOPICS, seen: 30000 });
+  const by = useMemo(() => new Map(((data && data.rows) || []).map((r) => [r.symbol, r])), [data]);
+  return { by, error, record: data ? data.record : null, asOf: data ? data.asOf : null };
+}
+
+/** One horizon of one stock in a cell: the price, the move, the lean in words, the likely band. */
+export function CastCell({ h }) {
+  if (!h) return null;
   return (
-    <section className="nm-list" id="dk-casts" aria-label="Next 5 and 15 minutes for every followed stock">
-      <div className="nm-head">
-        <h3>Next 5 &amp; 15 minutes · followed stocks</h3>
-        <span className="nm-when">{d ? `Your watchlist and the stocks opened in the last three hours · made on every 5-minute bar · read ${clock(d.asOf)}` : "Reading…"}</span>
-      </div>
-      {s.error && <p className="nm-dim">Could not refresh just now ({s.error}).</p>}
-      {d && rows.length === 0 && <p className="nm-dim">No stock is followed yet: add stocks to your watchlist, or open one here.</p>}
-      {rows.length > 0 && (
-        <table className="nm-table">
-          <thead>
-            <tr>
-              <th scope="col">Stock</th>
-              <th scope="col">Now</th>
-              <th scope="col">Next 5 min</th>
-              <th scope="col">Next 15 min</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.symbol} className={r.symbol === current ? "is-current" : ""}>
-                <th scope="row">
-                  <button type="button" className="nm-sym" onClick={() => onPick && onPick(r.symbol)} aria-label={`Open ${r.symbol} on the Desk`}>
-                    {r.symbol}
-                  </button>
-                  {r.available && <small>made {clock(r.asOf)}</small>}
-                </th>
-                {r.available ? (
-                  <>
-                    <td data-label="Now">{inr(r.price)}</td>
-                    <td data-label="Next 5 min">{cell(r.h5)}</td>
-                    <td data-label="Next 15 min">{cell(r.h15)}</td>
-                  </>
-                ) : (
-                  <td colSpan={3} className="nm-why">
-                    {r.reason}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <span className="nm-cell" data-tip={`${leanWords(h)}${h.passed ? ". Its time has passed: a new one comes with the next bar" : ""}. A forecast is a probability, not a promise.`}>
+      <b>{inr(h.price)}</b>
+      <span className={`nm-move nm-move--${sideOf(h)}`}>{sgn(h.pct)}</span>
+      {isNum(h.low) && isNum(h.high) && (
+        <small>
+          {inr(h.low)} – {inr(h.high)}
+        </small>
       )}
-      {d && d.record && <p className="nm-foot">5 min: {recordWords(d.record["5"])}. 15 min: {recordWords(d.record["15"])}.</p>}
-    </section>
+      {h.passed && <small>time passed</small>}
+    </span>
   );
 }

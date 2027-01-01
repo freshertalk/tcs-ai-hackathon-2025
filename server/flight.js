@@ -32,6 +32,7 @@
 // holds no timers).
 
 const { EventEmitter } = require("node:events");
+const { Voice } = require("./messages");
 const { peek } = require("./docs");
 const { coach, newMemory, RANK } = require("./trading/exitcoach");
 const { breakEvenPct } = require("./trading/exitguard-rules");
@@ -39,7 +40,6 @@ const { bookNow } = require("./market/flow");
 const { levelMap, verify, track, settle, record, fiveMinute } = require("./trading/exitlevels");
 const { nseOpen } = require("./alert-watch");
 const { squareOffAt } = require("./market/session");
-const { BRAND } = require("./brand");
 const KC = require("./market/situation");
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 const { guardedTick } = require("./heal");
@@ -100,6 +100,7 @@ class FlightDeck extends EventEmitter {
     this.ai = ai;
     this.docs = docs;
     this.notifier = notifier;
+    this.voice = new Voice({ now });
     this.goal = goal;
     this._fno = null; // the stocks that have futures or options: these have a closing auction and are squared off earlier
     this._fnoDay = "";
@@ -561,7 +562,14 @@ class FlightDeck extends EventEmitter {
           : `The AI's target ${ch.n} ${rs(ch.price)} is reached (${t ? t.label : "level"}): the plan was to take profit here.`;
     this._event(slot, "level", { text, price: ch.price, level: ch.kind === "stop" ? "stop" : `t${ch.n}` });
     if (ch.kind === "target" && !ch.after && st.notify && this.notifier) {
-      const msg = `🎯 AI target ${ch.n} reached — ${slot.symbol} ${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})\n${t ? t.label : ""} ${rs(ch.price)}: the plan was to take profit here. The coach says ${a.word}; stop ${rs(a.stop)}.\n(${BRAND.name} · a reminder — nothing was traded)`;
+      const msg = this.voice.say(
+        [
+          `🎯 *${slot.symbol}: AI target ${ch.n} reached, ${rs(ch.price)}*`,
+          `${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})`,
+          `The plan was to take profit here${t ? ` (${t.label})` : ""}. The coach says ${a.word}; stop ${rs(a.stop)}.`,
+        ],
+        { warm: "target", note: "a reminder, nothing was traded" }
+      );
       Promise.resolve()
         .then(() => /** @type {Sender} */ (this.notifier).send(msg, "risk"))
         .catch(() => {});
@@ -580,7 +588,10 @@ class FlightDeck extends EventEmitter {
     }
     if (a.state === "exit-now" && st.notify && this.notifier && now - slot.notifiedAt > 10 * 60000) {
       slot.notifiedAt = now;
-      const text = `🚪 EXIT NOW — ${slot.symbol} ${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})\n${a.reasons.exit[0] || ""}\nExit: ${a.exit.note} Stop ${rs(a.stop)}.\n(${BRAND.name} · the exit coach's reading — nothing was traded)`;
+      const text = this.voice.say(
+        [`🚨 *EXIT NOW: ${slot.symbol}* ${slot.side} ${slot.qty}`, `Now ${rs(a.metrics.last)}, entry ${rs(slot.avg)} (${signed(a.metrics.pnl)}) · stop ${rs(a.stop)}`, a.reasons.exit[0] || "", `Exit: ${a.exit.note}`],
+        { note: "the exit coach's reading, nothing was traded" }
+      );
       Promise.resolve()
         .then(() => /** @type {Sender} */ (this.notifier).send(text, "risk"))
         .catch(() => {});

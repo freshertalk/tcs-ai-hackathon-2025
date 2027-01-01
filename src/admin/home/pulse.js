@@ -93,30 +93,6 @@ export function newsMix(social) {
   };
 }
 
-/** Today's Stocks of the Day for the first screen: the best of each side; before the open, the candidates to watch. */
-export function topPicks(view, n = 3) {
-  if (!view || !view.phase) return null;
-  const list = view.snap && !view.stale ? view.snap.list || [] : [];
-  // 30 Dec 2026: a stock that another of the desk's lists has the other way round has lost its rank, so it is not among the best
-  const split = (x) => Boolean(x.agree && x.agree.status === "disagree");
-  const pick = (side) => list.filter((x) => x.side === side && !split(x)).slice(0, n);
-  const r = view.record || {};
-  const longFirst = !(r.longs && r.longs.word === "loses"); // a side whose calls have lost money stands second, to watch only
-  const record = view.record && view.record.total && view.record.total.n ? view.record.total : null;
-  return {
-    phase: view.phase.label,
-    phaseId: view.phase.id || "",
-    connected: view.connected !== false,
-    asOf: list.length ? view.snap.at : null,
-    picks: longFirst ? [...pick("long"), ...pick("short")] : [...pick("short"), ...pick("long")],
-    sides: [["Longs", r.longs], ["Shorts", r.shorts]].filter(([, s]) => s && s.n).map(([name, s]) => ({ name, ...s })),
-    candidates: list.length ? [] : (view.candidates || []).filter((x) => !split(x)).slice(0, 2 * n),
-    record,
-    split: list.filter(split).map((x) => x.symbol),
-    proven: Boolean(view.model && view.model.proven),
-  };
-}
-
 /** The sector indices, strongest first. */
 export const sectorRows = (context) => ((context && context.sectors) || []).filter((s) => num(s.changePct));
 

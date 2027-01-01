@@ -6,10 +6,12 @@
 //                then the Zerodha bar (home/ZerodhaBar.jsx): whether Zerodha is connected, the button that connects it, the
 //                Trading switch as it stands; then the page's parts as a row of tabs that stays on screen
 //   THE PARTS    (30 Dec 2026; home/HomeParts.jsx: before, everything stood one under the other, seven phone screens of it)
-//                Today: Trading now, your open positions, the indices, what is in play, and the next trading day by NSE's
-//                calendar (first outside trading hours) · Ideas: the day's ideas and what to know before a trade ·
-//                Account: your account, your trading days, exit timing · Market: the charts, and which engines are proven ·
-//                Workspaces: every way in, once, with learning and the owner's Personal things · Settings
+//                Today: your open positions, the indices, what is in play, the ideas, the account and the market in a line
+//                each, and the next trading day by NSE's calendar (first outside trading hours) · Workspaces: every way in,
+//                once, with learning and the owner's Personal things · Settings
+//                1 Jan 2027: in market hours "Trading now" stands above everything but the Zerodha bar, the controls fold into
+//                a line under it, and what the terminal has a page for (the ideas, the account, the market's charts, the
+//                trading days, the records) is there only
 //   TAKEN OUT    on 13 Dec 2026, each because the page already said it elsewhere: the status row "Market & desk" (the
 //                session is in Trading now, Zerodha and the Trading switch are in the Zerodha bar), "Today at a glance"
 //                (the paper robot, the month, the autopilot and the next session's trenders each have their own page), the
@@ -41,8 +43,6 @@ import NextSession, { useNextSession } from "./NextSession";
 import { exchangeNow, useExchangeNow } from "./clock/exchangeClock";
 import Controls from "./controls/Controls";
 import FirstSight from "./home/FirstSight";
-import TradingDays from "./home/TradingDays";
-import RetroDays from "./home/RetroDays";
 import Fold from "./home/Fold";
 import { HomePart, HomeTabs } from "./home/HomeParts";
 import ZerodhaBar from "./home/ZerodhaBar";
@@ -52,15 +52,14 @@ import { usePageTab } from "./ux/PageKit";
 const WORKSPACES = [
   { view: "watchlist", label: "Watchlist", text: "Your stocks with price, delivery, open interest, RSI and the desk’s view" },
   { view: "", label: "Desk", text: "Chart, live call, order book, 5- and 15-minute forecast" },
-  { view: "now", label: "Now", text: "Every followed stock, your positions, the market and the systems, live" },
-  { view: "research", label: "Research", text: "Pre- and post-market, autopilot" },
-  { view: "advisor", label: "Advisor", text: "Measured odds for the watchlist" },
-  { view: "screener", label: "Screener", text: "Top gainers, losers, RSI" },
+  { view: "now", label: "Now", text: "The market, your positions, every followed stock's next minutes, and the automatic systems" },
+  { view: "research", label: "Research", text: "One stock, the day's picks, the advisor, the market, pre- and post-market" },
+  { view: "screener", label: "Screener", text: "Top gainers, losers, RSI, and the live scanner" },
   { view: "account", label: "Positions", text: "Positions, orders, funds", superOnly: true, traderOk: true },
-  { view: "indices", label: "Indices", text: "NIFTY & SENSEX by month and year, projected" },
   { view: "analysis", label: "Trade Analysis", text: "Every day: profit, loss, taxes", superOnly: true },
-  { view: "calendar", label: "Calendar", text: "Expiries, holidays and time zones" },
-  { view: "journal", label: "Journal", text: "Every trade, scored", superOnly: true },
+  { view: "calendar", label: "Calendar & indices", text: "Expiries, holidays, time zones, and NIFTY & SENSEX by month and year" },
+  { view: "journal", label: "Journal", text: "Every trade, scored; your trading days and what to do better", superOnly: true },
+  { view: "record", label: "Record", text: "How far to rely on it: every engine and forecast, checked" },
   { view: "paper", label: "Paper trading", text: "Play money, live and history" },
   { view: "debrief", label: "Debrief", text: "Today’s calls, replayed" },
   { view: "setup", label: "Trade setup", text: "The morning's fifteen readings, kept current" },
@@ -77,16 +76,15 @@ const WORKSPACES = [
 /* a small line icon for each workspace (24×24, drawn with the current text colour) */
 const ICONS = {
   Desk: "M3 5h18v11H3zM8 20h8M12 16v4",
-  Advisor: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.7 2.7L16 9.5",
+  Record: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.7 2.7L16 9.5",
   Positions: "M3 8h18v11H3zM9 8V5h6v3M3 13h18",
   Journal: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
   "Paper trading": "M7 3h8l4 4v14H7zM15 3v4h4M10 13h6M10 17h6",
   Research: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
   Screener: "M4 5h16l-6 7v6l-4 2v-8z",
   Debrief: "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2",
-  Calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  "Calendar & indices": "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
   "Trade Analysis": "M4 20V10M10 20V4M16 20v-7M22 20H2",
-  Indices: "M3 17l5-6 4 3 8-9M15 5h5v5",
   "AI Engine": "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
   Document: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
   Vinaypedia: "M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h6M8 11h6",
@@ -100,8 +98,8 @@ const ICONS = {
   Now: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
 };
 const GROUPS = [
-  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Research", "Screener", "Advisor", "TradeAI", "Paper trading"] },
-  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Journal", "Debrief", "Trade Analysis", "Indices", "Calendar", "Social Media"] },
+  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Research", "Screener", "TradeAI", "Paper trading"] },
+  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Journal", "Debrief", "Trade Analysis", "Record", "Calendar & indices", "Social Media"] },
   { id: "learn", name: "Learn", note: "how it thinks", labels: ["Market Academy", "Vinaypedia", "AI Engine", "Document"] },
 ];
 const WsIcon = ({ label }) => (
@@ -240,17 +238,14 @@ export default function Dashboard() {
   const ns = useNextSession();
   // from 8:15 AM to 3:45 PM on a trading day the live market leads and the next trading day closes the first part; outside it leads
   const live = liveHours(ns && ns.data ? ns.data.today : null, dayNow.getTime());
-  // the page's parts: what is switched off under Customize, or is not this person's, has no tab
+  // the page's parts
   const show = prefs.home;
   const own = isSuper || Boolean(user.trader);
   const tabs = [
-    { id: "today", label: "Today", tip: "The session, your money, your open positions, the indices and what is in play." },
-    show.market !== false && { id: "ideas", label: "Ideas", tip: "The day's ideas, and what to know before a trade." },
-    ((own && show.account !== false) || isSuper) && { id: "account", label: "Account", tip: isSuper ? "Your account, your trading days and what late exits cost." : "Your account in full." },
-    show.market !== false && (show.analytics !== false || show.bench !== false) && { id: "market", label: "Market", tip: "Breadth, sectors, movers and build-ups; which engines are proven." },
+    { id: "today", label: "Today", tip: "The session, your money, your open positions, the indices, what is in play, and the rest in a line each." },
     { id: "open", label: "Workspaces", tip: "Every page of the terminal and beside it." },
     { id: "settings", label: "Settings", tip: "What this page shows, sign-in, the AI model, who may enter, the site's health." },
-  ].filter(Boolean);
+  ];
   const [part, setPart] = usePageTab(
     "home",
     tabs.map((t) => t.id),
@@ -262,20 +257,6 @@ export default function Dashboard() {
         .map((w) => ({ label: w.label, text: w.text, href: hrefOf(w) })),
     [user, prefs.nav.hidden],
   );
-  // the days you traded, green and red, with the sessions NSE held, and each day's best on offer against what you booked
-  // (superadmins: the Journal is theirs)
-  const review = isSuper ? (
-    <>
-      <Fold id="days" title="Trading days">
-        <TradingDays />
-      </Fold>
-      {/* each day's best on offer against what you booked: the Journal's Retrospective table, without its Mistakes column */}
-      <Fold id="day-by-day" title="Exit timing" note="what late exits cost you, day by day (also in Journal → Retrospective)" startClosed>
-        <RetroDays />
-      </Fold>
-    </>
-  ) : null;
-
   return (
     <Shell wide shubh>
       <div className="hm hm--kite hm--soft hm--compact hm--house">
@@ -315,14 +296,21 @@ export default function Dashboard() {
         </header>
         {/* Zerodha, from here (13 Dec 2026): whether it is connected, and the button that connects it */}
         <ZerodhaBar />
-        {/* every switch of trading, in this one place (1 Jan 2027): the other pages state them and lead here */}
-        <Controls />
-        {/* the sections as Kite's underline tabs, staying on screen as the page scrolls */}
-        <HomeTabs tabs={tabs} tab={part} onTab={setPart} />
-
-        {/* what you need before and while you trade: the indices first, then the status line, then the rest. The account is
-            yours only (the server refuses anyone else) */}
-        <FirstSight own={own} show={show} ns={ns} launch={launch} tab={part} slots={{ today: { [live ? "end" : "top"]: <NextSession ns={ns} place="main" /> }, account: { end: review } }} />
+        {/* in market hours: Trading now, then every switch of trading (1 Jan 2027: in this one place; the other pages state them and lead
+            here), then the page's parts as Kite's underline tabs, staying on screen as the page scrolls. The account is yours only (the
+            server refuses anyone else) */}
+        <FirstSight
+          own={own}
+          trades={isSuper}
+          show={show}
+          ns={ns}
+          launch={launch}
+          live={live}
+          shown={part === "today"}
+          controls={<Controls />}
+          row={<HomeTabs tabs={tabs} tab={part} onTab={setPart} />}
+          {...{ [live ? "end" : "top"]: <NextSession ns={ns} place="main" /> }}
+        />
 
         <HomePart id="open" tab={part}>
           {prefs.home.workspaces && (

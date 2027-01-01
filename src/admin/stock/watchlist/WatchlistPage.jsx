@@ -926,6 +926,12 @@ export default function WatchlistPage() {
         </header>
         {/* 1 Jan 2027: the market's own line (tide, sectors, indices, the rest of the day) stands here; until then it was on every stock's Desk */}
         {kite && <MarketStrip status={status} />}
+        {/* what waits for a shot, in one slim line; it stood under the table until 1 Jan 2027, where nobody saw a stock get ready */}
+        {kite && owner && (
+          <Suspense fallback={null}>
+            <SniperBoard groups={list} />
+          </Suspense>
+        )}
         <section className="wb-sum" aria-label="The watchlist at a glance">
           {/* the day's breadth as one bar: how many are up, how many down */}
           {up + down > 0 && (
@@ -1024,13 +1030,8 @@ export default function WatchlistPage() {
             </button>
           </nav>
         )}
-        {/* 29 Dec 2026: the stocks first; what watches them, and the day as towers, under the table */}
+        {/* 29 Dec 2026: the stocks first; the day as towers under the table */}
         <div className="wb-after">
-          {kite && owner && (
-            <Suspense fallback={null}>
-              <SniperBoard groups={list} />
-            </Suspense>
-          )}
           {current && shown.length > 0 && canvasOk() && (
             <Suspense fallback={null}>
               <Skyline items={shown.map(({ row, f }) => ({ symbol: row.symbol, changePct: f.changePct, last: f.last }))} hrefOf={indices ? null : deskOf} wide={indices} />

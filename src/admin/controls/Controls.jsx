@@ -21,6 +21,16 @@ const MODES = [
   ["paper", "Paper: recorded, nothing is sent"],
 ];
 
+// the whole section as one line (1 Jan 2027): the Trading switch and the Kill Switch stay in it, and what is off is named. Kept per device.
+const FOLD = "vpt.controls.fold";
+const wasFolded = () => {
+  try {
+    return window.localStorage.getItem(FOLD) === "1" && window.location.hash !== "#controls";
+  } catch (_) {
+    return false;
+  }
+};
+
 function Row({ c, busy, onFlip, children }) {
   const id = useId();
   return (
@@ -50,6 +60,16 @@ export default function Controls() {
   const [asking, setAsking] = useState(false); // Trading ON waits for a second press
   const [dialog, setDialog] = useState(null); // { kind: "live" | "kill", g }
   const [shut, setShut] = useState({ stops: true, limits: true, ideas: true }); // on a phone only: which groups are folded
+
+  const [line, setLine] = useState(wasFolded);
+  const fold = (on) => {
+    setLine(on);
+    try {
+      window.localStorage.setItem(FOLD, on ? "1" : "");
+    } catch (_) {
+      /* private mode: kept for this visit */
+    }
+  };
 
   // "#controls" in the address (the link on every other page): the section is brought into sight once it has something to show
   const there = Boolean(view);
@@ -106,8 +126,45 @@ export default function Controls() {
     load();
   };
 
+  const all = view.groups.flatMap((g) => g.items);
+  const row = (c) => (
+    <Row key={c.id} c={c} busy={Boolean(busy[c.id])} onFlip={flip}>
+      {c.id === "trail" && owner && c.mode !== "off" && (
+        <span className="ctl-mode">
+          <select aria-label="How the stops are handled" value={c.mode} onChange={(e) => setMode(e.target.value)}>
+            {MODES.map(([k, t]) => (
+              <option key={k} value={k}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <InfoButton id="trail-mode" label="How the stops are handled" />
+        </span>
+      )}
+      {c.main && asking && !c.on && (
+        <span className="ctl-ask" role="alertdialog" aria-label="Turn trading on?">
+          <span>{c.ask}</span>
+          <button
+            type="button"
+            className="tr-btn tr-btn--danger"
+            onClick={() => {
+              setAsking(false);
+              turn(c, true);
+            }}
+          >
+            Yes, turn trading on
+          </button>
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+        </span>
+      )}
+    </Row>
+  );
+  const others = all.filter((c) => !c.main && !c.parent);
+  const off = others.filter((c) => !c.on);
   return (
-    <section className="ctl" id="controls" aria-labelledby="ctl-h">
+    <section className={`ctl ${line ? "is-line" : ""}`.trim()} id="controls" aria-labelledby="ctl-h">
       <header className="ctl-head">
         <h2 id="ctl-h">Controls</h2>
         {view.chatLocked && (
@@ -121,6 +178,17 @@ export default function Controls() {
           </span>
         )}
         {!view.connected && <span className="ctl-note">Zerodha is not connected: nothing can be sent until you log in.</span>}
+        {line && (
+          <>
+            <ul className="ctl-one">{all.filter((c) => c.main).map(row)}</ul>
+            <span className="ctl-note">
+              {others.length - off.length} of {others.length} others on{off.length ? `. Off: ${off.map((c) => c.label).join(", ")}` : ""}
+            </span>
+          </>
+        )}
+        <button type="button" className="ctl-line" aria-expanded={!line} aria-controls="ctl-all" onClick={() => fold(!line)}>
+          {line ? "Show all" : "Fold"}
+        </button>
         {view.kill && (
           <span className="ctl-kill">
             <InfoButton id="kill" label="Kill Switch" />
@@ -131,7 +199,7 @@ export default function Controls() {
         )}
       </header>
 
-      <div className="ctl-groups">
+      <div className="ctl-groups" id="ctl-all" hidden={line}>
         {view.groups.map((g) => {
           const mains = g.items.filter((c) => !c.parent);
           const folded = Boolean(shut[g.id]);
@@ -147,40 +215,7 @@ export default function Controls() {
               <ul>
                 {g.items
                   .filter((c) => !c.parent || (g.items.find((x) => x.id === c.parent) || {}).on)
-                  .map((c) => (
-                    <Row key={c.id} c={c} busy={Boolean(busy[c.id])} onFlip={flip}>
-                      {c.id === "trail" && owner && c.mode !== "off" && (
-                        <span className="ctl-mode">
-                          <select aria-label="How the stops are handled" value={c.mode} onChange={(e) => setMode(e.target.value)}>
-                            {MODES.map(([k, t]) => (
-                              <option key={k} value={k}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
-                          <InfoButton id="trail-mode" label="How the stops are handled" />
-                        </span>
-                      )}
-                      {c.main && asking && !c.on && (
-                        <span className="ctl-ask" role="alertdialog" aria-label="Turn trading on?">
-                          <span>{c.ask}</span>
-                          <button
-                            type="button"
-                            className="tr-btn tr-btn--danger"
-                            onClick={() => {
-                              setAsking(false);
-                              turn(c, true);
-                            }}
-                          >
-                            Yes, turn trading on
-                          </button>
-                          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setAsking(false)}>
-                            Cancel
-                          </button>
-                        </span>
-                      )}
-                    </Row>
-                  ))}
+                  .map(row)}
               </ul>
             </div>
           );

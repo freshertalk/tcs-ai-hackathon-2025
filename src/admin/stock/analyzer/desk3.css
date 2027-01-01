@@ -268,11 +268,6 @@
 
 /* one column (phones, small tablets): the watchlist, then the STOCK, then the day board — the board no longer stands
    between you and the price. The left column's box dissolves so its two parts can take their places in the page. */
-@media (max-width: 1000px) {
-  .tm .an.dk .an__grid #dk-board {
-    min-width: 0;
-  }
-}
 
 /* the detail tabs (Reading, Setups, Levels…) stay under the head while you read a long panel, so the next one is a press away */
 @media (min-width: 1280px) and (min-height: 701px) {

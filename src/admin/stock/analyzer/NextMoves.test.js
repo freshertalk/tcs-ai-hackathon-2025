@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import NextMoves, { FollowedCasts, basisWords, leanWords, phaseWords, recordWords } from "./NextMoves";
+import NextMoves, { CastCell, useFollowedCasts, basisWords, leanWords, phaseWords, recordWords } from "./NextMoves";
 import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
 
 const mockApi = jest.fn();
@@ -66,28 +66,32 @@ test("no forecast now: the reason is said plainly", async () => {
   expect(screen.getByText(/The market has closed; the next forecast comes at 9:20/)).toBeTruthy();
 });
 
-test("every followed stock in one table; a name opens it; a stock without a forecast says why", async () => {
+test("the followed stocks' forecasts, read once for the board of the Now page: price, move, band and the lean in words", async () => {
   mockApi.mockResolvedValue({
     asOf: "2026-12-11T04:32:10.000Z",
     record: { 5: REC, 15: { checks: 0 } },
     rows: [
-      { symbol: "SBIN", available: true, asOf: "2026-12-11T04:31:00.000Z", price: 100.4, h5: hz("5"), h15: hz("15", { lean: "none", tier: "none", pUp: 0.51 }) },
+      { symbol: "SBIN", available: true, asOf: "2026-12-11T04:31:00.000Z", price: 100.4, h5: hz("5"), h15: hz("15", { lean: "none", tier: "none", pUp: 0.51, passed: true }) },
       { symbol: "INFY", available: false, reason: "No forecast yet: the next comes a minute after the next 5-minute bar closes." },
     ],
   });
-  const onPick = jest.fn();
-  render(<FollowedCasts onPick={onPick} current="SBIN" />);
+  let got;
+  const Cells = () => {
+    got = useFollowedCasts();
+    const r = got.by.get("SBIN");
+    return r ? <div><CastCell h={r.h5} /><CastCell h={r.h15} /><CastCell h={got.by.get("INFY").h5} /></div> : null;
+  };
+  render(<Cells />);
   await flush();
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/bestcast");
-  const rows = document.querySelectorAll(".nm-table tbody tr");
-  expect(rows).toHaveLength(2);
-  expect(rows[0].className).toContain("is-current");
-  expect(rows[0].textContent).toContain("Rise more likely · 63% · clear");
-  expect(rows[0].textContent).toContain("No clear lean · rise 51%");
-  expect(rows[1].textContent).toContain("No forecast yet");
-  fireEvent.click(screen.getByRole("button", { name: "Open INFY on the Desk" }));
-  expect(onPick).toHaveBeenCalledWith("INFY");
-  expect(screen.getByText(/15 min: Not checked yet on this desk/)).toBeTruthy();
+  const cells = document.querySelectorAll(".nm-cell");
+  expect(cells).toHaveLength(2); // a stock without a forecast draws none: the board says why
+  expect(cells[0].getAttribute("data-tip")).toMatch(/^Rise more likely · 63% · clear\. A forecast is a probability/);
+  expect(cells[0].textContent).toBe("₹100.75+0.35%₹100.10 – ₹101.40");
+  expect(cells[1].getAttribute("data-tip")).toMatch(/^No clear lean · rise 51%\. Its time has passed/);
+  expect(cells[1].textContent).toMatch(/time passed/);
+  expect(got.by.get("INFY").reason).toMatch(/No forecast yet/);
+  expect(recordWords(got.record[15])).toMatch(/Not checked yet on this desk/);
 });
 
 test("the words: leans and the record", () => {

@@ -1,8 +1,8 @@
 import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import FirstSight from "./FirstSight";
-import { boardBreadth, buildParts, movers, sparkOf, topPicks } from "./pulse";
-import { holdingMix } from "./AccountPanels";
+import MarketToday from "../stock/trade/MarketToday";
+import { boardBreadth, buildParts, movers, sparkOf } from "./pulse";
 
 const mockCalls = [];
 let mockAnswers = {};
@@ -65,52 +65,22 @@ describe("the arithmetic", () => {
     expect(sparkOf(CANDLES, { last: 1, today: "2026-03-11" }).points[1].v).toBe(25090);
     expect(boardBreadth({ ready: false, rows: [] })).toBeNull();
   });
-
-  test("the holdings mix gives shares only, the rest together", () => {
-    const rows = ["A", "B", "C", "D", "E", "F", "G"].map((symbol, i) => ({ symbol, current: 70 - i * 10 + 10 }));
-    const mix = holdingMix(rows);
-    expect(mix.map((x) => x.id)).toEqual(["A", "B", "C", "D", "E", "others"]);
-    expect(mix.reduce((a, x) => a + x.value, 0)).toBeGreaterThanOrEqual(99);
-  });
-
-  test("today's picks: the best of each side; before the open the candidates", () => {
-    expect(topPicks(PICKS).picks.map((x) => x.symbol)).toEqual(["ALPHA", "BETA"]);
-    // 30 Dec 2026: a side whose calls have lost money stands second
-    expect(topPicks({ ...PICKS, record: { longs: { n: 200, avgR: -0.2, word: "loses" } } }).picks.map((x) => x.symbol)).toEqual(["BETA", "ALPHA"]);
-    expect(topPicks({ ...PICKS, stale: true, candidates: [{ symbol: "GAMMA" }] })).toMatchObject({ picks: [], candidates: [{ symbol: "GAMMA" }] });
-    const split = { ...PICKS, snap: { ...PICKS.snap, list: PICKS.snap.list.map((x) => (x.symbol === "BETA" ? { ...x, rank: null, agree: { status: "disagree" } } : x)) } };
-    expect(topPicks(split)).toMatchObject({ picks: [{ symbol: "ALPHA" }], split: ["BETA"] }); // the lists disagree: not among the best
-    expect(topPicks({})).toBeNull();
-  });
 });
 
-test("upfront: index lines, the free AI briefing, today's picks with their plan and the market's charts — by reading only", async () => {
+test("the market in full, on Research: what to know before a trade, the free AI briefing and the charts — by reading only", async () => {
+  const onOpen = jest.fn();
   render(
     <div className="adm">
-      <div className="hm">
-        <FirstSight own={false} show={SHOW} />
-      </div>
+      <MarketToday onOpen={onOpen} />
     </div>
   );
   await settle();
-  expect(screen.getByRole("img", { name: /NIFTY 50 through the day/ })).toBeTruthy();
-  expect(screen.getByRole("img", { name: /Market tide \+42 of 100: Rising/ })).toBeTruthy();
-  // 13 Dec 2026: the briefing, the picks, the ten and the 7:30 analysis are one section, a tab each — all four are read
-  // at once (the panels stay mounted), and a press shows the one you want
-  const ideas = screen.getByRole("tablist", { name: "Today’s ideas" });
-  expect(within(ideas).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Today’s shortlist", "Stocks of the Day", "Ten at 8 AM", "7:30 AM AI", "AI briefing"]);
-  fireEvent.click(within(ideas).getByRole("tab", { name: "AI briefing" }));
   const brief = screen.getByRole("region", { name: "AI market briefing" });
   expect(brief.textContent).toMatch(/A made-up briefing\./);
   expect(brief.textContent).toMatch(/NVIDIA · free-model · free · by itself/);
   expect(within(brief).getByText("Rules for today, checks before entry")).toBeTruthy();
-  fireEvent.click(within(ideas).getByRole("tab", { name: "Stocks of the Day" }));
-  expect(screen.queryByRole("region", { name: "AI market briefing" })).toBeNull();
-  const picks = screen.getByRole("region", { name: "Stocks of the Day" });
-  const alpha = within(picks).getByRole("listitem", { name: "ALPHA long" });
-  expect(alpha.textContent).toMatch(/Entry104\.00Stop102\.00Target107\.00/);
-  expect(alpha.textContent).toMatch(/▲ up/);
-  expect(picks.textContent).toMatch(/25 calls checked, 56% made money/);
+  const read = screen.getByRole("region", { name: "Before you trade" });
+  expect(within(read).getByRole("link", { name: /Trade setup/ }).getAttribute("href")).toBe("/vdesk/stock-report?view=setup");
   const charts = screen.getByRole("region", { name: "Market analytics" });
   for (const title of ["Market breadth", "Sectors today", "Top gainers", "Top losers", "Futures build-up", "Option walls", "World cues", "News mood"]) expect(within(charts).getByRole("article", { name: title })).toBeTruthy();
   expect(charts.textContent).toMatch(/A made-up note to watch\./);
@@ -121,9 +91,17 @@ test("upfront: index lines, the free AI briefing, today's picks with their plan 
   expect(screen.queryByRole("button", { name: /^(Buy|Sell)/ })).toBeNull();
 });
 
-test("switched off under Customize, the briefing, picks and charts ask nothing", async () => {
-  render(<FirstSight own={false} show={{ ...SHOW, briefing: false, picks: false, analytics: false }} />);
+test("the home reads only what its lines show: the charts' board, the news and the briefing wait for their page", async () => {
+  const { unmount } = render(<FirstSight own={false} show={SHOW} />);
   await settle();
-  expect(mockCalls.some(([u]) => /review\/home|daypicks|screener|social|\/ten/.test(u))).toBe(false);
-  expect(screen.queryByRole("region", { name: "Market analytics" })).toBeNull();
+  expect(screen.getByRole("img", { name: /NIFTY 50 through the day/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /Market tide \+42 of 100: Rising/ })).toBeTruthy();
+  expect(mockCalls.some(([u]) => /daypicks/.test(u))).toBe(true);
+  expect(mockCalls.some(([u]) => /review\/home|screener|social|\/ten/.test(u))).toBe(false);
+  unmount();
+  mockCalls.length = 0;
+  render(<FirstSight own={false} show={{ ...SHOW, picks: false, analytics: false }} />);
+  await settle();
+  expect(mockCalls.some(([u]) => /daypicks/.test(u))).toBe(false);
+  expect(document.querySelector(".hs")).toBeNull();
 });

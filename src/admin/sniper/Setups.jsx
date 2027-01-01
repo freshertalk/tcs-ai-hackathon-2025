@@ -1,8 +1,9 @@
-// The set-ups that must prove themselves (28 Dec 2026; server/setupfactory.js), under the sniper on the Watchlist. What is on
+// The set-ups that must prove themselves (28 Dec 2026; server/setupfactory.js), in Research, under Set-ups (1 Jan 2027; it was under the sniper on the Watchlist). What is on
 // trial is paper and says so; only a proven one gets a button, and that opens the order ticket: nothing is sent from here.
 import React from "react";
 import { useTrade } from "../stock/trade/TradeContext";
 import { rs } from "../exitguard/ExitGuard";
+import { useSniper } from "./store";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const R = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}R` : "—");
@@ -204,4 +205,10 @@ export default function Setups({ v }) {
       </details>
     </section>
   );
+}
+
+/** For a page of its own: read from the sniper's one copy, so no second question is asked of the server. */
+export function ProvingSetups() {
+  const v = useSniper();
+  return v ? <Setups v={v.factory} /> : null;
 }

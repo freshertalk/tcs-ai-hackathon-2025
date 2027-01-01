@@ -1011,26 +1011,9 @@
   }
 }
 
-/* ==========================================================================
-   The Journal's anatomy (PageKit, 23 Nov 2026): the head card holds your risk
-   per trade and the filter; the page bar stays on screen under the top bar.
-   ========================================================================== */
-.av-pagehead .av-tools {
-  justify-content: flex-end;
-}
-.av-pagehead + .wk-bar {
-  margin-top: 8px;
-}
-@media (max-width: 760px) {
-  /* a phone: the risk box and the filter take the card's whole width under the title */
-  .av-pagehead .wk-head__act {
-    flex: 1 1 100%;
-    margin-left: 0;
-  }
-  .av-pagehead .av-tools {
-    width: 100%;
-    justify-content: flex-start;
-  }
+.av-lead {
+  margin: 0 0 8px;
+  font-size: var(--t-small);
 }
 /* what stays on screen beside the board (the selected stock) sits under the row of
    jumps (or the goal strip, whichever is taller — both stick at the top bar's edge) and the page bar below it */

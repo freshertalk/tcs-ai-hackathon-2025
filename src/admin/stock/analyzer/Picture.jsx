@@ -54,7 +54,8 @@ function Plan({ p, act = true, line = false }) {
   );
 }
 
-export default function Picture({ picture: p, onVerdict }) {
+/** @param planned  the side whose entry, stop and target the trade plan under this already has ("long" | "short"): not written twice */
+export default function Picture({ picture: p, onVerdict, planned = "" }) {
   const phone = useMedia(PHONE);
   const sides = [p.buy, p.sell].filter(Boolean);
   // the side in play is read first
@@ -78,9 +79,19 @@ export default function Picture({ picture: p, onVerdict }) {
       </ul>
       {sides.length > 0 && (
         <div className="pc__sides">
-          {sides.map((x) => (
+          {sides.map((x) =>
+            x.side === planned ? (
+              <p key={x.side} className="pc__planned">
+                <b>
+                  {x.side === "long" ? "▲" : "▼"} {sideWord(x.side, !p.trust || p.trust.act !== false)}
+                </b>
+                : the entry, the stop and the target are in the trade plan below.
+                {x.targets[1] ? ` A further target: ${inr(x.targets[1].price)}${isNum(x.targets[1].first) ? `, ${x.targets[1].first} in 100 before the stop` : ""}.` : ""}
+              </p>
+            ) : (
             <Plan key={x.side} p={x} act={!p.trust || p.trust.act !== false} line={phone && x.state !== "in play" && sides[0].state === "in play"} />
-          ))}
+            )
+          )}
         </div>
       )}
       <p className="pc__foot">
@@ -89,7 +100,7 @@ export default function Picture({ picture: p, onVerdict }) {
             Today’s likely low and high: <b>{inr(p.likely.low)}</b> to <b>{inr(p.likely.high)}</b>. Each end is passed about once in 10 days.
           </span>
         ) : null}
-        <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, three horizons and every level.">
+        <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, the movement and every level.">
           Full verdict
         </button>
       </p>

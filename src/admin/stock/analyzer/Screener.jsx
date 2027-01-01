@@ -13,17 +13,21 @@ import MarketBoard from "./MarketBoard";
 import { useSensex } from "../SensexNow";
 import { PHONE, useMedia } from "../terminal/useMedia";
 import CustomScan from "./CustomScan";
+import { LiveScanner } from "../trade/LiveScanner";
+import { RsiWatch } from "../trade/TopPicks";
 import { everyVisible } from "../../visible";
 import { Flash, liveRow, useLivePrices } from "../../live/prices";
 import { PageBar, PageHead, PagePart, SectionHead, usePageTab } from "../../ux/PageKit";
 
-// The Journal's anatomy (23 Nov 2026): a head card, the sticky bar with the headline figures, and the page's three
+// The Journal's anatomy (23 Nov 2026): a head card, the sticky bar with the headline figures, and the page's
 // tools as tabs. Every tool stays mounted behind its tab (PagePart), so the board keeps refreshing, a download keeps
 // being followed and a search's result is still there when you come back.
 const PARTS = [
   { id: "board", label: "Market board", tip: "Any NSE index in one table: top gainers and losers, the most traded, RSI, VWAP, volume and the 52-week range, live." },
+  // from Research (1 Jan 2027): what finds stocks by itself stands beside what you search with
+  { id: "live", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now, found by themselves and ranked with their reasons." },
   { id: "scan", label: "Custom scanner", tip: "Put conditions together and find every Nifty 500 stock that passes all of them. Presets and your saved scans." },
-  { id: "rsi", label: "RSI search", tip: "Every Nifty 500 stock whose daily RSI, with the live price as the newest bar, is where you ask — and what this RSI is." },
+  { id: "rsi", label: "RSI search", tip: "The live RSI extremes of the NIFTY 500, and every stock whose daily RSI, with the live price as the newest bar, is where you ask — and what this RSI is." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
 
@@ -179,7 +183,7 @@ export default function Screener({ onOpen }) {
     <div className="scr">
       <PageHead
         title="Screener"
-        text="The market board for any NSE index, a custom scanner, and every Nifty 500 stock whose RSI is where you ask, right now. Select a stock to open it on the trading desk."
+        text="The market board for any NSE index, the live scanner, a custom scanner, and every Nifty 500 stock whose RSI is where you ask, right now. Select a stock to open it on the trading desk."
       />
       <PageBar
         label={board && board.index ? board.index.name : "NIFTY 500"}
@@ -210,10 +214,14 @@ export default function Screener({ onOpen }) {
       <PagePart id="board" tab={part}>
         <MarketBoard onOpen={onOpen} onBoard={setBoard} />
       </PagePart>
+      <PagePart id="live" tab={part}>
+        <LiveScanner onOpen={onOpen} />
+      </PagePart>
       <PagePart id="scan" tab={part}>
         <CustomScan onOpen={onOpen} />
       </PagePart>
       <PagePart id="rsi" tab={part}>
+      <RsiWatch onOpen={onOpen} />
       <section className="an-card">
         <SectionHead
           title="RSI search · NIFTY 500"

@@ -3,12 +3,30 @@
 import React from "react";
 import Trust from "../Trust";
 import useRead from "../useRead";
+import "./summary.css";
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const result = (r) => (num(r.net) ? `${r.net > 0 ? "+" : r.net < 0 ? "−" : ""}${Math.abs(r.net).toFixed(r.unit === "R" ? 2 : 3)}${r.unit}` : "—");
 
+export const TRUST_URL = "/api/admin/bench?part=trust";
+
+/** The same answer in one line, for the pages that act on it (1 Jan 2027: the table itself is on the Record page). */
+export function TrustLine({ href }) {
+  const { data } = useRead(TRUST_URL, { every: 30 * 60000, topics: ["daypicks"] });
+  const t = data && data.trust;
+  if (!t) return null;
+  return (
+    <p className="fs-trustline">
+      <b>
+        {t.proven} of {t.of} proven.
+      </b>{" "}
+      {t.text} <a href={href}>See the record</a>
+    </p>
+  );
+}
+
 export default function TrustBoard() {
-  const { data, error } = useRead("/api/admin/bench?part=trust", { every: 30 * 60000, topics: ["daypicks"] });
+  const { data, error } = useRead(TRUST_URL, { every: 30 * 60000, topics: ["daypicks"] });
   const t = data && data.trust;
   if (!t) return <p className="fs-dim">{error ? `The records could not be read: ${error}` : "Reading the records…"}</p>;
   return (

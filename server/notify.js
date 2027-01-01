@@ -1,5 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
+const { Voice, plain } = require("./messages"); // the words of every message (1 Jan 2027)
 // Notifications that reach the owner when no page is open: a Telegram bot.
 //
 // The owner creates a bot with Telegram's @BotFather, starts a chat with it, and enters the bot
@@ -10,9 +11,9 @@ const { BRAND } = require("./brand");
 // Nothing here can trade. Telegram receives only the text of the message.
 
 const NAME = "notify/settings.json";
-const KINDS = ["alerts", "risk", "dayReport", "ops", "stops", "calls"];
+const KINDS = ["alerts", "risk", "dayReport", "ops", "stops", "calls", "trades"];
 // 30 Dec 2026: these switches hold for WhatsApp too (the first three only ever ruled Telegram; WhatsApp has its own switch)
-const BOTH = new Set(["ops", "stops", "calls"]);
+const BOTH = new Set(["ops", "stops", "calls", "trades"]);
 
 class NotifyError extends Error {
   constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
@@ -29,6 +30,7 @@ class Notifier {
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
+    this.voice = new Voice({ now, docs });
     this.callsProven = () => false; // set by the app: are the live calls proven after costs?
   }
 
@@ -51,6 +53,12 @@ class Notifier {
     const k = (this._load().kinds || {})[kind];
     if (typeof k === "boolean") return k;
     return kind !== "calls" || Boolean(this.callsProven());
+  }
+
+  /** Is there anybody to write to: Telegram set up, or WhatsApp switched on (`alsoOn`, from app.js)? */
+  reaches() {
+    const more = /** @type {Also} */ (this).alsoOn;
+    return Boolean((this._token() && this._load().chatId) || (typeof more === "function" && more()));
   }
 
   /** What the page may see: never the token, only a hint. */
@@ -97,8 +105,9 @@ class Notifier {
    * @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time
    * @returns {Promise<{ sent: boolean, reason?: string }>}
    */
-  async send(/** @type {string} */ text, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean }} */ { again = false } = {}) {
+  async send(/** @type {string} */ said, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean }} */ { again = false } = {}) {
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
+    const text = kind === "test" || again || !this.reaches() || (KINDS.includes(kind) && !this.on(kind)) ? String(said) : this.voice.greeted(String(said));
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
     if (typeof (/** @type {Also} */ (this).also) === "function" && kind !== "test" && !again) Promise.resolve().then(() => /** @type {Required<Also>} */ (/** @type {unknown} */ (this)).also(text, kind)).catch(() => {});
     const d = this._load();
@@ -109,7 +118,7 @@ class Notifier {
       const res = await this.fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: d.chatId, text: String(text).slice(0, 3900), disable_web_page_preview: true }),
+        body: JSON.stringify({ chat_id: d.chatId, text: plain(text).slice(0, 3900), disable_web_page_preview: true }),
         signal: AbortSignal.timeout(10000), // a phone note never holds the price alerts up for minutes
       });
       const j = await res.json().catch(() => null);
@@ -129,7 +138,7 @@ class Notifier {
   }
 
   async test() {
-    const r = await this.send(`Jai Shri Ram 🙏 — ${BRAND.name} can reach you here. Price alerts, the risk guard and the 3:45 PM report will arrive in this chat.`, "test");
+    const r = await this.send(`🙏 Jai Shri Ram! ${BRAND.name} can reach you here.\nYour orders, stops, profits and losses, price alerts, guards and the 3:45 PM report arrive in this chat: the fact first, in a few lines.\nWishing you calm and disciplined trading.`, "test");
     if (!r.sent) throw new NotifyError(r.reason === "not_configured" ? "Save the bot token and the chat id first." : `Telegram did not accept it: ${r.reason}`, "failed", 502);
     return this.status();
   }
@@ -157,8 +166,8 @@ module.exports = { Notifier, mountNotify };
 /** @typedef {import("./types/http").Limiter} Limiter */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/http").Req} Req */
-/** @typedef {Notifier & { also?: (text: string, kind: string) => unknown }} Also  app.js adds the WhatsApp copy */
+/** @typedef {Notifier & { also?: (text: string, kind: string) => unknown, alsoOn?: () => boolean }} Also  app.js adds the WhatsApp copy */
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ alerts?: boolean, risk?: boolean, dayReport?: boolean, calls?: boolean, ops?: boolean }} Kinds */
+/** @typedef {{ alerts?: boolean, risk?: boolean, dayReport?: boolean, calls?: boolean, ops?: boolean, trades?: boolean }} Kinds */

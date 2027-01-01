@@ -11,6 +11,7 @@ import HolidayCalendar from "./HolidayCalendar";
 import { useNextSession } from "../NextSession";
 import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
 import PageAi, { usePageReview } from "./review/PageAi";
+import Indices from "./indices/Indices";
 import CalendarInsights from "./review/insights/Calendar";
 import PrintCalendar from "./calendar-print/PrintCalendar";
 
@@ -19,6 +20,8 @@ const PARTS = [
   { id: "expiry", label: "Expiries", tip: "Every weekly and monthly NSE and BSE expiry, from the exchanges' own contract lists." },
   { id: "holidays", label: "Holidays", tip: "BSE / NSE holidays (NSE's own list) and NASDAQ holidays." },
   { id: "clocks", label: "Clocks & converter", tip: "Six live clocks on exchange time and a time-zone converter." },
+  // 1 Jan 2027: the year and the month by NIFTY and SENSEX, beside the dates they are read with (it was a page of its own)
+  { id: "indices", label: "Indices by month", tip: "NIFTY 50 and SENSEX year by year and month by month: points and percent, how each calendar month behaves, and projections kept to a measured record." },
   // 28 Nov 2026: the printable calendar — one page a month or the year on one page, saved as PDF, PNG or JPG, or printed
   { id: "print", label: "Print", tip: "A personal NSE trading calendar: one page a month or the whole year; print it or save it as PDF, PNG or JPG." },
 ];
@@ -34,8 +37,8 @@ export default function CalendarView() {
   return (
     <>
       <PageHead
-        title="Calendar"
-        text="The next trading day, every expiry and the holiday lists, read from the exchanges themselves and kept current by the server."
+        title="Calendar & indices"
+        text="The next trading day, every expiry and the holiday lists, read from the exchanges themselves and kept current by the server; and NIFTY 50 and SENSEX month by month: the move in points and percent, how each calendar month behaves, the patterns traders watch, and projections kept to a measured record."
       />
       <PageBar
         label={d ? d.next.label : "…"}
@@ -57,6 +60,7 @@ export default function CalendarView() {
       <PagePart id="print" tab={part}>
         <PrintCalendar />
       </PagePart>
+      {part === "indices" && <Indices />}
       <PagePart id="clocks" tab={part}>
         <WorldClock />
         <TimeConverter />

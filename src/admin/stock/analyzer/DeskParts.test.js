@@ -38,16 +38,16 @@ test("on a wide screen what stands under the chart is one part at a time, and a 
       <DeskPart id="levels">
         <p>the verdict</p>
       </DeskPart>
-      <DeskPart id="market">
-        <p>the market</p>
+      <DeskPart id="long">
+        <p>the slower horizons</p>
       </DeskPart>
     </DeskPartsProvider>
   );
-  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Verdict & news", "AI", "Technicals", "Market"]);
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Verdict", "AI", "Technicals", "Swing & long term"]);
   expect(screen.getByText("the verdict")).toBeTruthy();
-  expect(screen.queryByText("the market")).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Market" }));
-  expect(screen.getByText("the market").closest("[data-part]").hidden).toBe(false);
+  expect(screen.queryByText("the slower horizons")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Swing & long term" }));
+  expect(screen.getByText("the slower horizons").closest("[data-part]").hidden).toBe(false);
   expect(screen.getByText("the verdict").closest("[data-part]").hidden).toBe(true);
   expect(screen.getByText("the chart")).toBeTruthy();
 });

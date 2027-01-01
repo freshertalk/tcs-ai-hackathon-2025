@@ -19,7 +19,6 @@ import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
 import { useLiveBook } from "./liveBook";
-import { chargesTip } from "./dayCharges";
 import { hideAmounts, usePrivacy } from "../../privacy";
 import { everyVisible } from "../../visible";
 import { useTopics } from "../../live";
@@ -29,7 +28,7 @@ import { PageBar, PageHead, SectionHead } from "../../ux/PageKit";
 import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, PositionMonitor, useDayQuotes, useExitCoach } from "./PositionDesk";
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
-import PageAi, { usePageReview } from "../review/PageAi";
+import LiveBoard from "../analysis/LiveBoard";
 import PositionsInsights from "../review/insights/Positions";
 import ControlsLink from "../../controls/ControlsLink";
 import ExitGuardCard from "../../exitguard/ExitGuardCard";
@@ -45,8 +44,9 @@ const TABS = [
   { id: "orders", label: "Orders" },
   { id: "funds", label: "Funds" },
 ];
-// 30 Dec 2026: the full page's own two. Every guard stood under every tab, so the page was seven phone screens with nothing open.
-const PAGE_TABS = [...TABS, { id: "risk", label: "Risk" }, { id: "review", label: "Review" }];
+// 30 Dec 2026: the full page's own. Every guard stood under every tab, so the page was seven phone screens with nothing open. 1 Jan 2027: what
+// reads the open trade (the Live board, the AI coach) stands with the position, the AI's review of the book is in the Journal
+const PAGE_TABS = [...TABS, { id: "risk", label: "Risk" }];
 const TAB_KEY = "vpt.trade.tab";
 const ACTION = { hold: "Hold", tighten_stop: "Tighten stop", trim: "Trim", exit: "Exit", add: "Add", wait: "Wait", review: "Review" };
 
@@ -435,8 +435,6 @@ export default function Account({ compact = false, onOpen }) {
   const privacy = usePrivacy().on;
   const words = (t) => (privacy ? hideAmounts(t) : t);
   const canTrade = Boolean(status && status.enabled && status.connected);
-  // 28 Nov 2026: the AI's review of your book (NVIDIA's free models by themselves; a paid model on a press) — the full page only
-  const [review, reloadReview] = usePageReview(compact || !(status && status.connected) ? "" : "positions", { symbols });
 
   // what the first-sight panels read besides the account (28 Nov 2026; the full page only, never the Desk's dock):
   // the day's quote of each stock with an open position or a waiting order, and the owner's exit coach
@@ -509,16 +507,10 @@ export default function Account({ compact = false, onOpen }) {
           <PageBar
             label={status ? (status.connected ? (zerodhaQuiet ? "Not answering" : "Connected") : "Not connected") : "—"}
             labelTitle="Zerodha"
+            // the P&L and the margin are in the top bar and in the card below: not a third time here (1 Jan 2027)
             kpis={[
-              { label: "Total P&L", value: d ? signedMoney(dayPnl) : null, tone: d ? tone(dayPnl) : "", tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock." },
-              ...(dayCharges
-                ? [
-                    { label: "Net P&L", value: signedMoney(dayCharges.net), tone: tone(dayCharges.net), tip: chargesTip(dayCharges) },
-                  ]
-                : []),
               { label: "Open positions", value: d ? tot.open : null },
-              { label: "Margin available", value: equity ? money(equity.net) : null, more: true, tip: "Equity margin available for new trades, as Zerodha reports it." },
-              { label: "Open orders", value: d && !bookUnread ? openOrders.length : null, more: true },
+              { label: "Open orders", value: d && !bookUnread ? openOrders.length : null },
             ]}
             tabs={d ? PAGE_TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
             tab={tab}
@@ -591,6 +583,8 @@ export default function Account({ compact = false, onOpen }) {
                     onOpen={onOpen}
                   />
                 )}
+                {/* the owner's exit coach on each open position, tick by tick: HOLD, TIGHTEN, BOOK PART or EXIT NOW (from Trade Analysis, 1 Jan 2027) */}
+                {!compact && trade.owner && <LiveBoard />}
                 {posFirst && glance}
                 <section className="an-card tr-card">
                   {!compact && positions.length > 0 && <SectionHead title="All positions today" sub={words(`Open and closed, in Kite’s columns${bookOn && Math.abs(book.pnl - book.day) >= 1 ? ` · ${signedMoney(book.pnl)} since entry` : ""}`)} />}
@@ -666,6 +660,15 @@ export default function Account({ compact = false, onOpen }) {
                     </div>
                   )}
                 </section>
+                {/* the AI coach reads the owner's account with the owner's AI credit: it is the owner's only */}
+                {!compact && trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
+                {!compact && (
+                  <PositionsInsights
+                    positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
+                    holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
+                    onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
+                  />
+                )}
               </>
             )}
 
@@ -892,6 +895,31 @@ export default function Account({ compact = false, onOpen }) {
                     </div>
                   )}
                 </section>
+                {!compact && (
+                  <>
+                    <details className="tr-audit" onToggle={(e) => e.currentTarget.open && api("/api/admin/trading/audit").then((x) => setAudit(x.audit)).catch(() => setAudit([]))}>
+                      <summary>
+                        <b>Activity on this site</b> — every switch change and every order sent from here
+                      </summary>
+                      {!audit ? (
+                        <Loading />
+                      ) : audit.length === 0 ? (
+                        <p className="tr-empty">Nothing yet.</p>
+                      ) : (
+                        <ul>
+                          {audit.map((a, i) => (
+                            <li key={i} className={a.result && a.result.ok === false ? "is-bad" : ""}>
+                              <time>{when(a.at)}</time> <b>{a.action}</b> {a.input && a.input.tradingsymbol ? `${a.input.transaction_type || ""} ${a.input.quantity || ""} ${a.input.tradingsymbol} ${a.input.order_type || ""}` : a.input && a.input.id ? `order ${a.input.id}` : ""} — {a.result && a.result.ok ? (a.result.orderId ? `sent (${a.result.orderId})` : "done") : a.result ? a.result.error : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                    <p className="vd-note tr-foot">
+                      Orders from here go through Zerodha’s Kite Connect API: they help when the Kite app or website is down, not when Zerodha’s own order system is. Zerodha accepts API orders only from the static IP registered on your Kite Connect app. If the API is down too, call Zerodha’s dealing desk to square off.
+                    </p>
+                  </>
+                )}
               </>
             )}
 
@@ -951,43 +979,6 @@ export default function Account({ compact = false, onOpen }) {
             <RiskGuardianCard />
             <ExitGuardCard />
           </>
-        )}
-        {/* reading the book: the coach, the charts, the AI's review and the log of this site */}
-        {d && !compact && tab === "review" && (
-          <>
-            {/* the AI coach reads the owner's account with the owner's AI credit: it is the owner's only */}
-            {trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
-            <PositionsInsights
-              positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
-              holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
-              onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
-            />
-            <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
-            <details className="tr-audit" onToggle={(e) => e.currentTarget.open && api("/api/admin/trading/audit").then((x) => setAudit(x.audit)).catch(() => setAudit([]))}>
-              <summary>
-                <b>Activity on this site</b> — every switch change and every order sent from here
-              </summary>
-              {!audit ? (
-                <Loading />
-              ) : audit.length === 0 ? (
-                <p className="tr-empty">Nothing yet.</p>
-              ) : (
-                <ul>
-                  {audit.map((a, i) => (
-                    <li key={i} className={a.result && a.result.ok === false ? "is-bad" : ""}>
-                      <time>{when(a.at)}</time> <b>{a.action}</b> {a.input && a.input.tradingsymbol ? `${a.input.transaction_type || ""} ${a.input.quantity || ""} ${a.input.tradingsymbol} ${a.input.order_type || ""}` : a.input && a.input.id ? `order ${a.input.id}` : ""} — {a.result && a.result.ok ? (a.result.orderId ? `sent (${a.result.orderId})` : "done") : a.result ? a.result.error : ""}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </details>
-          </>
-        )}
-
-        {!compact && tab === "review" && (
-        <p className="vd-note tr-foot">
-          Orders from here go through Zerodha’s Kite Connect API: they help when the Kite app or website is down, not when Zerodha’s own order system is. Zerodha accepts API orders only from the static IP registered on your Kite Connect app. If the API is down too, call Zerodha’s dealing desk to square off.
-        </p>
         )}
       </div>
 

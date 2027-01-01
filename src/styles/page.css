@@ -115,6 +115,13 @@ body:has(> #root .rv) {
     opacity 0.9s var(--calm),
     transform 0.9s var(--calm);
 }
+/* cards side by side come one after the other, not in one block */
+.rv[data-moves] .tile[data-rise="in"]:nth-child(3n + 2) {
+  transition-delay: 0.09s;
+}
+.rv[data-moves] .tile[data-rise="in"]:nth-child(3n) {
+  transition-delay: 0.18s;
+}
 
 /* ------------------------------------------------- a section and its heading */
 .rv .band {

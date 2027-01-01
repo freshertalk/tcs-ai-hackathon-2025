@@ -180,6 +180,8 @@ const { Flags, setCurrent: setCurrentFlags } = require("./flags");
 const { metrics } = require("./metrics");
 const { withPriority, governors } = require("./kite-governor");
 const { Warmup } = require("./warmup"); // 6 Dec 2026: warm start, readiness, Kite login alert, pre-market warm-up
+const { Voice } = require("./messages"); // 1 Jan 2027: the words of every message to the phone
+const { TradeNotes } = require("./trade-notes");
 const { CriticalAlerts, alertForOrder } = require("./critical"); // 6 Dec 2026: one numbered list of critical alerts for every tab
 const { Idempotency } = require("./idempotency"); // 6 Dec 2026: an action pressed in two tabs is carried out once
 const { WarmTier } = require("./warmtier"); // 6 Dec 2026: the NIFTY 500 streamed, readings kept step by step (switch "warmTier", off)
@@ -1339,15 +1341,20 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /* ------------------------------------------------ messages to the owner's phone (Telegram) */
   const notifier = opts.notifier || new Notifier({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(/** @type {string} */ (t), settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(/** @type {string} */ (b), settingsKey) }, fetchImpl: opts.notifyFetch || globalThis.fetch, now: opts.now, log: opts.log || console });
   mountNotify(app, { notifier, requireSuper, limiter });
-  const inr = (/** @type {number} */ x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
-  trading.onLock = (lock) => notifier.send(`🛑 Risk guard locked the day: ${lock.reason}
-New trades are refused until tomorrow; exits and cancels still work. (${BRAND.name})`, "risk");
+  const voice = notifier.voice || new Voice({ now: opts.now }); // the words of every message to the phone (server/messages.js)
+  trading.onLock = (lock) => notifier.send(voice.note({ level: "danger", title: "The risk guard locked the day", text: `${lock.reason}\nNew trades are refused until tomorrow; exits and cancels still work.`, warm: "lock" }), "risk");
+  // the trading capital the Risk Guardian last read: how big a result is, is measured against it
+  const capitalNow = () => {
+    try {
+      const d = riskGuardian.state().day;
+      return d && Number(d.capital) > 0 ? Number(d.capital) : null;
+    } catch (_) {
+      return null; // not read yet
+    }
+  };
   /** @type {AnalysisPlus} */ (analysis).onReport = (/** @type {Report} */ d) => {
     /** @type {Partial<NonNullable<Report["summary"]>>} */ const s = d.summary || {};
-    return notifier.send(`📒 Trade Analysis · ${d.date}
-Net ${inr(s.net || 0)} · profit ${inr(s.grossProfit || 0)} · loss ${inr(-(s.grossLoss || 0))} · charges ${inr(-((s.charges && s.charges.total) || 0))}
-${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null || d.score === undefined ? "—" : d.score}
-(${BRAND.name})`, "dayReport");
+    return notifier.send(voice.dayReport({ date: d.date, net: s.net || 0, profit: s.grossProfit || 0, loss: s.grossLoss || 0, charges: (s.charges && s.charges.total) || 0, trades: s.trades || 0, wins: s.wins || 0, score: d.score, capital: capitalNow() }), "dayReport");
   };
   // price alerts checked on the server every 15 s in market hours, even with no page open
   const alertWatch = opts.alertWatchService || new AlertWatch({ market, notifier, docs: store.docs, now: opts.now, log: opts.log || console });
@@ -1355,9 +1362,8 @@ ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null 
   app.get("/api/admin/market/alerts/watch", requireAdmin, (req, res) => res.json(alertWatch.status()));
   // the daily goal (target, stop, profit protection): reminders every 15 s in market hours, even with
   // no page open, to Telegram / WhatsApp when set up — reminders only, it never trades
-  trading.onDiscipline = (/** @type {Discipline} */ e) => notifier.send(`${e.level === "danger" ? "🛑" : e.level === "success" ? "🎯" : "⚠️"} ${e.title}
-${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline().note}”` : ""}
-(${BRAND.name} · a reminder — nothing was traded)`, "risk");
+  trading.onDiscipline = (/** @type {Discipline} */ e) =>
+    notifier.send(voice.note({ level: e.level, icon: e.level === "success" ? "🎯" : "", title: e.title, text: `${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline().note}”` : ""}`, warm: e.level === "success" ? "goal" : e.level === "danger" ? "lock" : "caution", note: "a reminder, nothing was traded" }), "risk");
   // the live book (trading/livebook.js): Zerodha's positions re-priced on every streamed tick — the one
   // source of the day's P&L for every screen and for the goal check below. It reaches the pages over
   // the trading stream (/api/admin/trading/stream), so a page opens no extra connection for it.
@@ -1448,8 +1454,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         if (!(r.impact === "high" || (r.impact === "medium" && hits.some((/** @type {string} */ x) => pos.has(x))))) continue;
         hits.forEach((/** @type {string} */ x) => newsSent.set(x, t));
         newsDay.n += 1;
-        const tone = r.sentiment >= 0.2 ? "🟢" : r.sentiment <= -0.2 ? "🔴" : "⚪";
-        notifier.send(`📰 ${tone} ${hits.join(", ")}${hits.some((/** @type {string} */ x) => pos.has(x)) ? " (you hold it)" : ""} — ${r.impact}-impact news\n${it.title}\n${it.sourceLabel}${it.link ? ` · ${it.link}` : ""}\n(${BRAND.name} · a news alert — nothing was traded)`, "alerts");
+        notifier.send(voice.news({ symbols: hits, held: hits.some((/** @type {string} */ x) => pos.has(x)), tone: r.sentiment, impact: r.impact, title: it.title, source: it.sourceLabel, link: it.link }), "alerts");
       }
     } catch (_) {
       /* an alert is a convenience: it never stops the feed */
@@ -1758,7 +1763,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  /** @type {{ also?: Function }} */ (notifier).also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" ? whatsapp.send(text, { kind }) : null);
+  /** @type {{ also?: Function }} */ (notifier).also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" || kind === "trades" ? whatsapp.send(text, { kind }) : null);
+  /** @type {{ alsoOn?: () => boolean }} */ (notifier).alsoOn = () => { const w = whatsapp.status(); return w.configured && w.enabled; };
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
   // NIFTY 50 and SENSEX year by year and month by month, the desk's and the AI's projections, and the
@@ -2982,7 +2988,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       feeds: rgFeeds,
       docs: store.docs,
       publish: () => live.publish("riskguardian", "guardian"),
-      notify: (/** @type {string} */ text) => notifier.send(text, "risk"),
+      notify: (/** @type {string} */ text, /** @type {Told2 | undefined} */ a) => notifier.send(a ? voice.note({ level: a.level, title: `${a.paper ? "Paper: " : ""}${a.title}`, text: a.text, warm: /you cancelled its stop/.test(a.title) ? "waived" : /day locked/.test(a.title) ? "lock" : "" }) : text, "risk"),
       mail: /** @type {(o: unknown) => unknown} */ (/** @type {unknown} */ ((/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailer.configured() ? mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject, text })) : null))),
       isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       // the week's and the month's limits are the day trader's: a holding of months sold in between is neither their loss nor their gain
@@ -3301,7 +3307,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       // a ready shot or an unprotected position: kept as a critical alert for every open page, and sent to the phone
       tell: /** @type {(a: unknown) => void} */ ((/** @type {Told} */ a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
-        if (a.phone) Promise.resolve(notifier.send(`🎯 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
+        if (a.phone) Promise.resolve(notifier.send(voice.note({ icon: a.level === "danger" ? "🛑" : "🎯", title: a.title, text: a.text, warm: a.level === "danger" ? "" : "call" }), "alerts")).catch(() => {});
       }),
       publish: () => live.publish("sniper", "state"),
       now: opts.now,
@@ -3331,7 +3337,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       exOn: (/** @type {string} */ d) => filings.exOn(d), // 28 Dec 2026: an ex-dividend opening is no overnight fall
       tell: /** @type {(a: unknown) => void} */ ((/** @type {Told} */ a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
-        if (a.phone) Promise.resolve(notifier.send(`🏭 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
+        if (a.phone) Promise.resolve(notifier.send(voice.note({ icon: "🏭", title: a.title, text: a.text, warm: "call" }), "alerts")).catch(() => {});
       }),
       publish: () => live.publish("sniper", "factory"), // read together with the sniper's board
       now: opts.now,
@@ -3341,8 +3347,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
   /** @type {{ onTrouble?: Function }} */ (chatTrade).onTrouble = (/** @type {Trouble} */ x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
-    if (!x.simulated) Promise.resolve(notifier.send(`🛑 ${x.symbol} has no stop-loss\n${x.text}\n(${BRAND.name})`, "risk")).catch(() => {});
+    if (!x.simulated) Promise.resolve(notifier.send(voice.note({ level: "danger", title: `${x.symbol} has no stop-loss`, text: x.text }), "risk")).catch(() => {});
   };
+
+  // 1 Jan 2027: the square-off and the circuit exits reach the phone too; until now only an open page was told
+  /** @type {{ onTell?: Function }} */ (chatTrade).onTell = (/** @type {Told2} */ n) => Promise.resolve(notifier.send(voice.note({ level: n.level, title: n.title, text: n.text }), "risk")).catch(() => {});
 
   // ── Every switch of trading in one list (1 Jan 2027; trading/controls.js): /vdesk shows it, and nowhere else is one switched
   const controlParts = (/** @type {Req} */ req) => /** @type {import("./trading/controls").Parts} */ ({
@@ -3861,7 +3870,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     log: opts.log || console,
     lastSession: () => supervisor.lastSession(),
     isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
-    tell: (/** @type {string} */ text) => notifier.send(`${text}\n(${BRAND.name})`, "dayReport"),
+    tell: (/** @type {string} */ text) => notifier.send(voice.say([text], { warm: /^✅ (Now r|R)eady/.test(text) ? "ready" : "" }), "dayReport"),
     checks: () => {
       const last = supervisor.lastSession();
       return [
@@ -4239,6 +4248,22 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   /** @type {{ onNotice?: Function }} */ (trading).onNotice = (/** @type {Shape6} */ n) => {
     if (n && (n.level === "danger" || n.level === "warn")) critical.add({ ...(n.kind === "no-stop" ? { id: `no-stop:${n.entry.orderId}`, kind: "no-stop" } : { kind: "notice" }), level: n.level, title: n.title, body: n.text, symbol: n.symbol });
   };
+  // what your own orders did, from here and from Kite alike, told to the phone (server/trade-notes.js); it sends nothing to Zerodha
+  const tradeNotes = new TradeNotes({
+    voice,
+    send: (/** @type {string} */ text) => notifier.send(text, "trades"),
+    wanted: () => notifier.on("trades") && notifier.reaches(),
+    trades: () => withPriority("background", () => trading.trades()),
+    rows: () => (liveBook.positions() || { net: [] }).net,
+    capital: capitalNow,
+    day: () => {
+      const v = liveBook.view();
+      return v.available && v.charges && v.charges.net !== null ? v.charges.net : null;
+    },
+    docs: store.docs,
+    now: opts.now,
+    log: opts.log || console,
+  });
   // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
   if (market.ticker && typeof market.ticker.on === "function") {
     market.ticker.on("text", (/** @type {{ type: string, data: Data }} */ m) => {
@@ -4246,6 +4271,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       const open = flight && flight.slots ? [...flight.slots.values()].find((x) => x.symbol === m.data.tradingsymbol && (!m.data.product || x.product === m.data.product)) : null;
       const a = alertForOrder(m.data, open ? open.side : "");
       if (a) critical.add(a);
+      tradeNotes.order(m.data); // your own orders, told to your phone
       sniper.noteOrder(m.data); // what a stop's fill cost against its trigger
       if (realFeedback) realFeedback.noteOrder(m.data);
     });
@@ -4260,7 +4286,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     /** @type {{ onShield?: Function }} */ (trading).onShield = (/** @type {ShieldLockNowOut} */ lock) => {
       const until = lock && lock.kind === "week" ? "until Monday" : "until tomorrow";
       critical.add({ id: `shield:${(lock && lock.kind) || "day"}:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: `The Loss Shield stopped new positions ${until}`, body: `${(lock && lock.reason) || ""} Closing what you hold still works, and each losing position is offered for closing in a popup.` });
-      return notifier.send(`🛡️ Loss Shield: ${(lock && lock.reason) || ""}\nNo new position ${until}; exits and cancels still work. (${BRAND.name})`, "risk");
+      return notifier.send(voice.note({ icon: "🛡️", title: `Loss Shield: no new position ${until}`, text: `${(lock && lock.reason) || ""}\nExits and cancels still work.`, warm: "lock" }), "risk");
     };
     const discWas = trading.onDiscipline;
     trading.onDiscipline = (/** @type {Discipline} */ e) => {
@@ -4273,7 +4299,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       if (!v) return;
       critical.add({ id: `xg:${v.id}`, kind: "exit-proposal", level: "warn", symbol: v.symbol, paper: v.mode === "paper", title: `${v.symbol}: the Exit Guard proposes closing`, body: `${(v.events && v.events[0] && v.events[0].text) || "A closing order is proposed."} Open Positions to approve or decline it.` });
       // 28 Dec 2026: a losing position offered for closing also reaches the phone, for when no page is being looked at
-      if (v.kind === "protect" && v.mode !== "paper") Promise.resolve(notifier.send(`🛡️ ${v.symbol}: close this losing position?\n${(v.reasons || []).slice(0, 2).join(" ")}\nSign in to the desk to approve or decline; nothing is sent without your press. (${BRAND.name})`, "risk")).catch(() => {});
+      if (v.kind === "protect" && v.mode !== "paper") Promise.resolve(notifier.send(voice.note({ icon: "🛡️", title: `${v.symbol}: close this losing position?`, text: `${(v.reasons || []).slice(0, 2).join(" ")}\nSign in to the desk to approve or decline; nothing is sent without your press.` }), "risk")).catch(() => {});
     });
   }
   if (typeof market.fireAlert === "function") {
@@ -4310,7 +4336,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     tell: /** @type {(x: unknown) => Promise<void>} */ (async (/** @type {OpsAlert} */ x) => {
       critical.add({ id: `ops:${x.id}:${x.at}`, kind: "ops", level: x.level, title: x.title, body: x.body, notify: !x.over });
       if (!notifier.on("ops")) return;
-      await notifier.send(`${x.over ? "✅" : "⚠️"} ${x.title}\n${x.body}\n(${BRAND.name})`, "ops");
+      await notifier.send(voice.note({ level: x.over ? "ok" : "warn", title: x.title, text: x.body, warm: x.over ? "fixed" : "" }), "ops");
       if (mailer.configured()) await mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body }));
     }),
   });
@@ -4357,7 +4383,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
     Promise.resolve()
-      .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))
+      .then(() => notifier.send(voice.note({ icon: "🔑", title: a.title, text: a.body }), "risk"))
       .catch(() => {});
   };
   // 1 Jan 2027: the rows name the stock `symbol`. It was read as Zerodha's `tradingsymbol`, so the held stocks were never warmed
@@ -4853,4 +4879,5 @@ module.exports = {
 /** @typedef {{ flags?: unknown, isTradingDay?: Function, kite?: Function, events?: unknown, steps?: unknown, alert?: Function, _positions?: (string | undefined)[] }} Warming what this file hangs on the warm start */
 /** @typedef {{ id: string, at: string, level: string, title: string, body: string, over?: boolean }} OpsAlert */
 /** @typedef {NonNullable<ReturnType<typeof import("./flight").FlightDeck.prototype.board>["positions"][number]["advice"]>} Advice */
+/** What a guard tells the phone. @typedef {{ level: string, title: string, text: string, paper?: boolean }} Told2 */
 /** @typedef {{ sizes?: () => { name: string }[] }} Sized a store that can say how big each record is */

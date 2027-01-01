@@ -65,17 +65,17 @@
 .adm .tm .an.dk4 > :is(.an__desk, .an__grid, .an-empty, .an__disc) {
   grid-column: 1 / -1;
 }
-.adm .tm .wb.wb > .mk {
+.adm .tm :is(.wb.wb, .nw.nw) > .mk {
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
 }
-.adm .tm .wb.wb .mk__panel {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__panel {
   padding-top: 14px;
 }
-.adm .tm .wb.wb .mk__row {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -85,14 +85,14 @@
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
-.adm .tm .wb.wb .mk__chips {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 0;
   margin: 0;
   padding: 0;
 }
-.adm .tm .wb.wb :is(.mk__chip, .mk__tide) {
+.adm .tm :is(.wb.wb, .nw.nw) :is(.mk__chip, .mk__tide) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -104,27 +104,27 @@
   border-radius: 0;
   background: none;
 }
-.adm .tm .wb.wb .mk__chip > span,
-.adm .tm .wb.wb .mk__tide > small {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__chip > span,
+.adm .tm :is(.wb.wb, .nw.nw) .mk__tide > small {
   color: var(--ink-3);
   font-size: var(--t-small);
 }
-.adm .tm .wb.wb .mk__chip > b,
-.adm .tm .wb.wb .mk__tide > b {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__chip > b,
+.adm .tm :is(.wb.wb, .nw.nw) .mk__tide > b {
   font-size: var(--t-mid);
   font-weight: 600;
 }
-.adm .tm .wb.wb .mk__chip > em {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__chip > em {
   font-size: var(--t-small);
   font-style: normal;
 }
-.adm .tm .wb.wb .mk__row > button {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__row > button {
   margin-left: 10px;
 }
-.adm .tm .wb.wb .mk__row > button:last-child {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__row > button:last-child {
   margin-left: auto;
 }
-.adm .tm .wb.wb .mk__row > .gm-chip {
+.adm .tm :is(.wb.wb, .nw.nw) .mk__row > .gm-chip {
   margin-right: 10px;
   display: flex;
   flex-wrap: wrap;
@@ -723,7 +723,7 @@
 }
 
 @media (max-width: 1279.98px) {
-  .adm .tm .wb.wb :is(.mk__chip, .mk__tide) {
+  .adm .tm :is(.wb.wb, .nw.nw) :is(.mk__chip, .mk__tide) {
     padding: 2px 9px;
   }
 }
@@ -744,23 +744,20 @@
     order: 1;
     scroll-margin-top: calc(var(--tm-top) + 8px);
   }
-  .adm .tm .an.dk4 .an__grid #dk-board {
-    order: 3;
-  }
 }
 /* a tablet's watch list: three to a row at most, so a price always fits its box */
 @media (max-width: 760px) {
   /* the market's line: two to a row, a figure and its change each (the change in points and the bars are for wider screens) */
-  .adm .tm .wb.wb .mk__row {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: 2px 0;
   }
-  .adm .tm .wb.wb .mk__row :is(.mkv-tide, .mkv-move, .mk__pts) {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__row :is(.mkv-tide, .mkv-move, .mk__pts) {
     display: none;
   }
-  .adm .tm .wb.wb .mk__row > .gm-chip {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__row > .gm-chip {
     justify-self: start;
     margin: 0;
     padding: 4px 8px;
@@ -771,14 +768,14 @@
   .adm .tm.tm--bnav .an.dk4 > .an__desk.is-fine {
     display: none;
   }
-  .adm .tm .wb.wb .mk__chips {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__chips {
     display: contents;
   }
-  .adm .tm .wb.wb :is(.mk__chip, .mk__tide) {
+  .adm .tm :is(.wb.wb, .nw.nw) :is(.mk__chip, .mk__tide) {
     padding: 2px 8px 2px 0;
     border-right: 0;
   }
-  .adm .tm .wb.wb .mk__row > button:last-child {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__row > button:last-child {
     margin: 0;
     justify-self: end;
   }
@@ -1163,8 +1160,4 @@
 }
 .adm .tm .an.dk4 .an__grid.an__grid--one > div:first-child {
   position: static;
-}
-.adm .tm .an.dk4 .an__grid.an__grid--one > #dk-board {
-  order: 3;
-  min-width: 0;
 }

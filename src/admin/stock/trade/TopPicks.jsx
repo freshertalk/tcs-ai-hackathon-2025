@@ -11,7 +11,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
-import { adminPath } from "../../paths";
 import { inr, isNum, pct, when } from "../analyzer/format";
 import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import { everyVisible } from "../../visible";
@@ -485,11 +484,6 @@ export function RsiWatch({ onOpen }) {
             14-day RSI of 15 or less, or 80 or more · traded ₹100 crore a day or more (20-day average) · today&rsquo;s live price as the newest bar
             {r && r.available ? ` · ${r.considered} stocks read · updated ${when(r.at)}` : ""}
           </p>
-        </div>
-        <div className="t10-h__c">
-          <a className="adm-btn adm-btn--ghost adm-btn--sm" href={`${adminPath("/stock-report")}?view=screener`}>
-            Other RSI searches
-          </a>
         </div>
       </header>
       {err && <p className="adm-alert">{err}</p>}

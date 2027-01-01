@@ -468,45 +468,52 @@
 .adm.adm .wk-bar .wk-tabs button {
   flex: none;
 }
-/* what a page is for: on a phone behind the "i" beside its name, so the page starts with its figures */
-.wk-about {
+/* what a page is for stands behind the "i" beside its name, at every width (1 Jan 2027): the page starts with its figures */
+.adm .wk-head .wk-head__titles :is(h1, h2, h3):has(.wk-about) {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.adm .wk-about {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.adm .wk-about span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.adm .wk-about:hover span,
+.adm .wk-about[aria-expanded="true"] span {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.adm.adm.adm .wk-head .wk-head__titles:not([data-open]) :is(h1, h2, h3):has(.wk-about) ~ p {
   display: none;
 }
 @media (max-width: 760px) {
-  .adm .wk-head .wk-head__titles :is(h1, h2, h3):has(.wk-about) {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
   .adm .wk-about {
-    display: inline-grid;
-    place-items: center;
     width: 40px;
     height: 40px;
     margin: -8px 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--ink-3);
-    cursor: pointer;
   }
   .adm .wk-about span {
-    display: grid;
-    place-items: center;
     width: 20px;
     height: 20px;
-    border: 1px solid var(--line-2);
-    border-radius: 50%;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1;
-  }
-  .adm .wk-about[aria-expanded="true"] span {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .adm.adm.adm .wk-head .wk-head__titles:not([data-open]) :is(h1, h2, h3):has(.wk-about) ~ p {
-    display: none;
   }
   /* the figures: three even columns, the clock and refresh on a slim line of their own */
   .adm.adm .wk-bar__row {
@@ -736,7 +743,8 @@
     white-space: normal;
   }
 }
-/* the Desk on a phone: the stock, its price, Buy and Sell docked above the bottom bar, the plan's three prices over them */
+/* the Desk on a phone: the stock, its price, Buy and Sell docked above the bottom bar; while a trade
+   plan stands on the page, its state is one line over them (the prices themselves are in the plan) */
 .sv__dock,
 .sv__dockplan {
   display: none;
@@ -790,36 +798,20 @@
   .adm.adm .tm.tm--bnav:has(.sv__trade .tr-bs) {
     padding-bottom: calc(var(--tm-bnav, 54px) + 100px);
   }
-  .adm.adm .tm.tm--bnav .an.dk4 .sv__trade:has(.tr-bs):has(.sv__dockplan) {
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-top: 0;
-  }
+  /* the plan is one press away; its prices are in the trade plan only (1 Jan 2027) */
   .adm.adm .tm.tm--bnav .an.dk4 .sv__trade:has(.tr-bs) .sv__dockplan {
-    display: flex;
-    flex: 1 0 100%;
-    gap: 0 5px;
+    display: inline-flex;
     align-items: center;
     min-height: 44px;
     padding: 0;
     border: 0;
     background: none;
-    color: var(--ink-2);
+    color: var(--accent);
     font-size: var(--t-small);
     white-space: nowrap;
   }
-  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b {
-    margin-right: auto;
-    color: var(--ink);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b.is-down {
-    color: var(--down);
-  }
-  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b.is-up {
-    margin-right: 0;
-    color: var(--up);
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__trade:has(.tr-bs) .sv__dockplan.is-watch {
+    color: var(--ink-2);
   }
 }
 /* a finger (31 Dec 2026): a small control keeps its compact look and answers in 44 pixels around it, the size phones ask for */
@@ -845,7 +837,7 @@
   }
 }
 /* a page's one paragraph uses the page's width, up to a comfortable line */
-.adm.adm :is(.vp-head__txt, .rx-empty, .fb-empty, .lo-start) > p,
+.adm.adm :is(.vp-head__txt, .rx-empty, .lo-start) > p,
 .adm.adm .ais .ais-lead {
   max-width: 118ch;
 }
@@ -974,7 +966,7 @@
     order: 0;
     min-width: 0;
   }
-  .adm .tm .wb.wb .mk__row > .mk__chips {
+  .adm .tm :is(.wb.wb, .nw.nw) .mk__row > .mk__chips {
     order: 5;
   }
   .adm .tm .an.dk4 .sv__head > .sv__ticker.sv__ticker {

@@ -10,7 +10,7 @@ import { useTopics } from "../../live";
 import { useAuth } from "../../auth";
 import { Alert, Loading } from "../../ui";
 import { Fan, MonthBars, PairBars, SeasonalPath, YearBars, dayLabel, lvl, pct, pts } from "./IndexCharts";
-import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
+import { PageBar, PagePart, usePageTab } from "../../ux/PageKit";
 import City3D from "../../motion/City3D";
 import "./indices.css";
 
@@ -1054,6 +1054,7 @@ function Compare({ c, unit }) {
 }
 
 /* ------------------------------------------------------------------------------ page */
+/** A section of the Calendar (1 Jan 2027; it was a page of its own): the same seasons, read in the dates of one index. */
 export default function Indices() {
   const { user } = useAuth() || {};
   const isOwner = Boolean(user && user.role === "superadmin");
@@ -1161,24 +1162,20 @@ export default function Indices() {
 
   return (
     <div className="ix">
-      <PageHead
-        title="Indices — NIFTY 50 and SENSEX, month by month"
-        text={head || "Every month and every year: the move in points and percent, how each calendar month behaves, the patterns traders watch, and projections for this month and this year — kept beside what actually happened."}
-      >
-        <div className="ix-head__c">
-          <Seg value={tab} onChange={setTab} options={TABS} label="Index" />
-          <Seg
-            value={unit}
-            onChange={setUnit}
-            options={[
-              { id: "pct", label: "%" },
-              { id: "pts", label: "Points" },
-            ]}
-            label="Show moves in"
-          />
-        </div>
-      </PageHead>
+      <div className="ix-head__c">
+        <Seg value={tab} onChange={setTab} options={TABS} label="Index" />
+        <Seg
+          value={unit}
+          onChange={setUnit}
+          options={[
+            { id: "pct", label: "%" },
+            { id: "pts", label: "Points" },
+          ]}
+          label="Show moves in"
+        />
+      </div>
       <PageBar
+        flat
         label={shown.label}
         labelTitle="Index"
         kpis={kpis}
@@ -1191,6 +1188,7 @@ export default function Indices() {
         refreshTip="Read the latest daily candles from Zerodha now (they are also topped up by themselves)."
         tabsLabel="Sections of the index"
       />
+      {head && <p className="ix-dim">{head}</p>}
       {err && <Alert>{err}</Alert>}
       {msg && <p className="adm-alert adm-alert--info">{msg}</p>}
       {tab === "compare" ? (

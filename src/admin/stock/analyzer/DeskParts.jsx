@@ -5,7 +5,8 @@
 // hidden its readings wait (ux/partGate.js).
 //
 // On a wider screen the call, the plan, the chart and the levels are always there; what stood under them, four screens long, is
-// four parts behind one row: the verdict with the day and the news, the AI, the technicals, the market.
+// four parts behind one row: the verdict with the day, the AI, the technicals, and the two slower horizons. 1 Jan 2027: the news stands
+// with the plan, and the market, the radar and the followed stocks are on the Now page.
 import React, { createContext, useCallback, useContext, useMemo, useRef } from "react";
 import { PagePart, usePageTab } from "../../ux/PageKit";
 import { PHONE, useMedia } from "../terminal/useMedia";
@@ -14,15 +15,15 @@ const DESK_PARTS = [
   { id: "plan", label: "Plan" },
   { id: "chart", label: "Chart" },
   { id: "levels", label: "Levels" },
-  { id: "news", label: "News" },
+  { id: "ai", label: "AI" },
+  { id: "long", label: "Swing" },
   { id: "more", label: "Details" },
-  { id: "market", label: "Market" },
 ];
 const LOW_PARTS = [
-  { id: "levels", label: "Verdict & news" },
-  { id: "news", label: "AI" },
+  { id: "levels", label: "Verdict" },
+  { id: "ai", label: "AI" },
   { id: "more", label: "Technicals" },
-  { id: "market", label: "Market" },
+  { id: "long", label: "Swing & long term" },
 ];
 const IDS = DESK_PARTS.map((p) => p.id);
 const LOW_IDS = LOW_PARTS.map((p) => p.id);

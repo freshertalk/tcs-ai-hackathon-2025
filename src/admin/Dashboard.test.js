@@ -44,7 +44,7 @@ test("the Stock Report is the main way in, with a direct link to each workspace"
   expect(main.getAttribute("target")).toBe("_blank");
   await go("Workspaces");
   const linkOf = (text) => screen.getAllByText(text).map((el) => el.closest("a")).find(Boolean);
-  expect(linkOf("Advisor").getAttribute("href")).toBe("/vdesk/stock-report?view=advisor");
+  expect(linkOf("Record").getAttribute("href")).toBe("/vdesk/stock-report?view=record");
   expect(linkOf("Positions").getAttribute("href")).toBe("/vdesk/stock-report?view=account");
 });
 
@@ -54,7 +54,7 @@ test("an admin who is not the owner does not get the account workspaces", async 
   await go("Workspaces");
   expect(screen.queryByText("Positions")).toBeNull();
   expect(screen.queryByText("Journal")).toBeNull();
-  expect(screen.getAllByText("Advisor").some((el) => el.closest("a"))).toBe(true);
+  expect(screen.getAllByText("Record").some((el) => el.closest("a"))).toBe(true);
 });
 
 test("13 Dec 2026 · Social Media, TradeAI, Paper trading and the Market Academy are entries of the workspaces list, each in a new tab", async () => {
@@ -151,25 +151,29 @@ test("30 Dec 2026 · the page is in parts: it opens on Today, and a part is read
   const { unmount } = render(page("superadmin"));
   await settle();
   const tabs = () => screen.getAllByRole("tab").filter((t) => t.closest(".hm-tabs")).map((b) => [b.textContent, b.getAttribute("aria-selected")]);
-  expect(tabs()).toEqual([["Today", "true"], ["Ideas", "false"], ["Account", "false"], ["Market", "false"], ["Workspaces", "false"], ["Settings", "false"]]);
+  expect(tabs()).toEqual([["Today", "true"], ["Workspaces", "false"], ["Settings", "false"]]);
   const hm = document.querySelector(".hm.hm--kite");
   // the greeting, Zerodha and the tabs are the top of the page; nothing is drawn above them
   expect(hm.firstElementChild.classList.contains("hm-top")).toBe(true);
-  expect([...hm.querySelectorAll('[data-part="today"] .fs > [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
-  expect(hm.querySelector('[data-part="market"]').childElementCount).toBe(0);
-  await go("Account");
-  expect([...hm.querySelectorAll('[data-part="account"] [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(expect.arrayContaining(["account", "days", "day-by-day"]));
+  expect([...hm.querySelectorAll('[data-part="today"] .fs > [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(["cockpit", "open-positions", "indices", "in-play", "summary"]);
+  expect(hm.querySelector('[data-part="settings"]').childElementCount).toBe(0);
+  // what the terminal has a page for is there only (1 Jan 2027): here it is a line with the way to it
+  for (const id of ["account", "days", "day-by-day", "analytics", "bench", "ideas"]) expect(hm.querySelector(`[data-fold="${id}"]`)).toBeNull();
+  expect([...hm.querySelectorAll(".hs-links a")].map((a) => a.textContent)).toEqual(["Stocks of the Day", "Ten at 8 AM", "Top 10", "Positions & orders", "Trading days", "Before you trade, charts & AI briefing", "Trade setup"]);
   // the arrows move along the row
-  fireEvent.keyDown(screen.getByRole("tab", { name: "Account" }), { key: "ArrowRight" });
-  expect(screen.getByRole("tab", { name: "Market" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(screen.getByRole("tab", { name: "Today" }), { key: "ArrowRight" });
+  await settle();
+  expect(screen.getByRole("tab", { name: "Workspaces" }).getAttribute("aria-selected")).toBe("true");
   // at the very foot of every part, the owner's disclaimer (5 Dec 2026): always shown, never folded, in no tab
   expect(hm.lastElementChild.classList.contains("hm-legal")).toBe(true);
-  // the tab is kept for the visit; an admin with no account here has no Account tab
+  // the tab is kept for the visit; an admin with no account here has no account line
   unmount();
   render(page("admin"));
   await settle();
-  expect(tabs().map(([t]) => t)).toEqual(["Today", "Ideas", "Market", "Workspaces", "Settings"]);
-  expect(tabs().find(([, on]) => on === "true")[0]).toBe("Market");
+  expect(tabs().map(([t]) => t)).toEqual(["Today", "Workspaces", "Settings"]);
+  expect(tabs().find(([, on]) => on === "true")[0]).toBe("Workspaces");
+  await go("Today");
+  expect(document.querySelector(".hs-row--account")).toBeNull();
 });
 
 test("the foot of /vdesk carries the owner's disclaimer, word for word, for every role", async () => {

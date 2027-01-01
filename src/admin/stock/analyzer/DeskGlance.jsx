@@ -136,7 +136,7 @@ function CallStrip({ day, next, ready, onVerdict }) {
           ))}
         </dl>
       )}
-      <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, three horizons and every level.">
+      <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, the movement and every level.">
         Full verdict
       </button>
     </section>
@@ -151,10 +151,11 @@ function CallStrip({ day, next, ready, onVerdict }) {
  * @param price    the price on screen; prevClose, high, low: the day's
  * @param setupsOn the setups that have triggered
  * @param onTab    (tabId) => open one of the analysis tabs
+ * @param planned   the side the trade plan under the call already states ("long" | "short" | "")
  * @param onVerdict () => show the whole desk verdict
  * @param morning  the morning call (MorningCall.jsx useMorning): it leads from the evening before to 9:45 AM, then says how it did
  */
-export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all", levels = true }) {
+export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all", levels = true, planned = "" }) {
   // `levels` (27 Dec 2026): false where the Desk shows Key levels in one view above the chart (KeyLevels.jsx) — the
   // figures then do not repeat them; nor, since 30 Dec 2026, the six readings that view shows (RSI, VWAP, ATR, book, circuits)
   // `parts` (15 Dec 2026, the Desk in intraday order): "call" = only the live call's strip (it leads the decision row above
@@ -204,7 +205,7 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
       {morning && morning.show && <MorningStrip m={morning} day={day} />}
       {/* 29 Dec 2026: one clear picture (both sides, the readings, the odds) in place of the call's strip; the strip stays for made-up prices */}
       {morning && morning.show && morning.stage === "opening" ? null : ok && v.picture ? (
-        <Picture picture={v.picture} onVerdict={onVerdict} />
+        <Picture picture={v.picture} onVerdict={onVerdict} planned={planned} />
       ) : (
         <CallStrip day={day} next={ok ? v.intraday : null} ready={ok} onVerdict={onVerdict} />
       )}

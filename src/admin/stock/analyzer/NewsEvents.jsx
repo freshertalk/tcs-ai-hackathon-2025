@@ -84,7 +84,7 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
 
   if (!d) {
     return (
-      <section className="an-card nw" aria-label="News and events">
+      <section className="an-card nwe" aria-label="News and events">
         <div className="nw__head">
           <h3>News &amp; events</h3>
         </div>
@@ -101,7 +101,7 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
   const off = (d.connected || []).filter((c) => !c.on);
 
   return (
-    <section className="an-card nw" aria-label="News and events">
+    <section className="an-card nwe" aria-label="News and events">
       <div className="nw__head">
         <h3>News &amp; events</h3>
         {st.ready && (

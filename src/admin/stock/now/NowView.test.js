@@ -7,8 +7,13 @@ let mockBook = null;
 jest.mock("../../api", () => ({ api: jest.fn(), peek: jest.fn(() => null) }));
 jest.mock("../../visible", () => ({ everyVisible: jest.fn(() => () => {}) }));
 jest.mock("../../live", () => ({ useLive: () => mockConn }));
-jest.mock("../analyzer/liveTicks", () => ({ useLiveTicks: () => mockTicks }));
+jest.mock("../analyzer/liveTicks", () => ({ TickContext: require("react").createContext(null), useTick: () => null, useLiveTicks: () => ({ store: null, ...mockTicks }) }));
 jest.mock("../trade/liveBook", () => ({ useLiveBook: () => mockBook }));
+// the page's larger parts have tests of their own: here only where they stand
+jest.mock("../analyzer/MarketStrip", () => () => <div data-testid="strip" />);
+jest.mock("../analyzer/DayBoard", () => () => <div data-testid="day" />);
+jest.mock("../autopilot/AutopilotPanel", () => () => <div data-testid="autopilot" />);
+jest.mock("../../home/TrustBoard", () => ({ TrustLine: () => <div data-testid="trust" /> }));
 // eslint-disable-next-line import/first
 import { api } from "../../api";
 // eslint-disable-next-line import/first
@@ -47,28 +52,35 @@ beforeEach(() => {
   mockConn = { status: "live" };
   mockTicks = { state: "live", slow: {} };
   mockBook = null;
+  window.sessionStorage.clear();
 });
+/** The page's own answer at its address; the market's status, the forecasts and the quotes at theirs. */
+const serve = (now, { status = { mode: "kite", marketHours: true, watchlist: [] }, casts = {}, more = () => null } = {}) =>
+  api.mockImplementation((url) => Promise.resolve(more(url) || (url === "/api/admin/market/now" ? now : url === "/api/admin/market/status" ? status : url === "/api/admin/market/bestcast" ? casts : {})));
+const bar = () => document.querySelector(".nw").textContent;
 
 test("one page: the market, the board with every followed stock's calls (strongest proven lean first), the checks, the AI and the systems", async () => {
-  api.mockResolvedValue(board());
+  const fc = { h15: { price: 1428.4, pct: -0.29, low: 1420, high: 1437, lean: "down", tier: "clear", pUp: 0.41 }, h5: null };
+  serve(board(), { casts: { asOf: "2026-11-20T05:41:00.000Z", record: null, rows: [{ symbol: "RELIANCE", available: true, price: 1432.5, ...fc }, { symbol: "OPENED", available: true, price: 88.5, h15: { ...fc.h15, price: 88.9 }, h5: null }] } });
   const onOpen = jest.fn();
   render(<NowView onOpen={onOpen} />);
   await waitFor(() => expect(screen.getByText("The board")).toBeTruthy());
   // it is re-read the moment the server says any of it changed
   expect(everyVisible.mock.calls[0][2].topics).toEqual(expect.arrayContaining(["evidence", "horizon", "market", "automation", "trading"]));
   expect(document.querySelector(".nw-conn")).toBeNull(); // live is said once, by the strip's clock; a broken connection gets its own words
-  // the market
-  const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
-  expect(screen.getByText("NIFTY tide").closest("div").textContent).toMatch(/Falling · −0\.60%/); // in the bar, once
-  expect(tiles[0]).toMatch(/India VIX15\.20\+6\.50% today/);
-  expect(tiles[1]).toMatch(/GIFT NIFTY−0\.95%−0\.35% vs NIFTY/);
-  expect(tiles[2]).toMatch(/Sectors1 up · 8 downbest IT \+0\.30%/);
-  // the checks so far, the AI; the board's count is in the bar and on its filters
-  expect(tiles[3]).toMatch(/Checked, 15 min60% of 40forecaster 55% of 120/);
-  expect(tiles[4]).toMatch(/AI reads today3 of 40right 58% of 12 checked/);
+  // the market is the strip alone: no second set of large cards says India VIX, GIFT NIFTY and the sectors again (1 Jan 2027)
+  await waitFor(() => expect(screen.getByTestId("strip")).toBeTruthy());
+  expect(document.querySelector(".nw-tile")).toBeNull();
+  expect(screen.getByTestId("day")).toBeTruthy();
+  // the checks so far and the AI, in the bar; the board's count is on its filters
+  expect(bar()).toMatch(/Calls right, 15 min60% of 40/);
+  expect(bar()).toMatch(/AI reads today3 of 40/);
   // the board: the proven lean first, then the unproven one, then no lean, and last what could not be read
   const rows = [...document.querySelectorAll(".nw-table tbody tr")];
-  expect(rows.map((r) => r.querySelector(".nw-sym").textContent)).toEqual(["RELIANCE", "TCS", "INFY", "NOSUCH"]);
+  expect(rows.map((r) => r.querySelector(".nw-sym").textContent)).toEqual(["RELIANCE", "TCS", "INFY", "NOSUCH", "OPENED"]);
+  // the forecast price stands beside the evidence's lean; a stock opened a while ago is listed with its forecast too
+  expect(rows[0].querySelector('[data-label="15 min"]').textContent).toBe("₹1,428.40−0.29%₹1,420.00 – ₹1,437.00▽ DOWN 49%proven");
+  expect(rows[4].querySelector('[data-label="15 min"] .nm-cell b').textContent).toBe("₹88.90");
   const rel = rows[0];
   expect(rel.querySelector(".nw-lean--down.is-proven").textContent).toBe("▽ DOWN 49%proven");
   expect(rel.querySelector(".nw-split").textContent).toBe("26");
@@ -91,7 +103,10 @@ test("one page: the market, the board with every followed stock's calls (stronge
   fireEvent.click(screen.getByText("Early calls 1"));
   expect([...document.querySelectorAll(".nw-table tbody .nw-sym")].map((x) => x.textContent)).toEqual(["RELIANCE"]);
   // the systems, each with its state in a word
-  expect(document.querySelector(".nw-card h3 small").textContent).toBe("strongest proven leans first");
+  expect(document.querySelector(".nw-card h3 small").textContent).toMatch(/^strongest proven leans first · forecasts made on every 5-minute bar/);
+  expect(document.querySelector(".nw-sys")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: /Automatic systems/ }));
+  expect(screen.getByTestId("autopilot")).toBeTruthy();
   const sys = [...document.querySelectorAll(".nw-sys li")];
   expect(sys.map((x) => x.querySelector(".nw-sys__state").textContent)).toEqual(["Needs Zerodha", "On", "Learning"]); // what needs you first, the rest one press away
   expect(screen.getByText(/1 of 3 running/)).toBeTruthy();
@@ -101,7 +116,7 @@ test("one page: the market, the board with every followed stock's calls (stronge
 test("prices come from the tick stream the moment they move; your positions carry the evidence for their next 15 minutes", async () => {
   mockTicks = { state: "live", slow: { RELIANCE: { last: 1436, prevClose: 1440 } } };
   mockBook = { available: true, positions: [{ symbol: "RELIANCE", exchange: "NSE", product: "MIS", quantity: 50, average: 1430, last: 1436, pnl: 300 }, { symbol: "NIFTY26NOVFUT", exchange: "NFO", product: "NRML", quantity: 75, average: 24000, last: 24010, pnl: 750 }, { symbol: "TCS", exchange: "NSE", product: "MIS", quantity: 0, average: 0, last: 3900, pnl: 120 }] };
-  api.mockImplementation((url) => (url.startsWith("/api/admin/market/evidence/positions") ? Promise.resolve({ rows: [{ symbol: "RELIANCE", side: "long", available: true, lean: "down", p: 0.49, proven: true, against: true, text: "The evidence leans DOWN…", up: 2, down: 6 }] }) : Promise.resolve(board())));
+  serve(board(), { more: (url) => (url.startsWith("/api/admin/market/evidence/positions") ? ({ rows: [{ symbol: "RELIANCE", side: "long", available: true, lean: "down", p: 0.49, proven: true, against: true, text: "The evidence leans DOWN…", up: 2, down: 6 }] }) : null) });
   render(<NowView />);
   await waitFor(() => expect(document.querySelector(".ev-pos--against")).toBeTruthy());
   // only the open NSE cash position is listed, with what the evidence says about it
@@ -116,19 +131,19 @@ test("prices come from the tick stream the moment they move; your positions carr
 
 test("it says plainly what is not there yet: no model, no market, a lost connection, no followed stock", async () => {
   mockConn = { status: "offline" };
-  api.mockResolvedValue(board({ trained: false, rows: [], market: { available: false, reason: "Zerodha is not connected." }, liveCalls: { 1: { n: 0, ok: 0 }, 3: { n: 0, ok: 0 } }, checks: { forecaster: null, early: null }, ai: { mode: "off", usedToday: 0, perDay: 40, record: { n: 0 } } }));
+  serve(board({ trained: false, rows: [], market: { available: false, reason: "Zerodha is not connected." }, liveCalls: { 1: { n: 0, ok: 0 }, 3: { n: 0, ok: 0 } }, checks: { forecaster: null, early: null }, ai: { mode: "off", usedToday: 0, perDay: 40, record: { n: 0 } } }), { status: { mode: "none", marketHours: false, watchlist: [] } });
   render(<NowView />);
   await waitFor(() => expect(screen.getByText("The board")).toBeTruthy());
   expect(document.querySelector(".nw-conn.is-offline").textContent).toMatch(/Offline — showing the last reading/);
-  expect(document.querySelector(".nw-tile--wide").textContent).toMatch(/The marketNot readZerodha is not connected\./);
+  expect(screen.getByText(/The market is not read: Zerodha is not connected\./)).toBeTruthy();
+  expect(screen.queryByTestId("strip")).toBeNull();
   expect(screen.getByText(/The evidence desk has not learned yet/)).toBeTruthy();
   // offline, it does not call itself live
   expect(screen.getByText(/The evidence desk has not learned yet/).textContent).toMatch(/showing its last reading/);
   expect(screen.getByText(/The evidence desk has not learned yet/).textContent).not.toMatch(/live now/);
   expect(screen.getByText(/No stock is followed yet/)).toBeTruthy();
-  const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
-  expect(tiles.some((t) => /Checked, 15 minnone yetno forecast checked yet/.test(t))).toBe(true);
-  expect(tiles.some((t) => /AI reads today0 of 40switched off/.test(t))).toBe(true);
+  expect(bar()).toMatch(/Calls right, 15 minnone checked yet/);
+  expect(bar()).toMatch(/AI reads todayswitched off/);
   expect(document.querySelector(".nw-pos")).toBeNull();
   // positions that could not be read are not "none"
   expect(document.body.textContent).toMatch(/Open positionsnot read/);

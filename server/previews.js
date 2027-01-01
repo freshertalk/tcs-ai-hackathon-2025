@@ -45,7 +45,7 @@ const PAGES = {
 };
 
 // the desk's workspaces (/vdesk/stock-report?view=…), as the terminal names them
-/** @type {Record<string, string>} */ const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
+/** @type {Record<string, string>} */ const VIEW_PAGE = { record: "stockReport", analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
 /** @type {Record<string, string>} */ const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins" };
 const SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 

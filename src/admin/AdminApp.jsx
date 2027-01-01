@@ -46,7 +46,9 @@ import CriticalAlerts from "./ux/CriticalAlerts";
 import { PrivacyMasker } from "./privacy";
 import ButtonIcons from "./ux/ButtonIcons";
 import BackToTop from "./ux/BackToTop";
+import { motionOn } from "./motion/engine";
 import { slideTabs } from "./motion/flow";
+import { softScroll } from "../softScroll";
 
 import "./admin.css";
 import "./hub.css";
@@ -278,6 +280,8 @@ export default function AdminApp() {
   // once signed in and the first screen is up: the other pages are fetched quietly, one after another (not on 2G or
   // when the device asks to save data), so opening one later is instant
   const signedIn = Boolean(value.user);
+  // a turn of the wheel glides to rest (src/softScroll.js): shorter than on the public page, a figure further down must not be waited for
+  useEffect(() => softScroll({ tau: 200, on: () => motionOn() }), []);
   useEffect(() => slideTabs(), []); // the line under a chosen tab slides to it (motion/flow.js)
   useEffect(() => (signedIn ? preloadQuietly(BACKGROUND) : undefined), [signedIn]);
 

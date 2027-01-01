@@ -8,8 +8,9 @@ import { api } from "./api";
 import { Alert } from "./ui";
 
 const KIND_TEXT = [
+  ["trades", "Your own orders, from DrishtiAI and from Kite: filled, refused, the stop placed, profit locked in, closed with its profit or loss"],
   ["alerts", "Price alerts"],
-  ["risk", "Risk guard locks the day"],
+  ["risk", "The guards: day locked, a daily goal or limit, a position without a stop, an exit before a circuit or the square-off"],
   ["dayReport", "The 3:45 PM day report"],
   ["ops", "The desk needs you: login missing, prices stopped, a save or backup failed"],
   ["stops", "An open position comes close to its stop"],

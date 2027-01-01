@@ -1,7 +1,6 @@
 // The Stock Report as one trading terminal: a top bar with the state of everything, and
 // one workspace at a time beneath it — the Desk (watchlist, chart, live call, order book,
-// co-pilot, with your positions docked along the bottom), the Advisor (measured odds for
-// the whole watchlist), Positions & orders, Journal, Research, Screener, Debrief and
+// co-pilot, with your positions docked along the bottom), Now, Positions & orders, Journal, Research, Screener, Record, Debrief and
 // Calendar. Keyboard: / search, B / S buy or sell the open stock, 1–9 workspaces, D dock,
 // T theme, ? the list.
 //
@@ -35,6 +34,7 @@ import Palette from "./terminal/Palette";
 import { AlertsProvider } from "./terminal/AlertsContext";
 import BottomNav from "./terminal/BottomNav";
 import PageJumps from "./terminal/PageJumps";
+import { movedTo } from "./moved";
 import { arrangeViews, usePrefs } from "../prefs";
 import { BOTTOM_NAV, useMedia } from "./terminal/useMedia";
 import "./terminal/terminal.css";
@@ -46,7 +46,6 @@ const Analyzer = lazyPage(() => import("./analyzer/Analyzer"), { name: "Analyzer
 const Screener = lazyPage(() => import("./analyzer/Screener"), { name: "Screener" });
 const Paper = lazyPage(() => import("./paper/Paper"), { name: "Paper" });
 const TradeAnalysis = lazyPage(() => import("./analysis/TradeAnalysis"), { name: "TradeAnalysis" });
-const Indices = lazyPage(() => import("./indices/Indices"), { name: "Indices" });
 // the trading chapters are named here too, so the bundler gives them a file of their own and both arrive side by side (28 Dec 2026)
 const Document = lazyPage(() => Promise.all([import("./docs/Document"), import("./docs/content/trading")]).then(([page]) => page), { name: "Document" });
 const AiEngine = lazyPage(() => import("./engine/AiEngine"), { name: "AiEngine" });
@@ -55,8 +54,8 @@ const Vinaypedia = lazyPage(() => import("./learning/Vinaypedia"), { name: "Vina
 const Account = lazyPage(() => import("./trade/Account"), { name: "Account" });
 const Research = lazyPage(() => import("./trade/Research"), { name: "Research" });
 const Journal = lazyPage(() => import("./trade/Journal"), { name: "Journal" });
-const Advisor = lazyPage(() => import("./advisor/Advisor"), { name: "Advisor" });
 const NowView = lazyPage(() => import("./now/NowView"), { name: "NowView" });
+const RecordView = lazyPage(() => import("./record/RecordView"), { name: "RecordView" });
 const TradeSetup = lazyPage(() => import("./setup/TradeSetup"), { name: "TradeSetup" });
 const CalendarView = lazyPage(() => import("./CalendarView"), { name: "CalendarView" });
 /**
@@ -65,7 +64,7 @@ const CalendarView = lazyPage(() => import("./CalendarView"), { name: "CalendarV
  * pages: they are fetched when opened, so a trading session no longer downloads them.
  */
 export function preloadWorkspaces() {
-  const order = [Analyzer, WatchlistPage, Account, Journal, Research, Advisor, NowView, TradeSetup, Screener, Indices, CalendarView, Debrief, TradeAnalysis, Paper];
+  const order = [Analyzer, WatchlistPage, Account, Journal, Research, NowView, TradeSetup, Screener, CalendarView, Debrief, RecordView, TradeAnalysis, Paper];
   return order.reduce((p, page) => p.then(() => page.preload()), Promise.resolve());
 }
 
@@ -79,15 +78,15 @@ const VIEWS = [
   { id: "account", group: "Trade", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, your limits and the AI coach." },
   { id: "now", group: "Trade", label: "Now", tip: "The command screen: every followed stock with its price as it ticks and its calls for 5 and 15 minutes, your positions with the evidence for or against them, the market, the checks so far and what every automatic system is doing — all live, on one page." },
   { id: "setup", group: "Prepare", label: "Trade setup", tip: "The morning's fifteen readings, kept current by the desk itself: NIFTY and BANKNIFTY key levels, their call and put writing, FII/DII flows, PCR, India VIX, every F&O stock's futures build-up (long build-up, short build-up, short covering, long unwinding), high delivery and the F&O ban — with the setup lean and its record. No AI, no refresh." },
-  { id: "research", group: "Prepare", label: "Research", tip: "Pre-market and post-market research for your watchlist." },
-  { id: "screener", group: "Prepare", label: "Screener", tip: "Any NSE index — NIFTY 50, BANK, NEXT 50, broad and sector indices: top gainers and losers, RSI, VWAP, volume and the 52-week range, live; RSI search over the Nifty 500." },
-  { id: "advisor", group: "Prepare", label: "Advisor", tip: "Your watchlist read by measured odds: what followed the days most like today, whether such calls held up when tested forward, and a plan sized for your risk." },
+  { id: "research", group: "Prepare", label: "Research", tip: "One stock in full, the Stocks of the Day, Ten at 8 AM, the Advisor's measured odds for your watchlist, the preparation for the next session, the Top 10 and the set-ups." },
+  { id: "screener", group: "Prepare", label: "Screener", tip: "Any NSE index — NIFTY 50, BANK, NEXT 50, broad and sector indices: top gainers and losers, RSI, VWAP, volume and the 52-week range, live; the live scanner, your own scans and the RSI search over the Nifty 500." },
   { id: "journal", group: "Review", label: "Journal", superOnly: true, tip: "Every round trip you made: win rate, profit factor, expectancy, drawdown, P&L calendar, MAE/MFE, tags and an AI review." },
+  // 1 Jan 2027: what every call, list and forecast of this desk has been worth. It was said again on four pages
+  { id: "record", group: "Review", label: "Record", tip: "How far to rely on it: every part of this desk that says buy, sell, up or down, with what its calls have been worth after charges, the engines' bench, and what the forecasts have learned." },
   { id: "debrief", group: "Review", label: "Debrief", tip: "After the close: if you had followed every live call by fixed rules, what would today have made or lost? A report card for the desk’s signals — no real trades." },
   { id: "analysis", group: "Review", label: "Trade Analysis", superOnly: true, tip: "The Execution Lab: every intraday trade replayed on 1-minute bars — the share of the move you kept, where you came in, what other exits would have made, and the habits that cost money. (Daily P&L reports are in the Journal's Day book.)" },
   { id: "paper", group: "Review", label: "Paper", tip: "Paper trading: the desk’s live call followed with play money — in today’s market, on past sessions, and in an auto mode. No real orders; separate from real trading." },
-  { id: "indices", group: "Prepare", label: "Indices", tip: "NIFTY 50 and SENSEX year by year and month by month: points and percent, how each calendar month behaves, the patterns traders watch, and projections for this month and year kept beside what happened — the desk's and the AI's, backtested." },
-  { id: "calendar", group: "Prepare", label: "Calendar", tip: "World clock, every weekly and monthly derivatives expiry on NSE and BSE, and the upcoming exchange holidays." },
+  { id: "calendar", group: "Prepare", label: "Calendar & indices", tip: "The next trading days, every weekly and monthly derivatives expiry on NSE and BSE, the exchange holidays, world clocks; and NIFTY 50 and SENSEX year by year and month by month." },
   { id: "learning", offNav: true, label: "Vinaypedia", tip: "Vinay’s own learning: every intraday topic in one place — the desk’s library by area, the newest NSE, SEBI, Zerodha and RBI updates read by the desk itself, lessons the AI writes when you ask, and your own learnings." },
   { id: "engine", offNav: true, label: "AI Engine", tip: "Everything about the AI: every feature, rule and condition — and, for the superadmin, the AI brains (standing instructions every AI feature follows), the real instructions and the skills file. Word download." },
   { id: "document", offNav: true, label: "Document", tip: "The complete guide to this advisor in plain English: every feature, who does what, and every rule — what it does, how and when." },
@@ -99,20 +98,14 @@ const PAGE_JUMPS = {
     names: [
       [/^intraday research/i, "Plan intraday"],
       [/^research · pre-market/i, "Research run"],
-      [/^15-minute forecaster/i, "Forecaster"],
       [/^set-ups measured/i, "Set-ups"],
       [/^top 10/i, "Top 10"],
       [/^nothing is prepared/i, ""],
     ],
   },
-  advisor: {
-    names: [
-      [/^does the method/i, "Method record"],
-      [/^how to read/i, "How to read"],
-    ],
-  },
   screener: { names: [[/^what this rsi/i, "About RSI"]] },
-  analysis: { names: [[/^the paper robot/i, "Robot"]], skip: ".ta-head" },
+  paper: { names: [[/^the paper robot/i, "Robot"]] },
+  analysis: { names: [], skip: ".ta-head" },
 };
 const DOCK_KEY = "vpt.terminal.dock";
 // your own choice (open or closed) is remembered; until you make one the dock is folded
@@ -220,6 +213,8 @@ function Terminal() {
       const next = new URLSearchParams(params);
       if (id === "analyzer") next.delete("view");
       else next.set("view", id);
+      next.delete("day");
+      next.delete("part"); // a section named in a link belongs to the page that link opened
       setParams(next, { replace: true });
       window.scrollTo({ top: 0, behavior: "instant" });
     },
@@ -229,7 +224,16 @@ function Terminal() {
   const openStock = (symbol) => {
     const next = new URLSearchParams(params);
     next.delete("view");
+    next.delete("part");
     next.set("s", symbol);
+    setParams(next);
+  };
+  // a day of the Journal's "Don't repeat" opens its snapshot in Trade Analysis
+  const openDay = (day) => {
+    const next = new URLSearchParams(params);
+    next.set("view", "analysis");
+    next.set("part", "snap");
+    next.set("day", day);
     setParams(next);
   };
   const toggleDock = useCallback(() => {
@@ -267,7 +271,7 @@ function Terminal() {
         const s = params.get("s");
         if (!trade) return;
         if (!trade.enabled || !trade.connected) {
-          trade.say(!trade.connected ? "Zerodha is not connected." : "Trading is OFF. Turn it on in Positions to use B and S.", "info");
+          trade.say(!trade.connected ? "Zerodha is not connected." : "Trading is OFF. Turn it on under Controls on /vdesk to use B and S.", "info");
           return;
         }
         if (view === "analyzer" && s) trade.openTicket({ symbol: s, exchange: "NSE", side: a.action === "buy" ? "BUY" : "SELL" });
@@ -360,14 +364,14 @@ function Terminal() {
               <WatchlistPage />
             ) : view === "now" ? (
               <NowView onOpen={openStock} />
-            ) : view === "advisor" ? (
-              <Advisor onOpen={openStock} />
+            ) : view === "record" ? (
+              <RecordView />
             ) : view === "setup" ? (
               <TradeSetup onOpen={openStock} />
             ) : view === "account" ? (
               <Account onOpen={openStock} />
             ) : view === "journal" ? (
-              <Journal />
+              <Journal onOpenDay={openDay} />
             ) : view === "research" ? (
               <Research onOpen={openStock} />
             ) : view === "screener" ? (
@@ -376,8 +380,6 @@ function Terminal() {
               <Paper />
             ) : view === "analysis" ? (
               <TradeAnalysis />
-            ) : view === "indices" ? (
-              <Indices />
             ) : view === "engine" ? (
               <AiEngine />
             ) : view === "document" ? (
@@ -407,6 +409,9 @@ export default function StockReport() {
   const [params] = useSearchParams();
   // the loan book left the terminal (29 Nov 2026): an old link to it opens its own page
   if (params.get("view") === "loans") return <Navigate to={adminPath("/loans")} replace />;
+  // a section that now stands on another page (1 Jan 2027): a saved address still opens it
+  const moved = movedTo(params);
+  if (moved) return <Navigate to={`${adminPath("/stock-report")}?${moved}`} replace />;
   return (
     <TradeProvider>
       <AlertsProvider>

@@ -1,0 +1,152 @@
+// The soft scroll (1 Jan 2027, docs/architecture/71). The owner: "page scroll … must be as same as … https://www.pidilite.com/".
+//
+// What that site does, as measured in a browser: a turn of the mouse wheel does not jump the page, the page follows it and comes to rest
+// slowly (about 86% of the way after one second); on a touch screen it leaves the finger's own scrolling alone. It moves a fixed copy of
+// the page to do so. Here the page itself is scrolled, so everything that depends on the real position goes on working: what sticks to
+// the top, links to a section, the scrollbar, the keyboard, find in page, and figures that arrive while the page moves.
+//
+//   · a wheel or a touchpad only. Touch, keys, the scrollbar and every jump the page makes stay the browser's own, and end a glide
+//   · a list that scrolls by itself glides too, and at its end the page takes over as always
+//   · whoever handles the wheel first (a chart's zoom) keeps it; Ctrl (zoom) and sideways turns are left alone
+//   · "reduce motion", or motion off in Customize: not used at all
+//   · the page must never become heavier by it: when the frames of a glide come slowly, this visit goes back to the plain scroll
+
+const LINE = 16; // pixels to a line, for the mice that count in lines (Firefox)
+const SLOW_MS = 42; // a frame slower than this on average (under 24 a second) is not soft any more
+const SLOW_FRAMES = 30;
+
+const scrolls = /^(auto|scroll|overlay)$/;
+const limit = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
+
+/** The element this turn of the wheel moves, as the browser would choose it: the nearest one with room that way, else the page; null: leave it alone. */
+export function scrollerOf(target, dy) {
+  const page = document.scrollingElement || document.documentElement;
+  for (let el = target && target.nodeType === 1 ? target : target && target.parentElement; el && el !== document.body && el !== page; el = el.parentElement) {
+    const s = window.getComputedStyle(el);
+    const inner = scrolls.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
+    if (inner && (dy > 0 ? el.scrollTop < limit(el) - 1 : el.scrollTop > 0)) return el;
+    // a list at its end that keeps the wheel to itself, a field being typed in, and a dialog over the page
+    if (inner && /^(contain|none)$/.test(s.overscrollBehaviorY || "")) return null;
+    if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return null;
+  }
+  if ([page, document.body].some((el) => el && /^(hidden|clip)$/.test(window.getComputedStyle(el).overflowY))) return null; // a dialog holds the page still
+  return page;
+}
+
+/**
+ * @param {{ tau?: number, on?: () => boolean }} options tau: the softness, in milliseconds (after one tau 63% of the way is done, after three
+ *   95%); on: asked at each turn of the wheel
+ * @returns {() => void} takes it off again
+ */
+export function softScroll({ tau = 300, on = () => true } = {}) {
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") return () => {};
+  let el = null; // what is moving, where it is (finer than the browser keeps it) and where it is going
+  let at = 0;
+  let to = 0;
+  let last = 0;
+  let raf = 0;
+  let frames = 0;
+  let spent = 0;
+  let plain = false;
+
+  const stop = () => {
+    if (raf) window.cancelAnimationFrame(raf);
+    raf = 0;
+    el = null;
+  };
+  const put = (y) => (el.scrollTo ? el.scrollTo({ top: y, behavior: "instant" }) : (el.scrollTop = y));
+  const step = (t) => {
+    raf = 0;
+    if (!el || !el.isConnected) return stop();
+    const ms = Math.max(1, t - last);
+    last = t;
+    // moved by something else: a few pixels are the page settling above what you read (the glide goes with it), more is a jump and ends it
+    const off = el.scrollTop - at;
+    if (Math.abs(off) > 2) {
+      if (Math.abs(off) > 160) return stop();
+      at += off;
+      to += off;
+    }
+    to = Math.min(limit(el), Math.max(0, to));
+    at += (to - at) * (1 - Math.exp(-Math.min(ms, 64) / tau));
+    const done = Math.abs(to - at) < 0.5;
+    if (done) at = to;
+    put(at);
+    if (ms < 400) {
+      frames += 1;
+      spent += ms;
+      if (frames >= SLOW_FRAMES) {
+        if (spent / frames > SLOW_MS) plain = true;
+        frames = 0;
+        spent = 0;
+      }
+    }
+    if (done) return stop();
+    if (plain) {
+      at = to;
+      put(to);
+      return stop();
+    }
+    raf = window.requestAnimationFrame(step);
+    return undefined;
+  };
+  const onWheel = (e) => {
+    if (plain || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.cancelable || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !on()) return;
+    const dy = e.deltaY * (e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? window.innerHeight * 0.9 : 1);
+    // while the page glides the pointer passes over lists: the turn goes on with what it began on
+    const next = el && el.isConnected && (dy > 0 ? to < limit(el) - 1 : to > 0) && (el === document.scrollingElement || el.contains(e.target)) ? el : scrollerOf(e.target, dy);
+    if (!next) return stop();
+    const max = limit(next);
+    if (max < 1) return;
+    e.preventDefault();
+    if (next !== el) {
+      stop();
+      el = next;
+      at = next.scrollTop;
+      to = at;
+      last = window.performance.now();
+    }
+    // turning back answers at once: what is left of the old way is dropped
+    if ((to - at) * dy < 0) to = at;
+    to = Math.min(max, Math.max(0, to + dy));
+    if (!raf) raf = window.requestAnimationFrame(step);
+  };
+  const own = ["keydown", "pointerdown", "touchstart"];
+  window.addEventListener("wheel", onWheel, { passive: false });
+  own.forEach((n) => window.addEventListener(n, stop, { passive: true, capture: true }));
+  return () => {
+    stop();
+    window.removeEventListener("wheel", onWheel);
+    own.forEach((n) => window.removeEventListener(n, stop, { capture: true }));
+  };
+}
+
+/** To a place on the page, starting and arriving softly. A wheel, a touch or a key of your own ends it. */
+export function glideTo(top, ms = 1000) {
+  const page = document.scrollingElement || document.documentElement;
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const from = page.scrollTop;
+  const put = (y) => window.scrollTo({ top: y, behavior: "instant" });
+  if (calm || typeof window.requestAnimationFrame !== "function" || Math.abs(top - from) < 2) {
+    put(top);
+    return () => {};
+  }
+  const own = ["wheel", "touchstart", "keydown", "pointerdown"];
+  let raf = 0;
+  let t0 = 0;
+  const stop = () => {
+    window.cancelAnimationFrame(raf);
+    own.forEach((n) => window.removeEventListener(n, stop, { capture: true }));
+  };
+  const step = (t) => {
+    if (!t0) t0 = t;
+    const k = Math.min(1, (t - t0) / ms);
+    const e = k < 0.5 ? 8 * k * k * k * k : 1 - (-2 * k + 2) ** 4 / 2;
+    put(from + (top - from) * e);
+    if (k < 1) raf = window.requestAnimationFrame(step);
+    else stop();
+  };
+  own.forEach((n) => window.addEventListener(n, stop, { passive: true, capture: true }));
+  raf = window.requestAnimationFrame(step);
+  return stop;
+}

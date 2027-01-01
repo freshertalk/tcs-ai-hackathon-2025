@@ -9,6 +9,7 @@ import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 
 import Home from "./pages/Home";
 import { loadAnalytics } from "./analytics/loadAnalytics";
+import { softScroll } from "./softScroll";
 
 /**
  * Every route change lands at the top of the new page.
@@ -55,6 +56,8 @@ export default function PublicSite() {
   useEffect(() => {
     loadAnalytics();
   }, []);
+  // a turn of the wheel glides to rest (1 Jan 2027); not for a visitor who asks for less motion
+  useEffect(() => softScroll({ tau: 360, on: () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches }), []);
 
   return (
     <>

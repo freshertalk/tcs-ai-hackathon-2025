@@ -1,0 +1,49 @@
+/* Record (1 Jan 2027): the home page's two boards, in the terminal's card */
+.adm .rec .fs-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.adm .rec .fs-box__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+.adm .rec :is(h2, h3, p, ul) {
+  margin: 0;
+}
+.adm .rec ul {
+  padding: 0;
+  list-style: none;
+}
+.adm .rec :is(.fs-box__head, .fs-an__head) h2 {
+  font-size: var(--t-base);
+  font-weight: 600;
+}
+.adm .rec .fs-pill {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.adm .rec :is(.fs-note, .fs-dim, .fs-an__head p) {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.adm .rec .fs-an__head {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.adm .rec .fs-trust table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.adm .rec .is-up {
+  color: var(--up);
+}
+.adm .rec .is-down {
+  color: var(--down);
+}

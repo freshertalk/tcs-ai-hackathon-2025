@@ -47,51 +47,6 @@
 }
 
 /* ---- the tiles: the market, the board in one number, the checks, the AI ---- */
-.nw-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
-  gap: 8px;
-}
-.nw-tile {
-  display: grid;
-  align-content: start;
-  gap: 1px;
-  min-width: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-top: 2px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.nw-tile--up {
-  border-top-color: var(--up);
-}
-.nw-tile--down {
-  border-top-color: var(--down);
-}
-.nw-tile--wide {
-  grid-column: span 2;
-}
-.nw-tile small {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-}
-.nw-tile b {
-  font-size: var(--t-lead);
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.nw-tile--up b {
-  color: var(--up);
-}
-.nw-tile--down b {
-  color: var(--down);
-}
-.nw-tile > span {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  overflow-wrap: anywhere;
-}
 
 /* ---- a card ---- */
 .nw-card {
@@ -459,22 +414,6 @@
 }
 
 @media (max-width: 560px) {
-  .nw-tile--wide {
-    grid-column: auto;
-  }
-  .nw-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .nw-tile {
-    padding: 6px 8px;
-  }
-  .nw-tile b {
-    font-size: var(--t-base);
-  }
-  .nw-tile > span {
-    font-size: var(--t-tag);
-  }
   /* 30 Dec 2026: on a phone a stock is two lines, nothing to swipe: its price and VWAP, then the two calls and any early call */
   .nw-table thead {
     display: none;
@@ -548,4 +487,14 @@
 .nw > .wk-head .nw-conn {
   flex-wrap: wrap;
   max-width: 100%;
+}
+
+/* the day board's cards on this page (1 Jan 2027): the same card as the ones around them; a link among the small words looks like one */
+.nw .dkb-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.nw-dim a {
+  color: var(--accent);
+  font-weight: 500;
 }

@@ -3,8 +3,7 @@
    Desk tokens only, so both themes follow; everything wraps — nothing scrolls sideways or ends in "…".
    ========================================================================== */
 
-.nm,
-.nm-list {
+.nm {
   container-type: inline-size;
   display: grid;
   gap: 10px;
@@ -68,8 +67,7 @@
   overflow-wrap: anywhere;
 }
 .nm-link,
-.nm-more,
-.nm-sym {
+.nm-more {
   padding: 0;
   border: 0;
   background: none;
@@ -80,8 +78,7 @@
   cursor: pointer;
 }
 .nm-link:hover,
-.nm-more:hover,
-.nm-sym:hover {
+.nm-more:hover {
   text-decoration: underline;
 }
 .nm-more {
@@ -253,15 +250,13 @@
   font-size: 13px;
   font-weight: 600;
 }
-.nm-parts table,
-.nm-table {
+.nm-parts table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.nm-parts :is(th, td),
-.nm-table :is(th, td) {
+.nm-parts :is(th, td) {
   padding: 6px;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
@@ -269,97 +264,24 @@
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.nm-parts thead th,
-.nm-table thead th {
+.nm-parts thead th {
   color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
 }
-.nm-parts :is(th, td):first-child,
-.nm-table :is(th, td):first-child {
+.nm-parts :is(th, td):first-child {
   text-align: left;
 }
 
 /* the followed stocks */
-.nm-list {
-  margin-top: 12px;
-}
-.nm-table td,
-.nm-table tbody th {
-  line-height: 1.4;
-}
-.nm-table td > *,
-.nm-table tbody th > * {
-  display: block;
-}
-.nm-table td small,
-.nm-table tbody th small {
-  color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 400;
-}
-.nm-table td small.nm-lean--up {
-  color: var(--up);
-}
-.nm-table td small.nm-lean--down {
-  color: var(--down);
-}
-.nm-table tr.is-current {
-  background: var(--accent-soft, var(--surface-2));
-}
-.nm-table .nm-why {
-  color: var(--ink-2);
-  font-size: 12px;
-  text-align: left;
-}
-.nm-sym {
-  text-align: left;
-}
 
 /* narrow screens: a card a stock, its forecasts in labelled cells */
-@media (max-width: 767.98px) {
-  .nm-table thead {
-    display: none;
-  }
-  .nm-table,
-  .nm-table tbody,
-  .nm-table tr {
-    display: block;
-  }
-  .nm-table tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 12px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .nm-table :is(th, td) {
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-  .nm-table tbody th {
-    grid-column: 1 / -1;
-  }
-  .nm-table td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    color: var(--ink-2);
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .nm-table td[data-label="Now"] {
-    grid-column: 1 / -1;
-  }
-  .nm-table .nm-why {
-    grid-column: 1 / -1;
-  }
-}
 
 /* 11 Dec 2026 (the owner: "better space"): with no forecast to show (before the forecaster has learned, outside market
    hours) the panel is one line — its title, the reason, the link to the followed stocks — instead of a block. The tiles
    keep the full panel. */
 .nm:not(:has(> .nm-tiles)) {
+  align-content: flex-start;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -385,4 +307,18 @@
 }
 .nm.is-old .nm-tiles {
   opacity: 0.55;
+}
+
+/* a forecast in a cell of the Now page's board */
+.nm-cell {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nm-cell small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
 }
