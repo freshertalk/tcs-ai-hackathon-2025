@@ -47,7 +47,8 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > and the page's whole script budget is smaller than one 3D engine.
 >
 > **Fonts (2 Jan 2027).** Until Inter arrives, its words stand in "Inter Stand-in" (`styles/page.css`): Arial drawn to Inter's own
-> measure, so no line breaks elsewhere when it does (layout shift on a wide screen 0.041 to 0.001). The bold Anek Devanagari is a
+> measure, so no line breaks elsewhere when it does (layout shift on a wide screen 0.041 to 0.001). It is a hair taller than Inter on purpose:
+> smaller, and the browser counts the lead paragraph a second time when Inter arrives, which makes Largest Contentful Paint late. The bold Anek Devanagari is a
 > second request at the end of the body in `public/index.html`: two plain weights are 185 KB, one file with all of them is 252 KB.
 >
 > **The same evening, a second list** (the owner asked for what fits of the wider vocabulary; 3D stays out by their word).

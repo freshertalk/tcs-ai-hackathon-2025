@@ -11,12 +11,13 @@
    Every rule starts with `.rv`, the class on the page's root (Home.jsx), so
    nothing here can reach the private area. Text is 4.5:1 or better.
    ========================================================================= */
-/* until Inter arrives its words stand in Arial drawn to Inter's own measure, so no line breaks elsewhere when it does */
+/* until Inter arrives its words stand in Arial drawn to Inter's own measure, so no line breaks elsewhere when it does;
+   a hair taller, or the browser counts the same paragraph again, as a later and larger one (Largest Contentful Paint) */
 @font-face {
   font-family: "Inter Stand-in";
   src: local("Arial"), local("Liberation Sans");
-  ascent-override: 90.44%;
-  descent-override: 22.52%;
+  ascent-override: 94%;
+  descent-override: 26%;
   line-gap-override: 0%;
   size-adjust: 107.12%;
 }
