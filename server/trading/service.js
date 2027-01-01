@@ -226,14 +226,17 @@ class TradingService {
     if (!this.store.data.trading) this.store.update((d) => (d.trading = { enabled: false, changedAt: null, changedBy: "", ...DEFAULTS }));
     // order updates arrive on the market-data socket as text frames
     if (market && market.ticker) {
-      market.ticker.on("text", (m) => {
-        if (!m || m.type !== "order" || !m.data) return;
+      // 1 Jan 2027: in the trade lane. The socket keeps the mark of the page view that opened it, and what follows an order read a stored account.
+      const news = (/** @type {any} */ m) => {
         const o = m.data;
         if (this.readCache) this.readCache.invalidate("order-update");
         const filled = filledOf(o);
         const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: filled || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "", exchange: o.exchange || "", product: o.product || "" };
         if (filled === null) this._readUpdate(u).catch(() => {});
         else this._heard(u);
+      };
+      market.ticker.on("text", (m) => {
+        if (m && m.type === "order" && m.data) withPriority("trade", () => news(m));
       });
     }
   }
@@ -1632,6 +1635,7 @@ class TradingService {
     // 1 Jan 2027: a stop that DrishtiAI withdraws by itself (an exit's way out, a clean-up, the Guardian) is told apart from one the owner
     // cancelled, here or in Kite: see cancelledHere. Marked before it goes: Zerodha can report the cancel before it answers.
     const withdrawn = action.startsWith("cancel (") || (action === "cancel" && !order.asked) ? String(order.id) : "";
+    const already = withdrawn && this._withdrawn.has(withdrawn); // a second cancel of one already accepted, or whose answer was lost
     if (withdrawn) this._withdrew(withdrawn);
     try {
       const r = await fn();
@@ -1645,7 +1649,7 @@ class TradingService {
       return r;
     } catch (err) {
       this._audit(by, action, order, { ok: false, error: err.message });
-      if (withdrawn && err instanceof KiteError && err.status && err.status < 500) this._withdrawn.delete(withdrawn); // refused outright: it still rests
+      if (withdrawn && !already && err instanceof KiteError && err.status && err.status < 500) this._withdrawn.delete(withdrawn); // refused outright: it still rests
       if (err instanceof KiteError && err.tokenExpired) {
         this._broker = null;
         const cur = this._login();
@@ -2438,6 +2442,9 @@ class TradingService {
     const key = `${o.exchange}:${o.symbol}:${o.product}`;
     if (pendNew + others <= held) return { key, side: o.side };
     if (pendNew < pendOld && (resting || !this._isStop(o))) return { key, side: o.side }; // smaller is always safer
+    // 1 Jan 2027: a resting stop that only moves closes no more than it did. With the owner's own target for every share beside it, its
+    // trail was refused at every look, without a word, and the stop stayed where it began.
+    if (pendNew === pendOld && resting && pendNew <= held) return { key, side: o.side };
     throw new TradingError(`Not changed: order ${o.id} (${o.side} ${pendNew} ${o.symbol}) would close more than is open — ${held ? `${held} ${held === 1 ? "is" : "are"} held${others ? `, ${Math.min(others, held)} of them already covered by other orders waiting to close them` : ""}` : "the position is already closed"} — and could open a position the other way. Cancel it instead.`, "would_open", 409);
   }
 

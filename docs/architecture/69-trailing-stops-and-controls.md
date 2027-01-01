@@ -92,3 +92,17 @@ Built and tested against the simulated Zerodha only. A stop cannot guarantee its
 it is not shown that they raise the profit.
 
 Tests: `server/test/trailing-stops.test.js`, `server/test/trading-controls.test.js`, `src/admin/controls/Controls.test.js`.
+
+## A position still open keeps its stop (1 Jan 2027, second review)
+
+`test/stop-stays.test.js` holds each of these on the mock server.
+
+- The chat kill switch and the square-off clean up what chat left behind, but never a resting stop on the closing side of a position that is
+  still open. If the positions cannot be read, every resting stop stays.
+- The Guardian's Kill Switch does the same after its sweep (`_stillGuarding`): with the engine Off nothing else would guard the shares.
+- A resting stop may be moved while another closing order (the owner's target) waits for the same shares, as long as it gets no larger.
+- While Zerodha refuses the Guardian's own exit, the stop it withdrew stands again between two tries (`_standIn`).
+- An exit whose stop was withdrawn in the same look is not held back by the engine's own orders-per-second limit.
+- An intraday trail ends with its day, in memory as on disk (`_rollDay`).
+- A cancel of DrishtiAI's own stays marked as its own when Zerodha refuses the second cancel of an order already cancelled.
+- What follows an order update runs in the trade lane, so it reads the account afresh.

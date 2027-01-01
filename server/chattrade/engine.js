@@ -2313,7 +2313,12 @@ class ChatTrade {
     // that was already on its way) is cancelled too, so nothing of chat's is left to fire after everything was closed
     try {
       const late = waitingOf(await t.orders()).filter((o) => !tried.has(String(o.id)) && /^CT[0-9A-F]{8}$/.test(String(o.tag || "")));
+      // 1 Jan 2027: but never the stop of a position that is still open (its exit refused and the stop put back, or an entry that filled
+      // meanwhile): cancelled here, the shares were left with nothing. Positions that can not be read: every resting stop stays.
+      const held = late.length ? await t.positions().then((/** @type {{ net: import("../types/trading").Position[] }} */ r) => cashMis(r.net).filter((p) => Number(p.quantity) !== 0), () => null) : [];
+      const protects = (/** @type {Waiting} */ o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (!held || held.some((p) => p.symbol === o.symbol && p.exchange === o.exchange && o.side === (p.quantity > 0 ? "SELL" : "BUY")));
       for (const o of late) {
+        if (protects(o)) continue;
         try {
           await t.cancel(o.variety || "regular", o.id, { clientRef: ref("l") }, by);
           out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true, late: true });
