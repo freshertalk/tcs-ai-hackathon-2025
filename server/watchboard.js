@@ -19,6 +19,8 @@ const FUT_MS = 3000;
 const RETRY_MS = 60000; // a history that could not be read (or was an old copy) is asked for again
 const PAGE = 50;
 const WAIT_MS = 2500;
+const WAIT_AGAIN_MS = 300; // 1 Jan 2027: while a long list fills, only its first look waits; the next ones give what is there (every one took 3.6 s)
+const LIVE_RETRY_MS = 20000; // a live call that could not be read, and had none before it, is asked for again after this, not on every look
 const DOC = "market/watchgroups.json";
 const IST = 5.5 * 3600000;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
@@ -103,6 +105,16 @@ class WatchBoard {
     /** @type {Map<string, Live>} */ this._live = new Map(); // symbol → { at, out } — the Desk's live call
     /** @type {Map<string, Promise<void>>} */ this._liveBusy = new Map();
     this._liveChain = Promise.resolve();
+    /** @type {Map<string, number>} */ this._looked = new Map(); // a list, and when it was last shown
+  }
+
+  /** How long this look at a list waits for what is still being read: the first one a while, those that follow it hardly. */
+  _patience(/** @type {string} */ key) {
+    const now = this.now();
+    const again = now - (this._looked.get(key) ?? -Infinity) < 60000;
+    if (this._looked.size > 50) this._looked.clear();
+    this._looked.set(key, now);
+    return again ? WAIT_AGAIN_MS : WAIT_MS;
   }
 
   /**
@@ -116,7 +128,7 @@ class WatchBoard {
     const today = new Date(now + IST).toISOString().slice(0, 10);
     const traded = quote && String(quote.time || "").slice(0, 10) === today;
     if (!traded || typeof this.market.verdict !== "function" || this.market.mode() !== "kite") return { kept: hit && hit.day === today ? hit.out : null, job: null };
-    const every = Math.max(LIVE_MS, count * LIVE_EACH_MS);
+    const every = hit && !hit.out ? LIVE_RETRY_MS : Math.max(LIVE_MS, count * LIVE_EACH_MS);
     if (hit && hit.day === today && now - hit.at < every) return { kept: hit.out, job: null };
     if (this._liveBusy.has(symbol)) return { kept: hit && hit.day === today ? hit.out : null, job: this._liveBusy.get(symbol) };
     const job = (this._liveChain = this._liveChain.then(async () => {
@@ -128,7 +140,7 @@ class WatchBoard {
         this._live.set(symbol, { at: this.now(), day: today, out, every });
       } catch (_) {
         // the last call stays shown; it is tried again on the next refresh
-        if (hit) this._live.set(symbol, { ...hit, at: this.now() });
+        this._live.set(symbol, hit && hit.day === today ? { ...hit, at: this.now() } : { at: this.now(), day: today, out: null });
       } finally {
         this._liveBusy.delete(symbol);
       }
@@ -430,8 +442,9 @@ class WatchBoard {
       if (job && !kept) liveJobs.push(job);
     }
     const reading = Promise.all([...focus.map((/** @type {string} */ s) => this._history(s)), ...liveJobs]);
+    const wait = this._patience(`${g.id}|${focus.join()}`);
     // 31 Dec 2026: read together, not one after the other: the first look of the morning took 4.5 s
-    const [futures] = await Promise.all([onScreen.length ? tried("openInterest", () => this._futures(onScreen), {}) : /** @type {Record<string, FutureRow>} */ ({}), Promise.race([reading, sleep(WAIT_MS)])]);
+    const [futures] = await Promise.all([onScreen.length ? tried("openInterest", () => this._futures(onScreen), {}) : /** @type {Record<string, FutureRow>} */ ({}), Promise.race([reading, sleep(wait)])]);
     const focused = new Set(focus);
     const rows = all.map((symbol) => {
       const quote = quotes[symbol] || null;
@@ -465,7 +478,7 @@ class WatchBoard {
     const kept = this._live.get(symbol);
     let live = (kept && kept.day === today ? kept.out : null) || fallback || null;
     const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
-    if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === today) live = liveOut(newer.day, newer.at);
+    if (newer && newer.day && (!kept || !kept.out || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === today) live = liveOut(newer.day, newer.at);
     // 29 Dec 2026: a call that could not be read again is not left standing with its entry, stop and target as if it were now's
     const age = live && live.available ? this.now() - Date.parse(/** @type {string} */ (live.at)) : 0;
     if (age > ((kept && kept.every) || LIVE_MS) + CALL_LATE_MS) return { available: false, reason: `The last live call is ${Math.floor(age / 60000)} minutes old and could not be read again.`, at: /** @type {Shape2} */ (live).at };
@@ -516,7 +529,7 @@ class WatchBoard {
       liveNow[s] = kept;
       if (job && !kept) jobs.push(job);
     }
-    await Promise.race([Promise.all([...symbols.map((/** @type {string} */ s) => this._history(s)), ...jobs]), sleep(WAIT_MS)]);
+    await Promise.race([Promise.all([...symbols.map((/** @type {string} */ s) => this._history(s)), ...jobs]), sleep(this._patience(`now|${symbols.join()}`))]);
     const rows = symbols.map((/** @type {string} */ symbol) => {
       const q = quotes[symbol] || null;
       let daily = null;
@@ -602,7 +615,7 @@ module.exports = { WatchBoard };
 /** @typedef {{ symbol: string, name: string, last: number | null, changePct: number | null, daily: { score: number, label: string | null, rsi: number | null } | null, live: LiveOutOut | LiveShownOut | null, cast: Cast | null, pending: boolean }} Shape4 */
 /** @typedef {NonNullable<ReturnType<WatchBoard["_liveShown"]>>} LiveShownOut */
 /** @typedef {{ asOf: string | null, lastClose: number | null, prevClose: number | null, high52: number | null, low52: number | null, avgVolume: number | null, score: number | null, label: string | null, rsi: number | null, setups: string[], warnings: string[] }} Out */
-/** @typedef {{ at: number, day: string, out: LiveOutOut, every: number }} Live */
+/** @typedef {{ at: number, day: string, out: LiveOutOut | null, every?: number }} Live */
 /** @typedef {{ asOf: string, h5: { pct?: number | null, price?: number } | null, h15: { pct?: number | null, price?: number } | null }} Cast */
 /** @typedef {{ symbol: string, name: string, quote: Shape, isIndex: boolean, daily: Out | null, delivery: ReturnType<WatchBoard["_delivery"]>, future: FutureRow | null, build: BuildupsOut | ItemDataBuild | null, pending: boolean, live?: LiveOutOut | LiveShownOut | null, cast?: Cast | null }} Row2 */
 /** @typedef {{ at: string, mode: string, followed: number, read: number, session: string, counts: Counts, inPlay: Shape4[], waiting: Shape4[], leaders: { bullish: Shape4[], bearish: Shape4[] }, failed: { quotes?: string } }} Empty */

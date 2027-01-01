@@ -141,3 +141,27 @@ test("Top Gainers and Top Losers: the NIFTY 100 ranked by today's change, only t
   wb.arrange(/** @type {any} */ ({ tabs: ["nifty100", "losers", "gainers", "indices"] }));
   assert.deepEqual(wb.groups().groups.map((g) => g.id), ["nifty100", "losers", "gainers", "indices"]);
 });
+
+test("a list still being read: its first look waits, the next ones answer at once; a call that cannot be read is not asked for on every look", async () => {
+  let now = Date.parse("2026-11-30T05:00:00Z");
+  /** @type {string[]} */ const asked = [];
+  const wb = new WatchBoard({
+    now: () => now,
+    market: /** @type {any} */ (market({
+      quotes: async () => ({ quotes: { ALPHA: { last: 181, time: "2026-11-30 10:30:00" }, BETA: { last: 50, time: "2026-11-30 10:30:00" } } }),
+      verdict: (/** @type {string} */ s) => {
+        asked.push(s);
+        return s === "ALPHA" ? Promise.reject(new Error("not now")) : new Promise(() => {}); // BETA never comes
+      },
+    })),
+  });
+  const look = async () => {
+    const t = Date.now();
+    await wb.view();
+    return Date.now() - t;
+  };
+  assert.ok((await look()) > 2000);
+  now += 3000;
+  assert.ok((await look()) < 1500);
+  assert.deepEqual(asked, ["ALPHA", "BETA"]); // ALPHA failed a moment ago: left alone for now
+});
