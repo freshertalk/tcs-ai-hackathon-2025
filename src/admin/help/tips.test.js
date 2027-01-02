@@ -108,9 +108,8 @@ test("a label is looked up by its text, and by where it is when a word has two m
     wrap.appendChild(el);
     return el;
   };
-  // "Setups" is a tab of the stock, and a switch on the daily chart
+  // "Setups" is a tab of the stock
   expect(lookup("Setups", inside("sv__tabs"))).toMatch(/Seven rule-based/);
-  expect(lookup("Setups", inside("pc__toggles"))).toMatch(/Mark the days/);
   expect(lookup("Setups", inside("elsewhere"))).toBeNull();
   // "Reached target" counts replayed calls in the debrief, and AI plans elsewhere
   expect(lookup("✓ Reached target", inside("db", "dt"))).toMatch(/first target/);

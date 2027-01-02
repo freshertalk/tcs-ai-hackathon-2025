@@ -52,3 +52,5 @@ still be off: by session the 70% lines held between 50% and 77%, because the who
   was 1.1% better on 14 sessions: under the 20 the desk's rule asks for.
 - The chance of touching a level before the close (`market/wall.js`): it already follows the day's range, and what it says is
   what comes (said 26%, came 26%). A mixture was 0.9% better on 19 sessions: not enough either.
+
+The Desk says the pace itself in "Intraday data" (`ahead.pace`, as the size of the moves: 1.3× means 5-minute moves 30% larger than usual at these hours).

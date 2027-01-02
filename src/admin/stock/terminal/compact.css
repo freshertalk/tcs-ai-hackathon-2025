@@ -681,7 +681,7 @@
   border-top: 1px solid var(--line);
 }
 .tm--bnav .vd__grid > .vd-block > h4,
-.tm--bnav .ob > .ob__top {
+.tm--bnav .ob:not(.ob--brief) > .ob__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -691,7 +691,7 @@
   cursor: pointer;
 }
 .tm--bnav .vd__grid > .vd-block > h4::after,
-.tm--bnav .ob > .ob__top::after {
+.tm--bnav .ob:not(.ob--brief) > .ob__top::after {
   content: "＋";
   flex: none;
   color: var(--ink-3);
@@ -702,7 +702,7 @@
   content: "－";
 }
 .tm--bnav .vd__grid > .vd-block:not(.is-open) > :not(h4),
-.tm--bnav .ob:not(.is-open) > :not(.ob__top) {
+.tm--bnav .ob:not(.is-open, .ob--brief) > :not(.ob__top) {
   display: none;
 }
 .tm--bnav .vd__grid > .vd-block.is-open {

@@ -1,10 +1,10 @@
 // The Desk on a phone, in six parts (30 Dec 2026, the owner: "make UI more compact, align to intraday trading").
 //
-// One under the other the Desk was ten screens long on a phone: the chart was two screens down, the levels four. Now the stock, its price
+// One under the other the Desk was ten screens long on a phone: the day's figures were two screens down, the levels four. Now the stock, its price
 // and its call stay at the top and the rest is one press away. A part is mounted the first time it is opened and stays; while it is
 // hidden its readings wait (ux/partGate.js).
 //
-// On a wider screen the call, the plan, the chart and the levels are always there; what stood under them, four screens long, is
+// On a wider screen the call, the plan, the day's figures and the levels are always there; what stood under them, four screens long, is
 // four parts behind one row: the verdict with the day, the AI, the technicals, and the two slower horizons. 1 Jan 2027: the news stands
 // with the plan, and the market, the radar and the followed stocks are on the Now page.
 import React, { createContext, useCallback, useContext, useDeferredValue, useMemo, useRef } from "react";
@@ -13,7 +13,7 @@ import { PHONE, useMedia } from "../terminal/useMedia";
 
 const DESK_PARTS = [
   { id: "plan", label: "Plan" },
-  { id: "chart", label: "Chart" },
+  { id: "data", label: "Intraday" },
   { id: "levels", label: "Levels" },
   { id: "ai", label: "AI" },
   { id: "long", label: "Swing" },
@@ -33,7 +33,7 @@ export const useDeskParts = () => useContext(Ctx);
 export function DeskPartsProvider({ children }) {
   const phone = useMedia(PHONE);
   const [part, setPart] = usePageTab(phone ? "desk" : "desk-low", phone ? IDS : LOW_IDS);
-  /** Opens a part; when its beginning is out of sight (or, under the chart, only just in sight), it comes into view. */
+  /** Opens a part; when its beginning is out of sight (or, on a wide screen, only just in sight), it comes into view. */
   const show = useCallback(
     (id) => {
       setPart(id);
@@ -51,7 +51,7 @@ export function DeskPartsProvider({ children }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** The row of parts: under the stock's head on a phone, under the chart (`low`) on a wider screen. */
+/** The row of parts: under the stock's head on a phone, under the day's figures (`low`) on a wider screen. */
 export function DeskPartsBar({ low = false }) {
   const { phone, part, show } = useDeskParts();
   if (phone === low) return null;

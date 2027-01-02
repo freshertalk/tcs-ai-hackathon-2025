@@ -39,7 +39,7 @@ test("nothing is said without a price, the stock's usual move or the time, or af
 test("2 Jan 2027: a fast day widens every line, a slow one narrows it, and a usual one leaves it alone", () => {
   const at = (/** @type {import("../market/pace").Pace | null} */ pace) => /** @type {NonNullable<ReturnType<typeof A.aheadOf>>} */ (A.aheadOf({ price: 1000, sigmaPct: 0.2, slot: 20, pace }));
   const usual = at({ day: 0, recent: 0, last: 0 });
-  assert.deepEqual(usual, at(null));
+  assert.deepEqual({ ...usual, pace: null }, at(null)); // the same lines; only the pace itself is said
   const fast = at({ day: 1, recent: 1, last: 3 });
   const slow = at({ day: -0.5, recent: -0.5, last: 0 });
   for (const k of /** @type {const} */ (["h60", "rest"])) {
@@ -55,4 +55,10 @@ test("2 Jan 2027: the distance to the square-off shrinks through the day and fol
   assert.ok(Math.abs(at(0)[0] - 0.629) < 1e-9 && at(20, 1)[0] > at(20)[0] && at(20, -1)[0] < at(20)[0]);
   assert.equal(A.exitPct({ sigmaPct: 0.1, slot: 73 }), null, "the last bar before the square-off");
   assert.equal(A.exitPct({ sigmaPct: 0, slot: 3 }), null);
+});
+
+test("the lines carry the pace as the size of the moves: 1 is usual, and unknown is said as unknown", () => {
+  const q = { price: 100, sigmaPct: 0.1, slot: 20 };
+  assert.deepEqual(/** @type {NonNullable<ReturnType<typeof A.aheadOf>>} */ (A.aheadOf({ ...q, pace: { day: 0, recent: Math.log(4), last: 0 } })).pace, { day: 1, recent: 2 });
+  assert.equal(/** @type {NonNullable<ReturnType<typeof A.aheadOf>>} */ (A.aheadOf(q)).pace, null);
 });

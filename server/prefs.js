@@ -23,7 +23,6 @@ const OPTIONS = {
   text: ["small", "normal", "large", "larger"],
   density: ["comfortable", "compact"],
   dock: ["auto", "open", "closed"],
-  chart: ["pro", "m1", "m5", "daily"],
   views: VIEWS,
 };
 const DEFAULTS = Object.freeze({
@@ -35,7 +34,7 @@ const DEFAULTS = Object.freeze({
   privacy: false, // hide amounts (P&L, charges, capital, funds) with ***** on every page (24 Nov 2026)
   nav: { order: [], hidden: [] }, // [] = the built-in order, nothing hidden
   start: "analyzer", // the workspace the terminal opens on
-  desk: { board: true, dock: "auto", chart: "pro" },
+  desk: { board: true, dock: "auto" },
   home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true }, // the blocks of /vdesk (bench + cockpit: 11 Dec 2026 — "bench" was missing here, so that switch was never kept)
 });
 
@@ -72,7 +71,7 @@ function clean(/** @type {Input | null} */ input) {
     privacy: bool(p.privacy, DEFAULTS.privacy),
     nav: { order: uniqViews(nav.order), hidden },
     start: hidden.includes(start) ? DEFAULTS.start : start, // a hidden workspace cannot be where the terminal opens
-    desk: { board: bool(desk.board, DEFAULTS.desk.board), dock: pick(desk.dock, OPTIONS.dock, DEFAULTS.desk.dock), chart: pick(desk.chart, OPTIONS.chart, DEFAULTS.desk.chart) },
+    desk: { board: bool(desk.board, DEFAULTS.desk.board), dock: pick(desk.dock, OPTIONS.dock, DEFAULTS.desk.dock) },
     home: /** @type {Home} */ (/** @type {unknown} */ (Object.fromEntries(Object.entries(DEFAULTS.home).map(([k, v]) => [k, bool(home[/** @type {keyof Home} */ (k)], v)])))),
   };
 }
@@ -140,7 +139,7 @@ module.exports = { Prefs, clean, merge, DEFAULTS, OPTIONS, VIEWS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
-/** @typedef {{ theme?: string, accent?: string, text?: string, density?: string, motion?: boolean, privacy?: boolean, nav?: { order: string[], hidden?: string[] }, start?: string, desk?: { board: boolean, dock: string, chart: string }, home?: Home, v?: number }} Input */
+/** @typedef {{ theme?: string, accent?: string, text?: string, density?: string, motion?: boolean, privacy?: boolean, nav?: { order: string[], hidden?: string[] }, start?: string, desk?: { board: boolean, dock: string }, home?: Home, v?: number }} Input */
 /** @typedef {{ status: boolean, today: boolean, workspaces: boolean, market: boolean, account: boolean, briefing: boolean, picks: boolean, analytics: boolean, bench: boolean, cockpit: boolean }} Home */
 /** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
 /** @typedef {{ theme?: string, accent?: string, nav?: { order?: string[], hidden?: string[] }, desk?: Input["desk"], home?: Partial<Home>, start?: string }} Patch */

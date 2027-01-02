@@ -131,15 +131,13 @@
 
 /* page header: title + the two views */
 .sv__tabs,
-.sv__ranges,
-.pc__toggles {
+.sv__ranges {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .sv__tabs button,
-.sv__ranges button,
-.pc__toggles button {
+.sv__ranges button {
   min-height: 38px;
   padding: 0 15px;
   border: 1px solid var(--line-2);
@@ -151,20 +149,17 @@
   transition: background var(--mo-2), color var(--mo-2), border-color var(--mo-2);
 }
 .sv__tabs button:hover,
-.sv__ranges button:hover,
-.pc__toggles button:hover {
+.sv__ranges button:hover {
   border-color: var(--accent);
 }
 .sv__tabs button[aria-selected="true"],
-.sv__ranges button[aria-pressed="true"],
-.pc__toggles button[aria-pressed="true"] {
+.sv__ranges button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
 .sv__tabs button:focus-visible,
 .sv__ranges button:focus-visible,
-.pc__toggles button:focus-visible,
 .bt__pick:focus-visible,
 .wl__results button:focus-visible {
   outline: 2px solid var(--accent-2);
@@ -470,175 +465,14 @@
 .sv__ranges {
   margin-bottom: 10px;
 }
-.sv__ranges button,
-.pc__toggles button {
+.sv__ranges button {
   min-height: 32px;
   padding: 0 12px;
   font-size: var(--t-small);
 }
-
-/* ----------------------------------------------------------------- chart */
-.pc__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 6px;
-}
-.pc__read {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  font-size: var(--t-small);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
-}
-.pc__mark {
-  color: var(--up);
-  font-weight: 600;
-}
-.pc__svg {
-  display: block;
-  max-width: 100%;
-  touch-action: pan-y;
-  cursor: crosshair;
-}
 .pc__grid {
   stroke: var(--line);
   stroke-width: 1;
-}
-.pc__axis {
-  font-size: var(--t-tag);
-  fill: var(--ink-3);
-}
-.pc__up line,
-.pc__up rect {
-  stroke: var(--up);
-  fill: var(--up);
-}
-.pc__down line,
-.pc__down rect {
-  stroke: var(--down-candle);
-  fill: var(--down-candle);
-}
-.pc__up line,
-.pc__down line {
-  stroke-width: 1;
-}
-.pc__ema,
-.pc__bb,
-.pc__rsi {
-  fill: none;
-  stroke-width: 1.4;
-}
-.pc__ema--20 {
-  stroke: var(--c-ema20);
-}
-.pc__ema--50 {
-  stroke: var(--warn);
-}
-.pc__ema--200 {
-  stroke: var(--c-ema200);
-  stroke-width: 1.8;
-}
-.pc__bb {
-  stroke: var(--ink-3);
-  stroke-dasharray: 4 3;
-  stroke-width: 1;
-}
-.pc__st {
-  stroke-width: 2;
-}
-.pc__st--up {
-  stroke: var(--up);
-}
-.pc__st--down {
-  stroke: var(--down-candle);
-}
-.pc__sr {
-  stroke-width: 1;
-  stroke-dasharray: 2 4;
-}
-.pc__sr--s {
-  stroke: var(--up);
-}
-.pc__sr--r {
-  stroke: var(--down-candle);
-}
-.pc__marker {
-  fill: var(--up);
-}
-.pc__last {
-  stroke: var(--ink);
-  stroke-width: 0.8;
-  stroke-dasharray: 3 3;
-  opacity: 0.6;
-}
-.pc__lastTag {
-  fill: var(--ink);
-}
-.pc__lastTxt {
-  font-size: var(--t-tag);
-  fill: var(--paper);
-}
-.pc__vol--up {
-  fill: var(--up);
-  opacity: 0.45;
-}
-.pc__vol--down {
-  fill: var(--down-candle);
-  opacity: 0.45;
-}
-.pc__rsi {
-  stroke: var(--c-ema20);
-}
-.pc__rsiBand {
-  fill: var(--accent-soft);
-  opacity: 0.6;
-}
-.pc__cross {
-  stroke: var(--ink-2);
-  stroke-width: 0.8;
-  stroke-dasharray: 3 3;
-  pointer-events: none;
-}
-.pc__legend {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 8px 0 0;
-  padding: 0;
-  font-size: var(--t-small);
-  color: var(--ink-3);
-}
-.pc__legend li::before {
-  content: "";
-  display: inline-block;
-  width: 16px;
-  height: 0;
-  margin-right: 6px;
-  vertical-align: middle;
-  border-top: 2px solid currentColor;
-}
-.pc__legend .k20::before {
-  border-color: var(--c-ema20);
-}
-.pc__legend .k50::before {
-  border-color: var(--warn);
-}
-.pc__legend .k200::before {
-  border-color: var(--c-ema200);
-}
-.pc__legend .ks::before {
-  border-top: 2px dotted var(--up);
-}
-.pc__legend .kr::before {
-  border-top: 2px dotted var(--down-candle);
-}
-.pc__legend .km::before {
-  display: none;
 }
 
 /* ------------------------------------------------------------------ score */
@@ -2154,131 +1988,9 @@
     display: none;
   }
 }
-.sv__chartbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-}
 .sv__ranges button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-/* intraday chart */
-.ic {
-  min-width: 0;
-}
-.vd .ic {
-  margin-top: 12px;
-  padding: 10px 12px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--rd-6);
-  background: var(--surface);
-}
-.ic__date {
-  font-size: var(--t-small);
-  color: var(--ink-3);
-}
-.ic__zone {
-  fill: var(--ink-3);
-  opacity: 0.09;
-}
-.ic__mark {
-  stroke: var(--line-2);
-  stroke-width: 1;
-  stroke-dasharray: 2 4;
-}
-.ic__or {
-  fill: var(--accent);
-  opacity: 0.08;
-}
-.ic__orline {
-  stroke: var(--accent);
-  stroke-width: 1;
-  stroke-dasharray: 5 4;
-  opacity: 0.55;
-}
-.ic__vwap {
-  fill: none;
-  stroke: var(--warn);
-  stroke-width: 1.8;
-}
-.ic__now {
-  stroke: var(--ink-3);
-  stroke-width: 1;
-  stroke-dasharray: 1 3;
-}
-.ic__lvl {
-  stroke-width: 1.3;
-}
-.ic__lvl--entry {
-  stroke: var(--accent);
-}
-.ic__lvl--stop {
-  stroke: var(--down);
-  stroke-dasharray: 6 3;
-}
-.ic__lvl--target {
-  stroke: var(--up);
-  stroke-dasharray: 6 3;
-}
-.ic__lvl--trigger {
-  stroke: var(--ink-2);
-  stroke-dasharray: 3 3;
-}
-.ic__lvl--prev {
-  stroke: var(--ink-3);
-  stroke-dasharray: 1 4;
-}
-.ic__tag text {
-  font-size: var(--t-tag);
-  fill: var(--on-solid);
-}
-.ic__tag rect {
-  fill: var(--ink-3);
-}
-.ic__tag--entry rect {
-  fill: var(--accent);
-}
-.ic__tag--entry text {
-  fill: var(--on-accent);
-}
-.ic__tag--stop rect {
-  fill: var(--down);
-}
-.ic__tag--target rect {
-  fill: var(--up);
-}
-.ic__tag--last rect {
-  fill: var(--ink);
-}
-.ic__tag--last text,
-.ic__tag--trigger text,
-.ic__tag--prev text {
-  fill: var(--paper);
-}
-.ic__tag--last text {
-  font-size: var(--t-tag);
-  font-weight: 600;
-}
-.ic__axis--y {
-  display: none; /* the right-hand tags carry the prices; grid lines stay */
-}
-.ic__legend .kv::before {
-  border-color: var(--warn);
-}
-.ic__legend .ko::before {
-  border-top: 2px dashed var(--accent);
-}
-.ic__legend .kz::before {
-  height: 8px;
-  border: 0;
-  background: var(--ink-3);
-  opacity: 0.25;
-}
-.ic__legend .kplan::before {
-  border-color: var(--up);
 }
 
 /* call-change log */
@@ -2874,46 +2586,6 @@
 }
 .vd-log ol {
   max-height: 220px;
-}
-
-/* ============================================================
-   1-minute tape, order book, AI co-pilot, news check
-   ============================================================ */
-
-/* the intraday chart's own controls (1-minute view: how much of the day to show) */
-.ic__right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 12px;
-}
-.ic__spans button {
-  padding: 3px 9px;
-  font-size: var(--t-small);
-}
-.ic__lvl--swing {
-  stroke: var(--c-ema200);
-  stroke-dasharray: 2 3;
-}
-.ic__tag--swing rect {
-  fill: var(--c-ema200);
-}
-.ic__legend .kw::before {
-  border-top: 2px dotted var(--c-ema200);
-}
-
-/* the 1-minute read under the chart */
-.fr {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.fr h4 {
-  margin: 0 0 8px;
-  font-size: var(--t-small);
-  font-weight: 600;
-  color: var(--ink-3);
 }
 .fr__tiles dd {
   font-size: var(--t-base);

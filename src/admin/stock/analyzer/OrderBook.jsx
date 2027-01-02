@@ -129,7 +129,8 @@ function Lean({ lean }) {
   );
 }
 
-export default function OrderBook({ symbol, streaming, marketHours, quote = null }) {
+/** @param brief the levels, the totals and the pressure only (the Desk's first screen); the whole panel stands in the verdict */
+export default function OrderBook({ symbol, streaming, marketHours, quote = null, brief = false }) {
   const tick = useTick(symbol);
   // the stream's book leads; when the stream is down, the book Zerodha sent with the last polled quote stands in
   // (27 Dec 2026: it was ignored, so a dropped stream left the panel empty while the quote itself carried five levels)
@@ -169,7 +170,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
 
   if (!depth || (depth.b.length === 0 && depth.a.length === 0)) {
     return (
-      <div className="ob ob--off">
+      <div className={`ob ob--off${brief ? " ob--brief" : ""}`}>
         {head}
         <p className="vd-note">
           {!streaming
@@ -187,7 +188,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
   const wall = flow && flow.wall;
 
   return (
-    <div className="ob">
+    <div className={`ob${brief ? " ob--brief" : ""}`}>
       {head}
       <div className="ob__ladder">
         <Side rows={depth.b} side="bid" max={max} />
@@ -204,7 +205,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
         )}
       </p>
       {flow && flow.oneSided && <p className="ob__alert">One side of the book is empty: {flow.oneSided}. This is what a stock locked at its circuit limit looks like.</p>}
-      {canvasOk() && (
+      {!brief && canvasOk() && (
         <Suspense fallback={null}>
           <DepthScene symbol={symbol} depth={depth} />
         </Suspense>
@@ -226,10 +227,10 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
               <small>−100 sellers</small>
               <small>buyers +100</small>
             </div>
-            <Spark points={hist.current.points} />
+            {!brief && <Spark points={hist.current.points} />}
           </div>
 
-          <dl className="vd-tiles ob__tiles">
+          {!brief && <dl className="vd-tiles ob__tiles">
             <div className={`is-${toneOf(flow.imbalancePct, 9)}`}>
               <dt>Near the price</dt>
               <dd>{signedPct(flow.imbalancePct)}</dd>
@@ -261,7 +262,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
               </dd>
               <dd className="dd-sub"><small>shares per bid · per offer</small></dd>
             </div>
-          </dl>
+          </dl>}
 
           {wall && (
             <p className="ob__alert">
@@ -272,7 +273,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
 
           {/* the 30-second lean (phase 4, F11): too short to trade after costs, so it sits behind a fold, closed by default;
               the pressure figures above stay in view */}
-          {flow.lean && (
+          {!brief && flow.lean && (
             <details className="ob__more">
               <summary>The next {flow.lean.horizonSec || 30} seconds: the model’s lean (for timing only, not a call)</summary>
               <Lean lean={flow.lean} />
@@ -280,12 +281,12 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
           )}
         </>
       )}
-      {!flow && <p className="vd-note">The flow reading starts with the next tick.</p>}
+      {!brief && !flow && <p className="vd-note">The flow reading starts with the next tick.</p>}
 
-      <p className="ob__fine">
+      {!brief && <p className="ob__fine">
         Five best levels only, a few snapshots a second — not every order. Resting quantity can be placed to mislead and cancelled before it trades, and a thirty-second lean is
         too short to trade on once costs are counted. Use it to time what the call above already says; it does not make the call.
-      </p>
+      </p>}
     </div>
   );
 }

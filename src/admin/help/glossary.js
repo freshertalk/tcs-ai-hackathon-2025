@@ -95,15 +95,6 @@ const ENTRIES = [
   [["History"], "What this stock has returned year by year, and how rough the ride was.", ".sv__tabs"],
 
   /* -------------------------------------------------------------- the charts */
-  [["Intraday · 1 min"], "Today in 1-minute candles: the fastest view. It turns first and misleads most.", ".sv__chartbar"],
-  [["Intraday · 5 min"], "Today in 5-minute candles — the view the live call is made on.", ".sv__chartbar"],
-  [["Daily"], "One candle per day with its moving averages, for the bigger picture.", ".sv__chartbar"],
-  [["3M", "6M", "1Y", "2Y"], "How much history the daily chart shows.", ".sv__chartbar"],
-  [["Last hour", "Last 2 h", "Full day"], "How much of today the 1-minute chart shows. Less time means wider candles.", ".ic__spans"],
-  [["EMA 20 / 50 / 200"], "Show the 20-, 50- and 200-day moving averages: the short, medium and long-term trend lines.", ".pc__toggles"],
-  [["Bollinger"], "Show Bollinger Bands: a band two standard deviations around the 20-day average. Price at an edge is stretched.", ".pc__toggles"],
-  [["Supertrend"], "Show the Supertrend line, a trailing level built from ATR. Price above it reads as an uptrend, below it as a downtrend.", ".pc__toggles"],
-  [["Setups"], "Mark the days on which a rule-based setup triggered.", ".pc__toggles"],
 
   /* ------------------------------------------------------------ the live call */
   [["Desk verdict"], "One mechanical reading of this stock on three horizons — today, days to weeks, and months to years — with every level it is based on."],
@@ -548,7 +539,7 @@ const ENTRIES = [
   [["More"], "The rest of the workspaces, the market clock, the Zerodha connection and the theme.", ".tm-bnav"],
   [["Connect"], "Go to the Desk to log in to Zerodha.", ".tm-sheet"],
   [["Light theme", "Dark theme"], "Switch the whole terminal between dark and light.", ".tm-sheet"],
-  [["Open on the Desk"], "Open this stock on the Desk: chart, live call, order book."],
+  [["Open on the Desk"], "Open this stock on the Desk: live call, the day in figures, order book."],
 
   /* ---- research: the direction */
   [["Long-term owner"], "Is this a stock in a durable uptrend worth owning? Its 200-day line, the long-term checks, its place in the 52-week range and its drawdown.", ".dir"],
@@ -666,7 +657,6 @@ const ENTRIES = [
   [["Near 52-wk high", "Near 52-wk low"], "Within 3% of the 52-week high or low (daily closes plus today's range).", ".mb"],
 
   /* ---- the full chart */
-  [["Chart"], "The full chart: every interval from 1 minute to 1 month, live, with indicators, drawing tools, compare, patterns, pivots and a technical summary.", ".sv__chartbar"],
   [["View"], "Candlestick patterns, pivot points and the price scale (auto, log, percent).", ".kc"],
   [["Zoom", "Zoom in", "Zoom out"], "Zoom the chart in or out around the newest bar (keys + and −; 0 resets). The mouse wheel and pinch work too.", ".kc"],
   [["Patterns"], "Marks candlestick patterns on the chart: engulfing, hammer, shooting star, morning and evening star.", ".kc"],

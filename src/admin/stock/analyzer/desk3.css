@@ -199,43 +199,6 @@
     scroll-margin-top: calc(var(--tm-top) + var(--dk-head) + 14px);
   }
 
-  /* the chart: its two bars are slim; the plot's height is set from the room the screen has left */
-  .tm .an.dk .sv--cockpit .sv__chart {
-    padding: 8px 10px 10px;
-    border-radius: var(--rd-6);
-  }
-  .tm .an.dk .sv--cockpit .sv__chart .sv__chartbar {
-    margin-bottom: 4px;
-    min-height: 0;
-  }
-  .tm .an.dk .sv--cockpit .sv__chart .sv__ranges button {
-    min-height: 26px;
-    padding-top: 2px;
-    padding-bottom: 2px;
-  }
-  .tm .an.dk .sv--cockpit .sv__chart .kc__bar {
-    padding-top: 2px;
-    padding-bottom: 4px;
-  }
-  /* the technical summary under the chart: three small gauges on one line, each with its reading beside it */
-  .tm .an.dk .sv--cockpit .sv__chart .ts {
-    gap: 4px;
-    padding: 6px 10px;
-  }
-  .tm .an.dk .sv--cockpit .sv__chart .ts__g {
-    grid-template-columns: 64px minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
-    justify-items: start;
-    align-items: center;
-    column-gap: 10px;
-    row-gap: 0;
-    text-align: left;
-  }
-  .tm .an.dk .sv--cockpit .sv__chart .ts__g svg {
-    grid-row: 1 / 4;
-    width: 64px;
-  }
-
   /* ---- the rail: under the head, the full height, its jumps always at the top */
   .tm .an.dk .sv--cockpit .sv__rail {
     padding-top: 0;

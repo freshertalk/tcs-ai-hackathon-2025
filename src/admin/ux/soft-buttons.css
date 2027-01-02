@@ -38,7 +38,6 @@
 }
 /* the segmented chips (periods, filters, kinds) soften with them */
 .adm .sv__ranges button,
-.adm .pc__toggles button,
 .adm .jp-chips > button,
 .adm .jp-chips > select {
   border-radius: var(--rd-4);

@@ -1058,3 +1058,307 @@
     padding: 5px 8px;
   }
 }
+
+/* The Desk's intraday data (IntradayData.jsx), where the chart stood until 2 January 2027 */
+.idt {
+  container-type: inline-size;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.idt .is-up {
+  color: var(--up-ink, var(--up));
+}
+.idt .is-down {
+  color: var(--down-ink, var(--down));
+}
+.idt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.idt__head h3 {
+  margin: 0;
+  font-size: var(--t-title);
+  font-weight: 600;
+}
+.idt__head p {
+  margin: 1px 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+}
+.idt__head nav {
+  display: flex;
+  gap: 16px;
+  font-size: var(--t-mid);
+}
+.idt__head nav a {
+  padding: 4px 0;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.idt__head nav a:hover {
+  text-decoration: underline;
+}
+.idt__clock {
+  display: block;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: var(--rd-1);
+  background: var(--line);
+  overflow: hidden;
+}
+.idt__clock i {
+  display: block;
+  height: 100%;
+  background: var(--ink-3);
+}
+
+/* the move, one line of six */
+.idt__moves {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 12px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-5);
+}
+.idt__moves > div {
+  padding: 7px 12px 8px;
+}
+.idt__moves > div + div {
+  border-left: 1px solid var(--line);
+}
+.idt dt {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-weight: 400;
+}
+.idt dd {
+  margin: 0;
+}
+.idt__moves dd {
+  font-size: var(--t-lead);
+  font-weight: 600;
+}
+
+.idt__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin-top: 16px;
+}
+.idt__col {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+}
+.idt__part {
+  min-width: 0;
+}
+.idt__part.is-wide {
+  grid-column: 1 / -1;
+}
+.an .idt .idt__part h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-mid);
+  font-weight: 600;
+}
+.idt__part h4 small {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-weight: 400;
+}
+.idt__note {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+
+/* the ranges, every row on one scale with the price in the middle */
+.idt__ranges,
+.idt__vol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-mid);
+}
+.idt__ranges li {
+  display: grid;
+  grid-template-columns: 106px auto minmax(40px, 1fr) auto 52px;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.idt__ranges b {
+  font-weight: 600;
+}
+.idt__ranges em {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-style: normal;
+  text-align: right;
+}
+.idt__rk {
+  color: var(--ink-2);
+}
+.idt__bar {
+  position: relative;
+  height: 10px;
+}
+.idt__bar::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: 50%;
+  width: 1px;
+  background: var(--ink-2);
+}
+.idt__bar i {
+  position: absolute;
+  top: 2px;
+  height: 6px;
+  border-radius: var(--rd-2);
+  background: var(--accent);
+}
+.idt__bar i.is-90 {
+  opacity: 0.25;
+}
+
+.idt__tape {
+  margin: 0;
+  font-size: var(--t-mid);
+}
+.idt__tape > div {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+}
+.idt__tape dt {
+  color: var(--ink-2);
+  font-size: inherit;
+}
+.idt__tape dd {
+  font-weight: 500;
+}
+.idt__tape small {
+  margin-left: 6px;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-weight: 400;
+}
+
+.idt__vol li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  min-height: 25px;
+  color: var(--ink-2);
+}
+.idt__vol li.is-here span {
+  color: var(--ink);
+  font-weight: 600;
+}
+.idt__vol li.is-here span::before {
+  content: "▸ ";
+  color: var(--accent);
+}
+.idt__vol b {
+  color: var(--ink);
+  font-weight: 500;
+  text-align: right;
+}
+.idt__vol u,
+.idt__v u {
+  display: block;
+  height: 8px;
+  border-radius: 0 var(--rd-1) var(--rd-1) 0;
+  background: color-mix(in srgb, var(--accent) 38%, var(--surface));
+}
+.idt__vol li.is-top u {
+  background: var(--accent);
+}
+
+.idt__scroll {
+  overflow-x: auto;
+}
+.idt__steps {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-mid);
+  white-space: nowrap;
+}
+.idt__steps th,
+.idt__steps td {
+  padding: 6px 0 6px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+}
+.idt__steps thead th {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.idt__steps th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.idt__steps tbody th {
+  color: var(--ink-2);
+}
+.idt__steps tbody th small {
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+.idt__v {
+  display: inline-grid;
+  grid-template-columns: 64px 62px;
+  align-items: center;
+}
+
+@container (max-width: 620px) {
+  .idt__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .idt__moves {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .idt__moves > div:nth-child(4) {
+    border-left: 0;
+  }
+  .idt__moves > div:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+  .idt__v {
+    grid-template-columns: 0 auto;
+  }
+}
+
+/* the order book without its own card: the panel is the card */
+.an .idt .ob {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.an .idt .ob__top {
+  margin: 0 0 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.an .idt .ob__top h4 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

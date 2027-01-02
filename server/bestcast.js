@@ -205,6 +205,7 @@ class Bestcast {
       livePrice: hv.livePrice || null,
       anchor: hv.anchor || null,
       sigmaPct: hv.sigmaPct ?? null,
+      ahead: hv.ahead || null, // how far it may go in the next hour and by the close, and the pace of the day (market/aheadrange.js)
       horizons,
       notes: [...(hv.notes || []), ...(cv && cv.offForm ? ["Today is off-form: the forecasts are missing clearly more than usual, so no lean is stronger than slight in the consensus."] : [])],
     };
@@ -472,7 +473,7 @@ module.exports = { Bestcast, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
 /** @typedef {{ horizon: Horizon3, consensus?: Consensus | null, market: MarketService, docs: FileDocs, playbook?: Playbook | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
-/** @typedef {{ available: boolean, anchor?: { at: string, price: number } | null, sigmaPct?: number | null, livePrice?: { price: number, stale: boolean } | null, horizons?: Shown[], nowcast?: { available: boolean, leads: boolean, horizons?: Horizon2[] }, notes?: (string | Note)[], symbol?: string, asOf?: string, rule?: string, checkRule?: string, record?: RecordOut, price?: number, reason?: string, closed?: boolean }} Hv */
+/** @typedef {{ available: boolean, anchor?: { at: string, price: number } | null, sigmaPct?: number | null, ahead?: ReturnType<typeof import("./market/aheadrange").aheadOf>, livePrice?: { price: number, stale: boolean } | null, horizons?: Shown[], nowcast?: { available: boolean, leads: boolean, horizons?: Horizon2[] }, notes?: (string | Note)[], symbol?: string, asOf?: string, rule?: string, checkRule?: string, record?: RecordOut, price?: number, reason?: string, closed?: boolean }} Hv */
 /** @typedef {{ price: number, low: number | null, high: number | null, pct?: number | null, pUp: number, lean: string, tier: string, held?: HeldOfOut | null, would?: StatedWould, own?: { lean: string, tier: string, pUp: number }, helped?: Helped, key: string, minutes?: number, minutesAhead?: number, at: string, h?: number, from?: number, help?: string | null, weights?: { key: string, name: string, weight: number }[], learnedLeads?: boolean, basis?: string, by?: string, moveKept?: number, parts?: Record<string, unknown>, tierRecord?: { calls: number, right: number | null } | null, record?: ReturnType<typeof B.summaryOf>, carried?: boolean }} Shown */
 /** @typedef {{ by: string, calls: number, right: number, sessions: number, t: null }} Helped */
 /** @typedef {{ minutes?: number, at: string, price: number, pct?: number, low: number, high: number, pUp: number, key: string, parts?: { evidence: Evidence } }} Horizon2 */

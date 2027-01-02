@@ -3,7 +3,7 @@
 //
 //   Look         dark or light, the accent colour, the text size, comfortable or compact, movement on or off
 //   Workspaces   which ones the terminal shows, in what order, and which one "Open the terminal" opens
-//   The Desk     whether the day board starts open, how the positions dock behaves, the chart it starts with
+//   The Desk     whether the day board starts open, how the positions dock behaves
 //   This page    which blocks /vdesk shows
 // A preference arranges and hides; it cannot open a workspace your role does not allow.
 
@@ -31,12 +31,6 @@ const DOCKS = [
   ["auto", "By itself", "Open only while it holds a position."],
   ["open", "Open", "Always open when the Desk opens."],
   ["closed", "Closed", "Always closed when the Desk opens."],
-];
-const CHARTS = [
-  ["pro", "Full chart"],
-  ["m1", "1 minute"],
-  ["m5", "5 minutes"],
-  ["daily", "Daily"],
 ];
 
 /** A row of choices, one of which is on. */
@@ -193,10 +187,7 @@ export default function CustomizeCard() {
           <Row label="Positions dock">
             <Seg label="Positions dock" value={prefs.desk.dock} onPick={(dock) => save({ desk: { dock } }, { desk: true })} options={DOCKS} />
           </Row>
-          <Row label="Chart">
-            <Seg label="The chart the Desk starts with" value={prefs.desk.chart} onPick={(chart) => save({ desk: { chart } }, { desk: true })} options={CHARTS} />
-          </Row>
-          <p className="cz-note">The Desk still remembers what you last did on a device; these are what a new device starts with, and what this one switches to now.</p>
+          <p className="cz-note">The Desk still remembers what you last did on a device; this is what a new device starts with, and what this one switches to now.</p>
           <h3>This page</h3>
           <div className="cz-checks">
             <Check label="Trading now" checked={prefs.home.cockpit !== false} onChange={(cockpit) => save({ home: { cockpit } })} tip="The band at the head of the live market: where the clock is in the trading day, your P&L, loss room and positions, and under the indices the followed stocks with a trade in play." />

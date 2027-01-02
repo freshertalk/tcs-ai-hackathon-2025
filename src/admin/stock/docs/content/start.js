@@ -41,7 +41,7 @@ export const START = [
       { h: "The workspaces of the terminal" },
       { table: { label: "Workspaces", head: ["Workspace", "Key", "For", "Who sees it"], rows: [
         ["**Watchlist**", "1", "Your NSE stocks, one row each, with the desk’s view; the Sniper as one line above the table", "Admin"],
-        ["**Desk**", "2", "One stock in depth: the live call and the trade plan beside the chart, the news with the plan, the verdict, the AI, the technicals, and Swing & long term in a tab of its own", "Admin"],
+        ["**Desk**", "2", "One stock in depth: the live call and the trade plan beside the day's figures, the news with the plan, the verdict, the AI, the technicals, and Swing & long term in a tab of its own", "Admin"],
         ["**Positions**", "3", "Positions with the Live board’s word on each, holdings, orders, funds, your limits and the AI position coach", "Owner"],
         ["**Now**", "4", "The market in one strip, your positions, the day (session, radar, checklist), every followed stock with its next 5 and 15 minutes; **Automatic systems** holds the Autopilot", "Admin"],
         ["**Trade setup**", "5", "The morning’s fifteen readings, kept current by the desk", "Admin"],

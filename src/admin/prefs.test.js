@@ -8,11 +8,11 @@ beforeEach(() => window.localStorage.clear());
 
 test("whatever is at hand becomes a complete set; a change is laid over it part by part", () => {
   expect(fillPrefs(null)).toEqual(DEFAULT_PREFS);
-  expect(fillPrefs({ accent: "teal", nav: { order: "nope" }, desk: { dock: "open" } })).toEqual({ ...DEFAULT_PREFS, accent: "teal", desk: { dock: "open", chart: "pro" } });
-  const cur = fillPrefs({ nav: { order: ["paper"], hidden: ["advisor"] }, desk: { chart: "m5" } });
+  expect(fillPrefs({ accent: "teal", nav: { order: "nope" }, desk: { dock: "open" } })).toEqual({ ...DEFAULT_PREFS, accent: "teal", desk: { dock: "open" } });
+  const cur = fillPrefs({ nav: { order: ["paper"], hidden: ["advisor"] }, desk: { dock: "open" } });
   const next = mergePrefs(cur, { nav: { hidden: [] }, desk: { dock: "closed" }, home: { today: false } });
   expect(next.nav).toEqual({ order: ["paper"], hidden: [] });
-  expect(next.desk).toEqual({ dock: "closed", chart: "m5" });
+  expect(next.desk).toEqual({ dock: "closed" });
   expect(next.home).toEqual({ status: true, today: false, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true });
 });
 
@@ -38,12 +38,12 @@ test("the look goes onto the private area's root; the Desk's start is written wh
   expect(document.documentElement.style.fontSize).toBe("");
 
   // a device that has chosen keeps its choice…
-  window.localStorage.setItem("vpt.desk.chart", "daily");
-  applyDesk({ desk: { dock: "open", chart: "m1" } });
-  expect(window.localStorage.getItem("vpt.desk.chart")).toBe("daily");
-  expect(window.localStorage.getItem("vpt.terminal.dock")).toBe("open");
+  window.localStorage.setItem("vpt.terminal.dock", "closed");
+  applyDesk({ desk: { dock: "open" } });
+  expect(window.localStorage.getItem("vpt.terminal.dock")).toBe("closed");
   // …until you choose here, now
-  applyDesk({ desk: { dock: "auto", chart: "m1" } }, true);
-  expect(window.localStorage.getItem("vpt.desk.chart")).toBe("m1");
+  applyDesk({ desk: { dock: "open" } }, true);
+  expect(window.localStorage.getItem("vpt.terminal.dock")).toBe("open");
+  applyDesk({ desk: { dock: "auto" } }, true);
   expect(window.localStorage.getItem("vpt.terminal.dock")).toBeNull();
 });

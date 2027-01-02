@@ -26,7 +26,7 @@
 }
 
 /* ---- one family of surfaces: a hairline, a small corner, no lift */
-.adm .tm .an.dk4 :is(.wl, .sv__rail, .sv__chart, .ab, .an-card, .dkb-card, .dg) {
+.adm .tm .an.dk4 :is(.wl, .sv__rail, .ab, .an-card, .dkb-card, .dg) {
   border: 1px solid var(--line);
   border-radius: var(--dk-r);
   background-color: var(--surface);
@@ -638,11 +638,6 @@
     gap: 12px;
   }
 }
-
-/* ================================================================ the cards under the first screen: room to read */
-.adm .tm .an.dk4 .sv__chart {
-  padding: 12px 14px 14px;
-}
 .adm .tm .an.dk4 .sv__fcwrap {
   gap: 14px;
 }
@@ -651,51 +646,6 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
   color: var(--ink-3);
-}
-
-/* the chart's two toolbars, slim: the chart type on one line, the intervals and tools on one line */
-.adm .tm .an.dk4 .sv__chart .sv__chartbar {
-  min-height: 0;
-  margin: 0 0 4px;
-}
-@media (min-width: 1280px) {
-  .adm .tm .an.dk4 .sv__chart {
-    padding: 8px 12px 12px;
-  }
-  .adm .tm .an.dk4 .sv__chart .sv__chartbar .sv__ranges button {
-    min-height: 28px;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar {
-    gap: 3px;
-    padding-top: 0;
-    padding-bottom: 4px;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar .kc__ivbtns button {
-    min-width: 24px;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar > select.kc__sel {
-    max-width: 96px;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar .kc__menuwrap > button {
-    padding-left: 7px;
-    padding-right: 7px;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar > .kc__icon {
-    width: 24px;
-    min-width: 24px;
-    padding: 0;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar > .kc__sep {
-    display: none;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar > .kc__grow {
-    min-width: 0;
-    flex-basis: 0;
-  }
-  .adm .tm .an.dk4 .sv__chart .kc__bar .kc__ivbtns button {
-    padding-left: 4px;
-    padding-right: 4px;
-  }
 }
 
 /* a laptop screen: a little tighter, so more of the chart is on the first screen */

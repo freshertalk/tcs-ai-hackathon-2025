@@ -1,5 +1,5 @@
-// The chart on a page of its own (/vdesk/chart/SYMBOL), opened from the Desk's "open in a new tab"
-// button — like Kite's full chart. Everything the Desk's chart has, filling the window: intervals,
+// The chart on a page of its own (/vdesk/chart/SYMBOL), opened from "Chart page" in the Desk's intraday data (the Desk itself
+// shows figures, not candles, since 2 January 2027). It fills the window: the live call's entry, stop and targets, intervals,
 // chart types, indicators, drawing tools, compare, patterns, pivots, zoom and the technical
 // summary, with live prices while Zerodha is connected. Another stock is one search away.
 
@@ -99,6 +99,7 @@ export default function ChartPage() {
   const valid = SYMBOL_RE.test(symbol);
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [quote, setQuote] = useState(null);
+  const [picture, setPicture] = useState(null); // the live call, drawn on the candles
   const [read, setRead] = useState({ at: 0, failed: false }); // the last quote that came, and whether the newest read did
   const [theme, toggleTheme] = useDeskTheme();
   const mode = status ? status.mode : "none";
@@ -130,18 +131,23 @@ export default function ChartPage() {
     };
   }, [symbol, valid]);
   useEffect(() => {
-    setQuote(null); // never the last stock's price under the new name
+    setQuote(null); // never the last stock's price, or its call, under the new name
+    setPicture(null);
     setRead({ at: 0, failed: false });
     if (!valid) return undefined;
     let alive = true;
-    const ask = () =>
-      api(`/api/admin/market/quotes?symbols=${encodeURIComponent(symbol)}`)
+    const ask = () => {
+      api(`/api/admin/market/verdict/${encodeURIComponent(symbol)}`)
+        .then((v) => alive && setPicture((v && v.available && v.picture) || null))
+        .catch(() => alive && setPicture(null));
+      return api(`/api/admin/market/quotes?symbols=${encodeURIComponent(symbol)}`)
         .then((d) => {
           if (!alive) return;
           setQuote((d.quotes || {})[symbol] || null);
           setRead({ at: Date.now(), failed: false });
         })
         .catch(() => alive && setRead((r) => ({ ...r, failed: true })));
+    };
     ask();
     const id = everyVisible(ask, 30000, { topics: ["market"] });
     return () => {
@@ -175,7 +181,7 @@ export default function ChartPage() {
           </button>
         </header>
         <main className="kp__main">
-          {valid ? <ProChart key={symbol} symbol={symbol} live={mode === "kite"} standalone /> : <p className="kc__note">That is not a valid NSE symbol. Search for a stock above.</p>}
+          {valid ? <ProChart key={symbol} symbol={symbol} live={mode === "kite"} picture={picture} /> : <p className="kc__note">That is not a valid NSE symbol. Search for a stock above.</p>}
         </main>
       </div>
     </TickContext.Provider>

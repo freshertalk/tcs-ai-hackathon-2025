@@ -329,7 +329,7 @@ export default function NowView({ onOpen }) {
                   return (
                     <tr key={r.symbol} className={r.available ? "" : "is-off"}>
                       <th scope="row">
-                        <button type="button" className="nw-sym" onClick={() => onOpen && onOpen(r.symbol)} data-tip="Open this stock on the Desk: the chart, the whole evidence board and the order book">
+                        <button type="button" className="nw-sym" onClick={() => onOpen && onOpen(r.symbol)} data-tip="Open this stock on the Desk: the day in figures, the whole evidence board and the order book">
                           {r.symbol}
                         </button>
                         {r.available && r.top && r.top.length > 0 && <small className="nw-top">{r.top.map((x) => `${x.state > 0 ? "▲" : "▽"} ${x.name}`).join(" · ")}</small>}

@@ -193,7 +193,7 @@ See 3.1 (public: `/`, redirects; `/api/*` notice) and 3.2 (the 18 private routes
 
 ### 4.2 State and storage keys (in this scope)
 
-- `localStorage`: `vpt.prefs` (the preference set), `vpt.desk.board`, `vpt.terminal.dock`, `vpt.desk.chart`, `vpt.desk.theme` (read and written by `prefs.js`), `vpt.tips.hint` (`Shell.jsx:15`). Other keys in the sub-folders belong to other readers. `sessionStorage`: none in the top-level files (grep).
+- `localStorage`: `vpt.prefs` (the preference set), `vpt.desk.board`, `vpt.terminal.dock`, `vpt.desk.theme` (read and written by `prefs.js`), `vpt.tips.hint` (`Shell.jsx:15`). Other keys in the sub-folders belong to other readers. `sessionStorage`: none in the top-level files (grep).
 - In-memory: `api.js` `seen` Map (max 120 entries), `active`, `queue`, `coolUntil`; `live.js` module state (`subs`, `state`, `backoff`, `fails`, `lastSeq`, `boot`); `aiStatus.js` `state`.
 - Browser channels: `BroadcastChannel "vpt-live"`, `"vpt-ai-status"`; Web Lock `vpt-live-leader`.
 - Contexts: `AuthContext` (`auth.js`), `PrefsContext` (`prefs.js:128`), plus Dialog and Temple (other readers).

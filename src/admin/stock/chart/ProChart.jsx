@@ -19,7 +19,6 @@ import {
   PriceScaleMode,
 } from "lightweight-charts";
 import { api } from "../../api";
-import { adminPath } from "../../paths";
 import { useTick } from "../analyzer/liveTicks";
 import { callLines, CHART_TYPES, FIB_LEVELS, PREFS_V, startPrefs, STUDIES, studyOf, TOOLS, withLines } from "./config";
 import * as S from "./studies";
@@ -67,11 +66,8 @@ function palette(el) {
   return { bg: v("--surface", "#131a23"), ink: v("--ink-2", "#b3bdc9"), grid: v("--line", "rgba(255,255,255,0.08)"), up: v("--up", "#2ebd85"), down: v("--down", "#f6465d"), accent: v("--accent", "#6aaeee") };
 }
 
-/**
- * @param standalone  the chart is the whole page (opened in its own tab): it fills the window and
- *                    has no "open in a new tab" button of its own
- */
-export default function ProChart({ symbol, live = false, height = null, standalone = false, picture = null }) {
+/** @param picture the desk verdict's clear picture: its entry, stop and targets are drawn on the candles */
+export default function ProChart({ symbol, live = false, picture = null }) {
   const prefs0 = useMemo(() => startPrefs(readPrefs()), []);
   const [interval, setInterval_] = useState(prefs0.interval);
   const [type, setType] = useState(prefs0.type || "candles");
@@ -498,7 +494,6 @@ export default function ProChart({ symbol, live = false, height = null, standalo
       setPending(null);
     }
   };
-  const newTab = adminPath(`/chart/${encodeURIComponent(symbol)}`);
 
   const toggleStudy = (id) => setStudies((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const shot = () => {
@@ -516,10 +511,9 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   };
   const filtered = STUDIES.filter((s) => !query || s.label.toLowerCase().includes(query.toLowerCase()));
   const groups = [...new Set(filtered.map((s) => s.group))];
-  const h = full ? "100%" : standalone ? undefined : height || undefined; // a page of its own sizes the plot in CSS
 
   return (
-    <section className={`kc ${full ? "is-full" : ""} ${standalone ? "kc--page" : ""}`} ref={box} aria-label={`Chart of ${symbol}`}>
+    <section className={`kc ${full ? "is-full" : ""} kc--page`} ref={box} aria-label={`Chart of ${symbol}`}>
       <div className="kc__bar" role="toolbar" aria-label="Chart controls">
         <select className="kc__sel kc__ivsel" value={iv.id} onChange={(e) => setInterval_(e.target.value)} aria-label="Interval">
           {S.INTERVALS.map((x) => (
@@ -647,11 +641,6 @@ export default function ProChart({ symbol, live = false, height = null, standalo
         <button type="button" className="kc__icon" onClick={goFull} aria-label={full ? "Leave full screen" : "Full screen"} data-tip="Full screen.">
           {full ? "⤡" : "⛶"}
         </button>
-        {!standalone && (
-          <a className="kc__icon" href={newTab} target="_blank" rel="noopener noreferrer" aria-label="Open this chart in a new tab" data-tip="Open this chart in a new tab, with every tool — like Kite's full chart.">
-            ↗
-          </a>
-        )}
       </div>
 
       <div className="kc__body">
@@ -672,7 +661,7 @@ export default function ProChart({ symbol, live = false, height = null, standalo
             🗑
           </button>
         </div>
-        <div className="kc__plot" style={{ height: h }} tabIndex={0} onKeyDown={onKey} aria-label={`${symbol} chart. Plus and minus zoom, 0 resets.`}>
+        <div className="kc__plot" style={{ height: full ? "100%" : undefined }} tabIndex={0} onKeyDown={onKey} aria-label={`${symbol} chart. Plus and minus zoom, 0 resets.`}>
           <div className="kc__zoom" role="group" aria-label="Zoom">
             <button type="button" onClick={() => zoom(1 / 0.7)} aria-label="Zoom out" data-tip="Zoom out (−)">
               −

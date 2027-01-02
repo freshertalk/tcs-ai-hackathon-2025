@@ -250,7 +250,7 @@ export const PLATFORM = [
       { ul: [
         "**Look:** dark or light; the **accent colour** (blue, teal, green, amber, rose, violet — what is selected, linked or live; green and red still mean up and down); the **text size** (small, normal, large, larger — everything scales together); **spacing** (comfortable or compact: compact fits more on a screen, nothing is hidden); and **movement** on or off.",
         "**Workspaces:** untick one to hide it from the terminal's tab bar and from this page; the arrows change the order of the tabs; **Opens on** chooses the workspace *Open the terminal* takes you to. The Desk is the way in and always stays.",
-        "**The Desk:** how the positions dock behaves (by itself, always open, always closed) and which chart the Desk starts with. The Desk still remembers what you last did on a device; these are what a new device starts with, and what this one switches to now.",
+        "**The Desk:** how the positions dock behaves (by itself, always open, always closed). The Desk still remembers what you last did on a device; this is what a new device starts with, and what this one switches to now.",
         "**This page:** show or hide the status row, Today and the Workspaces list.",
         "**Put everything back** returns all of it to how the site came (it asks first). No data, setting or account is touched.",
       ] },
@@ -521,9 +521,9 @@ export const PLATFORM = [
     id: "chart",
     part: "platform",
     title: "The full chart",
-    intro: "A professional chart with seven chart types, twenty-one indicators, drawing tools, compare, patterns, pivots and a technical summary — in the Desk or in its own browser tab.",
+    intro: "A professional chart with seven chart types, twenty-one indicators, drawing tools, compare, patterns, pivots and a technical summary, on a page of its own.",
     blocks: [
-      { p: "The chart uses TradingView’s open-source **Lightweight Charts** (version 5.1.0, Apache-2.0). The library’s logo stays on the chart and an attribution line is printed under every chart, as the licence requires. Open it full-page with **↗ Open this chart in a new tab** (`/vdesk/chart/SYMBOL`)." },
+      { p: "The chart uses TradingView’s open-source **Lightweight Charts** (version 5.1.0, Apache-2.0). The library’s logo stays on the chart and an attribution line is printed under every chart, as the licence requires. Open it from the Desk with **Chart page ↗** in the intraday data (`/vdesk/chart/SYMBOL`). Until 2 January 2027 it also stood on the Desk; the day in figures took that place." },
       { h: "Intervals and data" },
       { ul: [
         "**1m, 3m, 5m, 10m, 15m, 30m, 1H, 1D, 1W, 1M** (a drop-down on narrow screens). Daily is the default. Intraday intervals need Zerodha; **weekly and monthly bars are built from daily bars** (weeks start Monday).",

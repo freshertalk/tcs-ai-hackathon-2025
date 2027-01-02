@@ -5,30 +5,26 @@ import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
 import { clock, day, inr, isNum, num, pct, signed, tone, when } from "./format";
 import { useTick } from "./liveTicks";
-import PriceChart from "./PriceChart";
 import DeskGlance from "./DeskGlance";
 import { MisChip, useMorning } from "./MorningCall";
 import { History, Indicators, Levels, ScoreCard, Setups } from "./Panels";
 import PositionSizer from "./PositionSizer";
 import BacktestPanel from "./BacktestPanel";
 import VerdictPanel, { SlowHorizons } from "./VerdictPanel";
-import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
 import Trust, { proofOf } from "../../Trust";
 import useVerdict, { callActive, callLabel, callTone, leanOf, relyWord, scoreSays, scoreShown } from "./useVerdict";
 import { dailyWords } from "./reading";
 import { exchangeNow } from "../../clock/exchangeClock";
 import useTripwires from "./useTripwires";
-import useTape from "./useTape";
 import useDeskAi from "./useDeskAi";
 import DeskAi from "./DeskAi";
 import OrderBook from "./OrderBook";
 import KeyLevels from "./KeyLevels";
-import FastRead from "./FastRead";
+import IntradayData from "./IntradayData";
 import HeldHere from "../trade/HeldHere";
 import { TradeButtons } from "../trade/TradeContext";
 import Behaviour from "./Behaviour";
-import ProChart from "../chart/ProChart";
 import AiBrain from "./AiBrain";
 import SessionHistory from "./SessionHistory";
 import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
@@ -61,27 +57,11 @@ const TABS = [
   { id: "backtest", label: "Backtest" },
   { id: "history", label: "History" },
 ];
-const RANGES = [
-  { bars: 66, label: "3M" },
-  { bars: 130, label: "6M" },
-  { bars: 260, label: "1Y" },
-  { bars: 520, label: "2Y" },
-];
-
 const enc = encodeURIComponent;
+// the daily reading; its own candles are not drawn here any more, so the fewest the server gives are asked for
+const analysisUrl = (symbol) => `/api/admin/market/analysis/${enc(symbol)}?bars=60`;
 
-// the chart you last chose (1 min, 5 min or daily) is remembered on this device
-const CHART_KEY = "vpt.desk.chart";
-const storedChart = () => {
-  try {
-    const m = window.localStorage.getItem(CHART_KEY);
-    return ["pro", "m1", "m5", "daily"].includes(m) ? m : null;
-  } catch (_) {
-    return null;
-  }
-};
-
-// On a wide screen the verdict sits in its own column beside the chart. On
+// On a wide screen the verdict sits in its own column beside the day's figures. On
 // anything narrower it becomes the first tab, so nothing is pushed out of reach.
 const BEHIND_KEY = "vpt.desk.behind";
 function storedBehind() {
@@ -92,19 +72,17 @@ function storedBehind() {
   }
 }
 const WIDE = "(min-width: 1280px)";
-// the chart is fitted to the screen wherever the positions dock (not the phone's bottom bar) is the bottom edge
-const FIT = "(min-width: 1101px)";
-function useWide(query = WIDE) {
+function useWide() {
   const can = typeof window !== "undefined" && typeof window.matchMedia === "function";
-  const [wide, setWide] = useState(() => (can ? window.matchMedia(query).matches : true));
+  const [wide, setWide] = useState(() => (can ? window.matchMedia(WIDE).matches : true));
   useEffect(() => {
     if (!can) return undefined;
-    const mq = window.matchMedia(query);
+    const mq = window.matchMedia(WIDE);
     const on = () => setWide(mq.matches);
     on();
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
-  }, [can, query]);
+  }, [can]);
   return wide;
 }
 
@@ -113,12 +91,9 @@ function useWide(query = WIDE) {
  *   · the head's height, written to --dk-head on the stock's frame, so the rail can sit exactly under it;
  *   · where the three columns start on the page, written to --dk-grid-top on the Desk, so the watchlist column and
  *     the rail end exactly at the bottom of the screen;
- *   · the height the chart may take: what the screen has left under the chart's own top edge, above the positions dock.
- *     It is measured, not guessed, because what stands above the chart changes (a notice, a wrapped line).
- * @returns { frame, head, chartHeight } — two callback refs and a number of pixels (null: let the chart size itself)
+ * @returns { frame, head, measure, element } — two callback refs, a fresh measurement on request and the frame itself
  */
-function useCockpit(enabled) {
-  const [chartHeight, setChartHeight] = useState(null);
+function useCockpit() {
   const els = useRef({ frame: null, head: null, ro: null, timer: 0 });
   const measure = useCallback(() => {
     const { frame, head } = els.current;
@@ -128,21 +103,7 @@ function useCockpit(enabled) {
     // the watchlist column and the rail end at the bottom of the screen from THAT line, not from the top bar
     const grid = frame.closest(".an__grid");
     if (grid && grid.parentElement) grid.parentElement.style.setProperty("--dk-grid-top", `${Math.round(grid.getBoundingClientRect().top + window.scrollY)}px`);
-    if (!enabled) {
-      setChartHeight(null);
-      return;
-    }
-    const plot = frame.querySelector(".sv__chart .kc__plot");
-    if (!plot) return;
-    // the chart stands right under the first-sight panel (27 Nov 2026): it takes what the screen has left from its own top
-    // edge down to the positions dock, so the price, the key figures and the chart are seen together — never less than a
-    // readable 380px, never more than 640px
-    const dock = document.querySelector(".tm-dock");
-    const top = plot.getBoundingClientRect().top + window.scrollY;
-    const room = window.innerHeight - (dock ? dock.offsetHeight : 0) - top - 14;
-    const next = Math.max(380, Math.min(640, Math.round(room)));
-    setChartHeight((cur) => (cur !== null && Math.abs(cur - next) < 6 ? cur : next));
-  }, [enabled]);
+  }, []);
   // a short timer, not an animation frame: a frame never comes while the tab is in the background, and the layout
   // must be right the moment you switch to it
   const later = useCallback(() => {
@@ -183,7 +144,7 @@ function useCockpit(enabled) {
     };
   }, [later]);
   const element = useCallback(() => els.current.frame, []);
-  return { frame, head, chartHeight, measure: later, element };
+  return { frame, head, measure: later, element };
 }
 
 /** The bar that stays on screen: symbol, the live call, and the price — flashing on each tick. */
@@ -340,10 +301,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   }, [symbol]);
   const wide = useWide();
   const [tab, setTab] = useState(wide ? "overview" : "verdict");
-  // a year of candles is too dense for a phone; start there with six months
-  const [bars, setBars] = useState(() => (typeof window !== "undefined" && window.innerWidth < 700 ? 130 : 260));
   const [seed, setSeed] = useState(null);
-  const [chartMode, setChartMode] = useState(storedChart); // null = pick for me
   const verdict = useVerdict(symbol, status);
   const review = useDeskReview(symbol);
   // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
@@ -374,7 +332,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   }, [symbol]);
   const fcRef = useRef(null);
   const parts = useDeskParts(); // a phone shows the Desk one part at a time
-  const cockpit = useCockpit(useWide(FIT));
+  const cockpit = useCockpit();
   // every tick is checked against the call's levels the instant it arrives; a break re-reads the call at once
   const wireEvents = useTripwires(symbol, verdict.state.data, {
     alerts: verdict.alerts,
@@ -383,8 +341,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const top = useRef(null);
 
   const live = status.mode === "kite";
-  // the 1-minute tape is fetched only while its chart is the one on screen
-  const minute = useTape(symbol, 1, live && chartMode === "m1", Boolean(status.marketHours));
   // Desk AI: ON for this stock by a press, asked when something happens, never on a loop
   const callNow = verdict.state.data && verdict.state.data.available && verdict.state.data.day ? verdict.state.data.day : null;
   const deskAi = useDeskAi(symbol, {
@@ -394,22 +350,13 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
     active: live && Boolean(status.marketHours),
     px: quote && !quoteOld && isNum(quote.last) ? quote.last : null,
   });
-  const pickChart = (m) => {
-    setChartMode(m);
-    try {
-      window.localStorage.setItem(CHART_KEY, m);
-    } catch (_) {
-      /* private mode — the choice lasts for this visit */
-    }
-  };
-
   const load = useCallback(
     (quiet) => {
       let alive = true;
       // a stock that was open a moment ago is drawn at once from its last reading
-      const seenBefore = quiet ? null : peek(`/api/admin/market/analysis/${enc(symbol)}?bars=${bars}`);
+      const seenBefore = quiet ? null : peek(analysisUrl(symbol));
       if (!quiet) setState(seenBefore ? { loading: false, data: seenBefore } : { loading: true });
-      api(`/api/admin/market/analysis/${enc(symbol)}?bars=${bars}`)
+      api(analysisUrl(symbol))
         .then((d) => alive && setState({ loading: false, data: d }))
         .catch((e) => alive && setState((s) => (quiet && s.data ? { ...s, refreshError: e.message } : { loading: false, error: e.message })));
       if (live) {
@@ -421,7 +368,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         alive = false;
       };
     },
-    [symbol, bars, live]
+    [symbol, live]
   );
 
   useEffect(() => load(false), [load]);
@@ -456,13 +403,13 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const remeasure = cockpit.measure;
   useEffect(() => {
     remeasure();
-  }, [remeasure, chartMode, state.loading, wide, Boolean(a && a.stale), Boolean(verdict.state.data)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [remeasure, state.loading, wide, Boolean(a && a.stale), Boolean(verdict.state.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a link in the first-sight panel opens its analysis tab and brings the tabs into view
   const openTab = (id) => {
     setTab(id);
     parts.show("more");
   };
-  // the whole verdict: under the chart on a wide screen, else its own tab
+  // the whole verdict: under the day's figures on a wide screen, else its own tab
   const showVerdict = () => (wide ? parts.show("levels") : openTab("verdict"));
   const sizeThis = (entry, stop) => {
     setSeed({ entry, stop, at: Date.now() });
@@ -499,7 +446,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   // everything live comes from the verdict poll (every 5 s in market hours)
   const vd = verdict.state.data || null;
   const dayCall = vd && vd.available && vd.day ? vd.day : null;
-  const tape = vd && vd.tape && vd.tape.bars && vd.tape.bars.length ? vd.tape : null;
   const px = quote && quote.streamed && isNum(quote.last) ? quote.last : vd && vd.available && vd.quoteLive && isNum(vd.last) ? vd.last : last;
   const pc = quote && isNum(quote.prevClose) ? quote.prevClose : a.price.prevClose;
   // the trade plan takes the place of "before you act" while the market is open; what the forecast says against the plan
@@ -509,9 +455,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const forecastWarns = hasPlan && core.data.plan ? tradeChecks({ day: dayCall, h5: castHz.find((x) => x.key === "5") || null, h15: castHz.find((x) => x.key === "15") || null, price: px, minsToSquareOff: minsToSquareOff(morning && morning.squareOff, nowMs) }).filter((c) => c.tone === "warn" && c.id !== "mis") : [];
   const pxChg = isNum(pc) && pc > 0 ? px - pc : chg;
   const pxChgPct = isNum(pc) && pc > 0 ? ((px - pc) / pc) * 100 : chgPct;
-  const wanted = chartMode || "pro";
-  const mode = (wanted === "m1" && !live) || (wanted === "m5" && !tape) ? "daily" : wanted;
-  const m1 = minute.data && minute.data.available ? minute.data : null;
   // today's range
   const dayHigh = quote && isNum(quote.high) ? quote.high : a.price.high;
   const dayLow = quote && isNum(quote.low) ? quote.low : a.price.low;
@@ -615,7 +558,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
 
       {/* 15 Dec 2026, the owner: "Redesign Desk screen for best intraday uses purposes". The decision row comes first, right
           under the price: the live call with its plan, the next 5 and 15 minutes (from the price now), and the call read
-          against the forecast — "before you act". The chart follows it; the day's figures follow the chart. */}
+          against the forecast — "before you act". The intraday data follows it. */}
       {/* 27 Dec 2026: the Desk in five steps, open above the plan on a first visit only; after "Got it" it lives at the foot */}
       <DeskPartsBar />
       <DeskPart id="plan">
@@ -635,78 +578,23 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         }
         aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={castNow} price={px} squareOff={morning && morning.squareOff} />}
       />
-      {/* 1 Jan 2027: the news stands with the plan: under it on a phone, under the plan and the chart on a wider screen */}
+      {/* 1 Jan 2027: the news stands with the plan: under it on a phone, under the plan and the day's figures on a wider screen */}
       {parts.phone && news}
       </DeskPart>
 
-      {/* 29 Dec 2026: the chart stands beside the clear picture on a wide screen and right under it on a narrow one */}
-      <DeskPart id="chart">
+      {/* 2 Jan 2027: the day in figures stands where the chart stood, beside the clear picture on a wide screen and right under it on a
+          narrow one; the chart itself is one press away, in Kite or on the desk's own page */}
+      <DeskPart id="data">
       <div className="sv__low">
-        <section className="an-card sv__chart" aria-label="Chart">
-          <div className="sv__chartbar">
-            <div className="sv__ranges" role="group" aria-label="Chart type">
-              <button
-                type="button"
-                aria-pressed={mode === "pro"}
-                onClick={() => pickChart("pro")}
-                data-tip="The full chart: every interval from 1 minute to 1 month, live, with indicators, drawing tools, compare, patterns, pivots and a technical summary."
-              >
-                Chart
-              </button>
-              <button type="button" aria-pressed={mode === "m1"} disabled={!live} onClick={() => pickChart("m1")}>
-                Intraday · 1 min
-              </button>
-              <button type="button" aria-pressed={mode === "m5"} disabled={!tape} onClick={() => pickChart("m5")}>
-                Intraday · 5 min
-              </button>
-              <button type="button" aria-pressed={mode === "daily"} onClick={() => pickChart("daily")}>
-                Daily
-              </button>
-            </div>
-            {mode === "daily" && (
-              <div className="sv__ranges" role="group" aria-label="Chart period">
-                {RANGES.map((r) => (
-                  <button key={r.bars} type="button" aria-pressed={bars === r.bars} onClick={() => setBars(r.bars)}>
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {mode === "pro" ? (
-            <ProChart symbol={symbol} live={live} height={cockpit.chartHeight} picture={vd && vd.available ? vd.picture : null} />
-          ) : mode === "m1" ? (
-            m1 ? (
-              <>
-                <IntradayChart tape={m1.tape} call={dayCall} last={px} fast={m1.fast} />
-                <FastRead fast={m1.fast} asOf={m1.tape.today ? null : m1.tape.date} />
-              </>
-            ) : minute.loading ? (
-              <Loading label="Loading the 1-minute bars…" />
-            ) : (
-              <p className="adm-alert adm-alert--info">
-                {(minute.data && minute.data.reason) || minute.error || "The 1-minute bars are not available right now."}
-              </p>
-            )
-          ) : mode === "m5" && tape ? (
-            <>
-              <IntradayChart tape={tape} call={dayCall} last={px} />
-              {dayCall && dayCall.fast && <FastRead fast={dayCall.fast} />}
-            </>
-          ) : (
-            <PriceChart chart={a.chart} levels={a.levels} />
-          )}
-          {mode === "m1" && minute.error && m1 && (
-            <p className="adm-small">
-              Could not refresh the 1-minute bars just now ({minute.error}
-              ).
-            </p>
-          )}
-          {a.barInProgress && mode === "daily" && (
-            <p className="adm-small">Today’s daily bar is unfinished: setups are judged on the close and can appear or disappear until 3:30 PM.</p>
-          )}
-        </section>
-        {/* 30 Dec 2026: on a wide screen the levels stand under the chart, beside the plan: that room was empty */}
+        <IntradayData
+          symbol={symbol}
+          v={vd}
+          cast={castNow}
+          quote={quote}
+          price={px}
+          book={live ? { streaming, marketHours: Boolean(status.marketHours) } : null}
+        />
+        {/* 30 Dec 2026: on a wide screen the levels stand under the day's figures, beside the plan: that room was empty */}
         {wide && keyLevels}
       </div>
       </DeskPart>
@@ -716,7 +604,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       <DeskPartsBar low />
       <DeskPart id="levels">
       {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
-          nearest first, in one view after the chart. The figures after the chart no longer repeat the levels. */}
+          nearest first, in one view after the day's figures, which do not repeat them. */}
       {!wide && keyLevels}
 
       {wide && panel}

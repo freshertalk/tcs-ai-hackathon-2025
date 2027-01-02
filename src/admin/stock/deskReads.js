@@ -4,12 +4,11 @@
 import { readTogether } from "../api";
 
 const enc = encodeURIComponent;
-const firstBars = () => (typeof window !== "undefined" && window.innerWidth < 700 ? 130 : 260);
 
 const stockReads = (symbol) => {
   const s = enc(symbol);
   const m = "/api/admin/market";
-  return [`${m}/verdict/${s}`, `${m}/core/${s}`, `${m}/bestcast/${s}`, `${m}/morning/${s}`, `${m}/analysis/${s}?bars=${firstBars()}`, `${m}/intraday/${s}`, `${m}/ahead/${s}`, `${m}/news/${s}`, `${m}/edge/${s}`, `/api/admin/research/stock/${s}`];
+  return [`${m}/verdict/${s}`, `${m}/core/${s}`, `${m}/bestcast/${s}`, `${m}/morning/${s}`, `${m}/analysis/${s}?bars=60`, `${m}/intraday/${s}`, `${m}/ahead/${s}`, `${m}/news/${s}`, `${m}/edge/${s}`, `/api/admin/research/stock/${s}`];
 };
 const PAGE = ["/api/admin/market/status", "/api/admin/market/next-session", "/api/admin/market/context", "/api/admin/market/quotes", "/api/admin/ai/forecast"];
 

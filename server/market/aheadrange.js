@@ -54,7 +54,7 @@ function exitPct({ sigmaPct, slot, pace = null }) {
  * @param sigmaPct  the stock's usual 5-minute move, % of the price
  * @param slot      which 5-minute bar of the session has just finished (0 = the one that began at 9:15)
  * @param pace      how fast the stock's session is running (market/pace.js); without it, as on a usual day
- * Returns { h60: { minutes, up: [p70, p90], down: [p70, p90], pct: [d70, d90] }, rest: the same, held } or null when it cannot be said
+ * Returns { h60: { minutes, up: [p70, p90], down: [p70, p90], pct: [d70, d90] }, rest: the same, pace: { day, recent } | null, held } or null when it cannot be said
  */
 function aheadOf(/** @type {{ price: number | null | undefined, sigmaPct: number | null | undefined, slot: number | null | undefined, pace?: import("./pace").Pace | null }} */ { price, sigmaPct, slot, pace = null }) {
   if (!num(price) || !(price > 0) || !num(sigmaPct) || !(sigmaPct > 0) || !num(slot) || slot < 0 || slot > LAST_SLOT) return null;
@@ -65,7 +65,9 @@ function aheadOf(/** @type {{ price: number | null | undefined, sigmaPct: number
     const pct = /** @type {[number, number]} */ (TABLE[key][b].map((k) => Math.round(k * wide * sigmaPct * 100) / 100));
     return { minutes, pct, up: pct.map((d) => onBand(price * (1 + d / 100))), down: pct.map((d) => onBand(price * (1 - d / 100))) };
   };
-  return { h60: lines("h60", Math.min(60, left)), rest: left > 60 ? lines("rest", left) : null, held: HELD };
+  // the size of the moves against the stock's usual ones at these hours (1 = usual); the pace itself is in squared moves
+  const size = (/** @type {number} */ x) => Math.round(Math.exp(x / 2) * 100) / 100;
+  return { h60: lines("h60", Math.min(60, left)), rest: left > 60 ? lines("rest", left) : null, pace: pace ? { day: size(pace.day), recent: size(pace.recent) } : null, held: HELD };
 }
 
 module.exports = { TABLE, HELD, aheadOf, exitPct };

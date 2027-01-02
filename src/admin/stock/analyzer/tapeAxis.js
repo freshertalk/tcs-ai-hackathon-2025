@@ -1,4 +1,4 @@
-// The time axis of the intraday chart, for 1-minute and 5-minute bars alike.
+// The session's time axis, for the charts drawn on 1-minute and 5-minute bars.
 // Pure arithmetic on "HH:MM" strings and minutes since midnight (India time).
 
 export const OPEN_MIN = 9 * 60 + 15;
@@ -8,28 +8,6 @@ export const minOf = (hhmm) => {
   const [h, m] = String(hhmm).split(":").map(Number);
   return h * 60 + m;
 };
-
-/**
- * The stretch of the session a chart shows.
- * @param bars  [{ t: "HH:MM" }], oldest first
- * @param step  minutes per bar (1 or 5)
- * @param span  minutes to show, or 0 for the whole session
- * @returns { from, to, slots }  from / to in minutes since midnight; slots = bars that fit
- */
-export function axisFor(bars, step, span) {
-  const total = CLOSE_MIN - OPEN_MIN;
-  if (!span || span >= total) return { from: OPEN_MIN, to: CLOSE_MIN, slots: total / step };
-  const lastMin = bars.length ? minOf(bars[bars.length - 1].t) : OPEN_MIN;
-  // a little empty room to the right of the newest bar, as the full-day view leaves the rest of the day
-  const lead = Math.max(step * 2, Math.round((span * 0.08) / step) * step);
-  let to = Math.min(CLOSE_MIN, lastMin + step + lead);
-  let from = to - span;
-  if (from < OPEN_MIN) {
-    from = OPEN_MIN;
-    to = Math.min(CLOSE_MIN, from + span);
-  }
-  return { from, to, slots: (to - from) / step };
-}
 
 const label = (min, withMinutes) => {
   const h = Math.floor(min / 60);
@@ -55,11 +33,4 @@ export function timeLabels(from, to, narrow = false) {
   const out = [];
   for (let min = Math.ceil(from / every) * every; min <= to; min += every) out.push({ min, label: label(min, every < 60) });
   return out;
-}
-
-/** The part of [a, b) that lies inside [from, to), or null. Used for the shaded "no fresh entries" zones. */
-export function clip(a, b, from, to) {
-  const lo = Math.max(a, from);
-  const hi = Math.min(b, to);
-  return hi > lo ? [lo, hi] : null;
 }

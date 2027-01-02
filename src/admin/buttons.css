@@ -213,7 +213,6 @@
 /* chips and segmented choices (periods, kinds, tabs inside a page) */
 .adm .sv__ranges button,
 .adm .sv__tabs button,
-.adm .pc__toggles button,
 .adm .jp-chips > button {
   display: inline-flex;
   align-items: center;
@@ -232,14 +231,12 @@
 }
 .adm .sv__ranges button:hover,
 .adm .sv__tabs button:hover,
-.adm .pc__toggles button:hover,
 .adm .jp-chips > button:hover {
   border-color: var(--accent);
   color: var(--ink);
 }
 .adm .sv__ranges button[aria-pressed="true"],
 .adm .sv__tabs button[aria-selected="true"],
-.adm .pc__toggles button[aria-pressed="true"],
 .adm .jp-chips > button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
@@ -287,7 +284,6 @@
   }
   .adm .sv__ranges button,
   .adm .sv__tabs button,
-  .adm .pc__toggles button,
   .adm .jp-chips > button,
   .adm .tm .sv__ranges button,
   .adm .jp-chips > select {

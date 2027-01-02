@@ -280,7 +280,7 @@ function Movement({ m, fast }) {
       {fast && fast.available && (
         <>
           <h4>1-minute tape · the fastest view</h4>
-          <FastRead fast={fast} compact />
+          <FastRead fast={fast} />
         </>
       )}
       <div className="vd-band vd-band--day" role="img" aria-label={`Price is ${m.dayPosPct}% of the way from today's low to today's high`}>
