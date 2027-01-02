@@ -548,6 +548,10 @@
   justify-content: space-between;
   gap: 6px 12px;
 }
+.nw__all {
+  margin-right: auto;
+  font-size: 12px;
+}
 .nw__head h3,
 .nw__cols h4 {
   margin: 0;

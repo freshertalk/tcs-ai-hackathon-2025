@@ -304,7 +304,7 @@ class LiveHub {
   // the engine's own running notes (riskguardian/state.json, written every tick) are left out on purpose: its watcher says when a page should read again
   [/^riskguardian\/(settings|calibration|audit)|^rg_(trades|days|calibration)$/, ["riskguardian"]],
   [/^chattrade\/(settings|paper|audit)|^ct_(chats|cards|learning)$/, ["chattrade"]],
-  [/^social\//, ["social"]],
+  [/^social\/brief/, ["social"]], // the feed itself is told by its own stream and the watcher in app.js: each source read writes its state here
   [/^(notify|whatsapp)\//, ["system"]],
   [/^accounts\//, ["accounts"]],
   [/^loans(\/|$)/, ["loans"]],

@@ -37,6 +37,7 @@ const DEALS = [
 const KEEP_MS = 10 * 86400000;
 const KEEP_ITEMS = 5000;
 const EVERY_MS = 5 * 60000;
+const NEWS_EVERY_MS = 60000; // the announcements: the exchange's newest word, asked every minute (an unchanged feed answers 304)
 const DEALS_EVERY_MS = 60 * 60000;
 const IST = 5.5 * 3600 * 1000;
 /** @type {Record<string, number>} */ const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -342,7 +343,7 @@ class Filings {
     }
     for (const feed of [...FEEDS, ...DEALS]) {
       const st = rec.state[feed.id] || (rec.state[feed.id] = {});
-      const every = DEALS.includes(feed) ? DEALS_EVERY_MS : EVERY_MS;
+      const every = DEALS.includes(feed) ? DEALS_EVERY_MS : feed.id === "announcement" ? NEWS_EVERY_MS : EVERY_MS;
       if (!force && st.at && now - st.at < every - 5000) continue;
       st.at = now;
       try {
@@ -410,6 +411,12 @@ class Filings {
     else if (ex) flag = { level: "caution", text: `Ex-date today (${ex.title}): today's price is adjusted for it, so yesterday's levels do not line up.` };
     else if (soon) flag = { level: "note", text: `Board meeting on ${soon.day.slice(8)}/${soon.day.slice(5, 7)} (${soon.title}).` };
     return { items, flag };
+  }
+
+  /** The filings of the last days, oldest first: for the news hub, which keeps them beside the press (social/service.js filed). */
+  recent(/** @type {number} */ days = 4) {
+    const from = this.now() - days * 86400000;
+    return this._load().items.filter((/** @type {Item} */ i) => i.at >= from).reverse();
   }
 
   /** What was read after that moment, newest first, with each feed's own name ("Board meeting"): for the e-mail of the hour. */
@@ -486,7 +493,7 @@ class Filings {
       const h = new Date(this.now() + IST).getUTCHours();
       if (h >= 6 && h < 23) this.poll().catch(() => {});
     };
-    this._timer = setInterval(run, EVERY_MS);
+    this._timer = setInterval(run, NEWS_EVERY_MS); // each feed still keeps its own interval (_poll)
     if (typeof this._timer.unref === "function") this._timer.unref();
     run();
   }

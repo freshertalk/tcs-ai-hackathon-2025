@@ -9,6 +9,7 @@
 // headline, a short excerpt, the time and the link are kept — the full article stays on its site.
 
 const UA = "DrishtiAI-feeds/1.0 (private market dashboard; reads public RSS)";
+const { Robots } = require("./robots");
 const X_API = "https://api.x.com/2";
 const MAX_TEXT = 600;
 
@@ -37,8 +38,13 @@ const attr = (/** @type {string} */ block, /** @type {string} */ name, /** @type
   const m = new RegExp(`<${name}\\b[^>]*\\b${a}=["']([^"']+)["'][^>]*\\/?>`, "i").exec(block);
   return m ? m[1] : "";
 };
+/** A feed's date. Several publishers write one that JavaScript does not read: "01 Jan, 2027 +0530" (SEBI), "… 10:00:00 IST", or no zone at all. */
 const isoOf = (/** @type {string} */ s) => {
-  const t = Date.parse(String(s || "").trim());
+  let d = plain(String(s || ""), 80).replace(/\bIST\b/i, "+0530");
+  const bare = /^(\d{1,2})[ -]([A-Za-z]{3})[A-Za-z]*[ ,-]+(\d{4})(?:[ ,]+(\d{1,2}:\d{2}(?::\d{2})?))?\s*([+-]\d{4})?$/.exec(d);
+  if (bare) d = `${bare[1]} ${bare[2]} ${bare[3]} ${bare[4] || "00:00"} ${bare[5] || "+0530"}`;
+  else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(d)) d = `${d.replace(" ", "T")}+05:30`;
+  const t = Date.parse(d);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
 
@@ -64,8 +70,9 @@ function parseFeed(/** @type {string} */ xml) {
 /* ------------------------------------------------------------------------------- source kinds */
 /** @type {Record<string, { name: string, hint: string }>} */ const KINDS = {
   rss: { name: "News site (RSS)", hint: "The site's RSS feed address (https://…)" },
+  site: { name: "News site (finds its feed)", hint: "The site's own address (https://…): the feed it names is read" },
   google: { name: "Google News search", hint: "Words to search, e.g. Nifty Sensex stock market" },
-  youtube: { name: "YouTube channel", hint: "The channel's address or id (UC…)" },
+  youtube: { name: "YouTube channel", hint: "The channel's address, its @name or its id (UC…)" },
   reddit: { name: "Reddit community", hint: "The community's name, e.g. IndianStreetBets" },
   x: { name: "X account", hint: "The handle, e.g. NSEIndia (needs your X API Bearer Token)" },
 };
@@ -74,7 +81,7 @@ function parseFeed(/** @type {string} */ xml) {
 function cleanValue(/** @type {string} */ type, /** @type {string} */ raw) {
   const v = String(raw || "").trim();
   if (!KINDS[type]) throw Object.assign(new Error("Unknown kind of source."), { status: 400 });
-  if (type === "rss") {
+  if (type === "rss" || type === "site") {
     let u;
     try {
       u = new URL(v);
@@ -89,7 +96,7 @@ function cleanValue(/** @type {string} */ type, /** @type {string} */ raw) {
     return v.replace(/\s+/g, " ");
   }
   if (type === "youtube") {
-    const m = /(UC[A-Za-z0-9_-]{22})/.exec(v);
+    const m = /(UC[A-Za-z0-9_-]{22})/.exec(v) || /^(?:https?:\/\/(?:www\.|m\.)?youtube\.com\/)?(@[A-Za-z0-9_.-]{3,30})\/?$/.exec(v);
     if (!m) throw Object.assign(new Error("Give the channel's address with its id (it starts with UC), e.g. youtube.com/channel/UC…"), { status: 400 });
     return m[1];
   }
@@ -107,7 +114,7 @@ function cleanValue(/** @type {string} */ type, /** @type {string} */ raw) {
 function feedUrl(/** @type {string} */ type, /** @type {string} */ value) {
   if (type === "rss") return value;
   if (type === "google") return `https://news.google.com/rss/search?q=${encodeURIComponent(`${value} when:1d`)}&hl=en-IN&gl=IN&ceid=IN:en`;
-  if (type === "youtube") return `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(value)}`;
+  if (type === "youtube" && !value.startsWith("@")) return `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(value)}`;
   if (type === "reddit") return `https://www.reddit.com/r/${encodeURIComponent(value)}/new/.rss`;
   return null;
 }
@@ -179,7 +186,35 @@ async function getText(/** @type {(url: string, opts?: { headers: Record<string,
   const head = (/** @type {string} */ k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
   if (res.status === 304) return { ok: true, status: 304, text: "", etag: head("etag"), lastModified: head("last-modified") };
   const text = await bodyText(res);
-  return { ok: res.ok, status: res.status, text, etag: head("etag"), lastModified: head("last-modified") };
+  return { ok: res.ok, status: res.status, text, waitSec: Number(head("retry-after")) || 0, etag: head("etag"), lastModified: head("last-modified") };
+}
+
+/** The address of the feed a web page names for its readers (`<link rel="alternate" type="application/rss+xml" …>`), or "". */
+function feedIn(/** @type {string} */ html, /** @type {string} */ page) {
+  for (const m of String(html || "").matchAll(/<link\b[^>]*>/gi)) {
+    if (!/type=["']application\/(rss|atom)\+xml["']/i.test(m[0]) || !/rel=["'][^"']*alternate/i.test(m[0])) continue;
+    const href = /href=["']([^"']+)["']/i.exec(m[0]);
+    if (!href || /comments?\/feed|\/comments/i.test(href[1])) continue;
+    try {
+      const u = new URL(decode(href[1]), page);
+      if (/^https?:$/.test(u.protocol)) return u.toString();
+    } catch (_) {
+      /* not an address: the next one */
+    }
+  }
+  return "";
+}
+/** @type {WeakMap<Function, InstanceType<typeof Robots>>} */ const ROBOTS = new WeakMap(); // one for each way of fetching (the tests hand in their own)
+/** The feed of a "site" or of a YouTube channel given by its @name: found once on its page, where robots.txt lets us read it, then remembered. */
+async function findFeed(/** @type {(url: string, opts?: any) => Promise<Res>} */ fetchImpl, /** @type {string} */ page) {
+  let robots = ROBOTS.get(fetchImpl);
+  if (!robots) ROBOTS.set(fetchImpl, (robots = new Robots({ read: (url) => getText(fetchImpl, url) })));
+  if (!(await robots.may(page))) throw new Error("The site's robots.txt does not let this page be read.");
+  const r = await getText(fetchImpl, page, { Accept: "text/html, */*" });
+  if (!r.ok) throw new Error(`The page answered HTTP ${r.status}.`);
+  const feed = feedIn(r.text, page);
+  if (!feed) throw new Error("The page names no feed of its own.");
+  return feed;
 }
 
 /**
@@ -224,7 +259,8 @@ async function readSource(/** @type {ReadSource | RawSource} */ source, /** @typ
         items: posts.map((/** @type {Shape2} */ p) => ({ key: `x:${p.id}`, title: plain(p.text, 300), link: `https://x.com/${source.value}/status/${p.id}`, at: isoOf(p.created_at), text: "", author: `@${source.value}`, metrics: p.public_metrics ? { likes: p.public_metrics.like_count, reposts: p.public_metrics.retweet_count, replies: p.public_metrics.reply_count } : null })),
       };
     }
-    const url = feedUrl(source.type, source.value);
+    let url = feedUrl(source.type, source.value);
+    if (!url) url = state.feed = state.feed || (await findFeed(fetchImpl, source.type === "youtube" ? `https://www.youtube.com/${source.value}` : source.value));
     // a conditional request: when the feed has not changed the site answers 304 with no body, so a
     // source can be read every few minutes for almost nothing
     const cond = {};
@@ -232,7 +268,10 @@ async function readSource(/** @type {ReadSource | RawSource} */ source, /** @typ
     if (state.lastModified) cond["If-Modified-Since"] = state.lastModified;
     const r = await getText(fetchImpl, /** @type {string} */ (url), cond);
     if (r.status === 304) return { items: [], state, error: "", notModified: true };
-    if (!r.ok) return { items: [], state, error: `The feed answered HTTP ${r.status}.` };
+    if (!r.ok) {
+      if (r.status === 404 || r.status === 410) delete state.feed; // a feed found on a page has moved: it is looked for again
+      return { items: [], state, error: `The feed answered HTTP ${r.status}.`, waitSec: r.waitSec };
+    }
     let items = parseFeed(r.text);
     if (!items.length && !/<(rss|feed|rdf)/i.test(r.text)) return { items: [], state, error: "That address is not an RSS or Atom feed." };
     if (source.type === "google") items = items.map(tidyGoogle);
@@ -246,7 +285,7 @@ async function readSource(/** @type {ReadSource | RawSource} */ source, /** @typ
   }
 }
 
-module.exports = { privateAddress, parseFeed, readSource, cleanValue, feedUrl, plain, decode, tidyGoogle, KINDS, UA };
+module.exports = { privateAddress, parseFeed, feedIn, isoOf, readSource, cleanValue, feedUrl, plain, decode, tidyGoogle, KINDS, UA };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/records").Stored} ReadSource */
@@ -255,5 +294,5 @@ module.exports = { privateAddress, parseFeed, readSource, cleanValue, feedUrl, p
 /** @typedef {{ key: string, title: string, link: string, at: string | null, text: string, author: string, metrics?: { likes: number, reposts: number, replies: number } | null }} Shape */
 /** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json: () => Promise<any>, headers?: { get: (k: string) => string | null }, body?: any }} Res */
 /** @typedef {{ id: string, text: string, created_at: string, public_metrics?: { like_count: number, retweet_count: number, reply_count: number } }} Shape2 */
-/** @typedef {{ items: Shape[], state: State, error: string, notModified?: boolean }} ReadSourceResult */
-/** @typedef {{ error?: string, userId?: string, sinceId?: string, lastAt?: string, lastOk?: string | null, count?: number }} State */
+/** @typedef {{ items: Shape[], state: State, error: string, notModified?: boolean, waitSec?: number }} ReadSourceResult */
+/** @typedef {{ error?: string, feed?: string, fails?: number, waitUntil?: number, ms?: number, newest?: string | null, userId?: string, sinceId?: string, lastAt?: string, lastOk?: string | null, count?: number }} State */

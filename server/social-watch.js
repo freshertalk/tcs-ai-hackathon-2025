@@ -1,8 +1,8 @@
 "use strict";
 // The Social Media watcher: keeps the feed and its organised picture fresh with no page open.
 //
-// Every 30 seconds it asks the social service (server/social/service.js) to read the sources that are
-// due (each has its own interval: 3 minutes for a news site, 5 for Google News and Reddit, 15 for X),
+// Every 10 seconds it asks the social service (server/social/service.js) to read the sources that are
+// due (each has its own interval, see social/sources.js; a slow or failing one holds up no other),
 // with conditional requests so an unchanged feed costs almost nothing. New items are organised by the
 // rules at once and announced (the page's live stream, the news alerts). The AI model reads only the
 // items that need it, within the hourly budget; the AI brief is rewritten by itself only when that is
@@ -11,7 +11,7 @@
 // It only reads public feeds and X's API with the owner's own token. It never posts, never logs in to
 // a platform, and never places an order. It lives outside server/ai, which holds no timers.
 
-const EVERY_MS = 30000;
+const EVERY_MS = 10000; // which sources are due is only a look at the clock; each keeps its own interval
 const BRIEF_EVERY_MS = 30 * 60000;
 const BRIEF_MIN_NEW = 5;
 

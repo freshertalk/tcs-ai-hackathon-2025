@@ -361,6 +361,9 @@ class DeskNews {
   }
   _feedsFor(/** @type {string} */ symbol) {
     try {
+      // the news hub's own list, every source of it (2 Jan 2027); NSE's filings stand in their own place on the panel
+      if (this.social && typeof this.social.newest === "function")
+        return this.social.newest(symbol, { hours: 24, limit: 12 }).filter((/** @type {{ type: string }} */ i) => i.type !== "filing").map((/** @type {any} */ i) => ({ title: str(i.title, 220), source: str(i.sourceLabel, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.sourceLabel), via: "Your feeds" }));
       const f = this.social && typeof this.social.forSymbol === "function" ? this.social.forSymbol(symbol, { hours: 24 }) : null;
       return f ? f.items.map((i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
     } catch (_) {

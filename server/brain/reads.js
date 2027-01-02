@@ -451,7 +451,7 @@ const READS = {
   /* ----------------------------------------------------------------------------------------------------- news */
   "news.latest": { title: "Latest market news", group: "news", reads: () => ["social/feed"], say: ["Latest news"], answer: ([f], _i, c) => newsOut(c, f?.items, "") },
   "news.positions": {
-    title: "News on my open stocks", group: "news", role: "trader", reads: () => ["social/feed?limit=200", "trading/positions"], say: ["News on my positions"],
+    title: "News on my open stocks", group: "news", role: "trader", reads: () => ["social/feed?mine=held&limit=40", "trading/positions"], say: ["News on my positions"],
     answer: ([f, p], _i, c) => {
       const l = open(p?.net).map((/** @type {Data} */ x) => x.symbol);
       if (!l.length) return { say: c.t("You have no open positions, so there is nothing to match the news with.", "Koi position open nahi hai, isliye usse judi khabar bhi nahi.", "कोई पोज़िशन खुली नहीं है, इसलिए उससे जुड़ी ख़बर भी नहीं।") };
@@ -459,17 +459,27 @@ const READS = {
     },
   },
   "news.watchlist": {
-    title: "News on my watchlist", group: "news", reads: () => ["social/feed?limit=200", "market/watchlist"], say: ["News on my watchlist"],
+    title: "News on my watchlist", group: "news", reads: () => ["social/feed?mine=watch&limit=40", "market/watchlist"], say: ["News on my watchlist"],
     answer: ([f, w], _i, c) => {
       const l = (w?.watchlist || []).map((/** @type {Data} */ x) => (typeof x === "string" ? x : x.symbol));
       return newsOut(c, (f?.items || []).filter((/** @type {Data} */ x) => tags(x).some((s) => l.includes(s))), c.t("your watchlist", "aapki watchlist", "आपकी वॉचलिस्ट"));
     },
   },
-  "news.announcements": { title: "Exchange announcements", group: "news", reads: () => ["social/feed?limit=200"], say: ["Exchange announcements"], answer: ([f], _i, c) => newsOut(c, (f?.items || []).filter((/** @type {Data} */ x) => /nse|bse|exchange|filing|announce/i.test(`${x.type} ${x.sourceLabel}`)), c.t("the exchanges", "exchange", "एक्सचेंज")) },
+  "news.announcements": {
+    title: "Exchange announcements", group: "news", reads: () => ["social/feed?type=filing&from=today&limit=200", "social/feed?type=filing&limit=10"], say: ["Exchange announcements"],
+    answer: ([t, f], _i, c) => {
+      const today = t?.items || [];
+      if (!today.length) return newsOut(c, f?.items, c.t("the exchange (none today yet)", "exchange (aaj abhi koi nahi)", "एक्सचेंज (आज अभी कोई नहीं)"));
+      const weight = (/** @type {Data} */ x) => (x.reading?.impact === "low" ? 0 : 1); // routine paperwork after the rest, each newest first
+      const l = [...today].sort((/** @type {Data} */ a, /** @type {Data} */ z) => weight(z) - weight(a));
+      const n = today.filter(weight).length;
+      return { ...newsOut(c, l, ""), say: c.t(`${t.total} filing${t.total === 1 ? "" : "s"} at NSE today, ${n} beyond routine paperwork.`, `Aaj NSE par ${t.total} filings, jinme ${n} routine kaagaz se alag hain.`, `आज NSE पर ${t.total} फ़ाइलिंग, जिनमें ${n} नियमित काग़ज़ों से अलग हैं।`) };
+    },
+  },
   "news.results": {
-    title: "Results calendar", group: "news", reads: () => ["market/core"], say: ["Which companies report results?"],
+    title: "Results calendar", group: "news", reads: () => ["social/digest"], say: ["Which companies report results?"],
     answer: ([d], _i, c) => {
-      const l = (d?.results || d?.events || []).filter((/** @type {Data} */ x) => x && x.symbol);
+      const l = (d?.calendar || []).filter((/** @type {Data} */ x) => x && x.symbol).sort((/** @type {Data} */ a, /** @type {Data} */ z) => String(a.date).localeCompare(String(z.date)));
       if (!l.length) return { say: c.t("No results dates are known for the coming days. The Calendar has the full list.", "Aane wale dino ki koi results date abhi nahi mili. Poori list Calendar me hai.", "आने वाले दिनों की कोई नतीजों की तारीख़ अभी नहीं मिली। पूरी सूची कैलेंडर में है।"), href: view("calendar") };
       return { say: c.t(`${l.length} results ahead.`, `${l.length} results aane wale hain.`, `${l.length} नतीजे आने वाले हैं।`), table: { head: heads(c, "Stock", "Date"), rows: l.slice(0, 15).map((/** @type {Data} */ x) => [sym(x.symbol), x.date || x.when || ""]) }, href: view("calendar") };
     },

@@ -19,6 +19,7 @@ export function keyOf(a) {
   if (ops) return `ops-${ops[1]}`;
   if (a.kind === "goal" || a.kind === "loss-limit") return GOAL_KEY;
   if (a.kind === "notice") return noticeKey(a.title);
+  if (a.kind === "news" && a.symbol) return `news-${a.symbol}`; // the newest headline on a stock takes the older one's place
   return `crit-${a.seq}`;
 }
 
@@ -26,6 +27,7 @@ export function keyOf(a) {
 export function lifeOf(a) {
   if (a.kind === "notice") return a.level === "danger" ? 60 * MIN : 15 * MIN;
   if (a.kind === "goal" || a.kind === "fill") return 15 * MIN;
+  if (a.kind === "news") return 30 * MIN;
   if (a.kind === "price-alert") return 60 * MIN;
   if (a.kind === "ops" && a.level === "ok") return 5 * MIN; // the trouble is over
   return Infinity;

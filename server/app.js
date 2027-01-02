@@ -1489,12 +1489,33 @@ function createApp(/** @type {Opts} */ opts = {}) {
 
   // the stocks the owner has something in or follows: open positions, the Watchlist, and the News page's own list
   const focusStocks = async () => ({ held: /** @type {string[]} */ (await openSymbols()), watch: [...new Set(/** @type {string[]} */ ([...social.settings().watch, ...market.watchlist()]))] });
+  // one person's own open positions (a member's from their own account), for what "mine" means on their News page
+  /** @type {Map<string, { at: number, list: string[] }>} */ const ownOpen = new Map();
+  const heldBy = async (/** @type {Req} */ req) => {
+    const t = /** @type {any} */ (req).trading || trading;
+    if (t === trading) return /** @type {string[]} */ (await openSymbols());
+    const key = /** @type {Signed} */ (req).user.email;
+    const now = opts.now ? opts.now() : Date.now();
+    const hit = ownOpen.get(key);
+    if (hit && now - hit.at < 60000) return hit.list;
+    /** @type {string[]} */ let list = [];
+    try {
+      if (t.status().connected) list = (await t.positions()).net.filter((/** @type {Held} */ p) => p.quantity !== 0).map((/** @type {Held} */ p) => p.symbol);
+    } catch (_) {
+      list = [];
+    }
+    ownOpen.set(key, { at: now, list });
+    return list;
+  };
+
   // LISTENER: what matters to them, and policy or macro news for the whole market, goes to Telegram / WhatsApp at once while "Alert me"
   // is on (server/pulse.js says what, and how often)
   social.on("items", async (/** @type {Item[]} */ items) => {
     try {
       if (!pulse || !social.settings().alertMe) return;
-      await pulse.news(items.map((it) => {
+      // one message a story; NSE's filings have their own (pulse.filed below); the hub's wider sources speak only when they name a stock
+      const tell = items.filter((it) => it.type !== "filing" && !it.dup && (!it.hub || socialReading(it).symbols.length));
+      if (tell.length) await pulse.news(tell.map((it) => {
         const r = socialReading(it);
         return { relevant: r.relevant, at: Date.parse(it.at || it.seenAt), symbols: r.symbols, impact: r.impact, event: r.event, tone: r.sentiment, title: it.title, source: it.sourceLabel, link: it.link };
       }));
@@ -1503,13 +1524,31 @@ function createApp(/** @type {Opts} */ opts = {}) {
     }
   });
 
-  // LISTENER: the Social Media page's live stream — a pushed note the moment new items are kept or
-  // organised, so the page reads them at once (Server-Sent Events; the page falls back to polling)
+  // LISTENER: breaking news on an open position pops up on every open page (2 Jan 2027): a story's first report only, fresh, and not routine
+  // paperwork. The phone has its own message (above), so this one rings no second time.
+  social.on("items", async (/** @type {Item[]} */ items) => {
+    try {
+      const now = opts.now ? opts.now() : Date.now();
+      const fresh = items.filter((it) => !it.dup && now - Date.parse(it.at || it.seenAt) < 2 * 3600000 && socialReading(it).relevant && socialReading(it).impact !== "low");
+      if (!fresh.length) return;
+      const held = new Set(await openSymbols());
+      for (const it of fresh.slice(0, 40)) {
+        const r = socialReading(it);
+        const sym = r.symbols.find((/** @type {string} */ x) => held.has(x));
+        if (sym) critical.add({ id: `news:${it.id}`, kind: "news", level: r.sentiment <= -0.2 && r.impact === "high" ? "warn" : "info", symbol: sym, title: `News on ${sym}, which you hold`, body: `${it.title} (${it.sourceLabel})`, notify: true });
+      }
+    } catch (_) {
+      /* an alert is a convenience: it never stops the feed */
+    }
+  });
+
+  // LISTENER: the Social Media page's live stream: the new items themselves, pushed the moment they are kept, so they are on the
+  // screen without another question (Server-Sent Events; the page falls back to asking)
   /** @type {Set<ReturnType<typeof openSse>>} */ const streams = new Set();
-  const push = (/** @type {string} */ event, /** @type {{ count?: number, at: string }} */ data) => {
+  const push = (/** @type {string} */ event, /** @type {{ count?: number, at: string, items?: unknown[] }} */ data) => {
     for (const line of [...streams]) line.send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  social.on("items", (/** @type {Item[]} */ items) => push("items", { count: items.length, at: new Date().toISOString() }));
+  social.on("items", (/** @type {Item[]} */ items) => push("items", { count: items.length, at: new Date().toISOString(), items: items.slice(0, 60).map((it) => social.shown(it)) }));
   social.on("organised", (/** @type {{ count?: number, at: string }} */ x) => push("organised", x));
   const beat = setInterval(() => push("ping", { at: new Date().toISOString() }), 25000);
   if (beat.unref) beat.unref();
@@ -1530,7 +1569,10 @@ function createApp(/** @type {Opts} */ opts = {}) {
     trading.lease = tradingLease;
     if (opts.tradingSweep !== false && opts.alertWatch !== false && !underTest) trading.startSweeper();
   }
-  if (opts.socialWatch !== false && opts.alertWatch !== false && !underTest) socialWatch.start();
+  if (opts.socialWatch !== false && opts.alertWatch !== false && !underTest) {
+    if (typeof social.startHub === "function") social.startHub(); // the news hub's own sources, added once
+    socialWatch.start();
+  }
   const sWrap = (/** @type {(req: Req, res?: Response2) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
@@ -1539,9 +1581,18 @@ function createApp(/** @type {Opts} */ opts = {}) {
     }
   };
   const sq = (/** @type {Req} */ req) => req.query || {};
-  app.get("/api/admin/social", requireAdmin, limiter(240, 60 * 1000), sWrap(async () => ({ settings: social.settings(), status: social.status(), watch: socialWatch.status() })));
-  app.get("/api/admin/social/feed", requireAdmin, limiter(240, 60 * 1000), sWrap(async (/** @type {Req} */ req) => social.feed({ since: String(sq(req).since || ""), limit: Number(sq(req).limit) || 80, type: String(sq(req).type || ""), sector: String(sq(req).sector || ""), relevant: sq(req).relevant === "1", symbol: String(sq(req).symbol || ""), q: String(sq(req).q || "").slice(0, 80) })));
-  app.get("/api/admin/social/digest", requireAdmin, limiter(120, 60 * 1000), sWrap(async (/** @type {Req} */ req) => social.digest({ hours: Number(sq(req).hours) || 24 })));
+  app.get("/api/admin/social", requireAdmin, limiter(240, 60 * 1000), sWrap(async () => ({ settings: social.settings(), status: social.status(), watch: socialWatch.status(), health: { ...social.health(), filings: filings ? filings.status() : null } })));
+  app.get("/api/admin/social/feed", requireAdmin, limiter(240, 60 * 1000), sWrap(async (/** @type {Req} */ req) => {
+    const text = (/** @type {string} */ k, n = 40) => String(sq(req)[k] || "").slice(0, n);
+    const held = await heldBy(req);
+    const watch = market.watchlist();
+    const out = social.feed({ ...Object.fromEntries(["since", "before", "from", "to", "type", "source", "category", "lang", "sector", "symbol", "mine", "show"].map((k) => [k, text(k)])), q: text("q", 80), limit: Number(sq(req).limit) || 80, relevant: sq(req).relevant === "1", me: /** @type {Signed} */ (req).user.email, held, watch });
+    return { ...out, mine: { held, watch: [...new Set([...watch, ...social.settings().watch])] } };
+  }));
+  // one person's own marks: saved headlines, muted sources, what was read. And what the AI can add to one headline, on a press
+  app.put("/api/admin/social/marks", requireAdmin, limiter(240, 60 * 1000), sWrap(async (/** @type {Req} */ req) => social.setMarks(/** @type {Signed} */ (req).user.email, req.body || {})));
+  app.post("/api/admin/social/items/:id/ai", requireAdmin, limiter(40, 10 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ more: await social.explain(String(req.params.id).slice(0, 64)) })));
+  app.get("/api/admin/social/digest", requireAdmin, limiter(120, 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ ...social.digest({ hours: Number(sq(req).hours) || 24 }), calendar: filings ? filings.meetings().filter((/** @type {{ results: boolean }} */ m) => m.results) : [] })));
   app.post("/api/admin/social/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), sWrap(async () => {
     const polled = await social.poll({ force: true });
     const read = await social.process();
@@ -4570,7 +4621,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
     now: opts.now,
     log: opts.log || console,
   });
-  filings.onNew = (items) => (social.settings().alertMe ? /** @type {InstanceType<typeof Pulse>} */ (pulse).filed(items, FILED_AS) : null);
+  filings.onNew = (items) => {
+    social.filed(/** @type {any} */ (items), FILED_AS);
+    return social.settings().alertMe ? /** @type {InstanceType<typeof Pulse>} */ (pulse).filed(items, FILED_AS) : null;
+  };
+  if (!opts.socialService) setImmediate(() => { try { social.filed(/** @type {any} */ (filings.recent()), FILED_AS, { quiet: true }); } catch (_) { /* a stand-in without its history */ } }); // the last days' filings, once
   if (Array.isArray(alertWatch.beside) && opts.pulse !== false && !underTest) alertWatch.beside.push(() => /** @type {InstanceType<typeof Pulse>} */ (pulse).look(), () => mailDigest.look());
   /** @type {Warming} */ (/** @type {unknown} */ (warmup)).alert = (/** @type {Told & { body?: string }} */ a) => {
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
@@ -4690,6 +4745,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
         jobs: () => supervisor.status(),
         // which records fill the memory: the market's own only, by name, count and size (30 Dec 2026)
         records: () => (typeof /** @type {Sized} */ (store.docs).sizes === "function" ? /** @type {Required<Sized>} */ (/** @type {unknown} */ (store.docs)).sizes().filter((/** @type {{ name: string }} */ x) => !/kundali|loan|expense|journal|own_|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
+        // the news hub's own sources (the ones it ships with, never one the owner typed): do their feeds answer, and how fast is a headline here
+        news: () => {
+          const h = social.health();
+          return { ...h, sources: h.sources.filter((/** @type {{ known: boolean }} */ x) => x.known).map((/** @type {any} */ { id, known, ...x }) => x) };
+        },
         deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
         errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
       },
@@ -4767,7 +4827,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("exitguard", () => exitGuard.fingerprint());
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("riskguardian", () => riskGuardian.fingerprint());
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("ai", () => [ai.master ? ai.master.status() : null, ai.guard.status(), ai.status(), needGate.fingerprint()]);
-  /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("social", () => (market.social && typeof /** @type {Stated} */ (market.social).status === "function" ? /** @type {Stated} */ (market.social).status() : null));
+  /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("social", () => (market.social && typeof /** @type {Stated} */ (market.social).status === "function" ? (({ items, sources, on, failing, aiAt }) => [items, sources, on, failing, aiAt])(/** @type {any} */ (market.social).status()) : null));
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("learning", () => learning.fingerprint());
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("academy", () => academy.fingerprint());
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("daypicks", () => daypicks.fingerprint());
@@ -5012,7 +5072,7 @@ module.exports = {
 /** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
 /** @typedef {{ email: string, addedBy?: string, addedAt?: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Shape */
 /** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */
-/** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut }} Item */
+/** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut, dup?: string, hub?: boolean }} Item */
 /** @typedef {{ last: number, bid: number | null, ask: number | null, unit: number, rsi1: number, peak: Peak | null, pnl?: number, gainPct?: number, trough?: Peak, givebackPct?: number | null, minutesIn?: number, minutesToSquareOff?: number, vwap?: number, vsVwapPct?: number, move3Pct?: number, book?: Book | null, pulse?: Pulse | null }} Metrics */
 /** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
 /** @typedef {{ pressure: number, label: string, buyersPct: number, delta60: undefined, lean: string, wall: null, spread: number }} Book */

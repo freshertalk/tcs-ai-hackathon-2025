@@ -1,5 +1,5 @@
 // What the sidebar's groups hold. Each line is words: a press sends them, as if they were typed, so the answer, the card before a
-// change and the record are the same either way. tradeai/side.test.js checks that TradeAI's rules know every one of them.
+// change and the record are the same either way. tradeai/Brain.test.js checks that TradeAI's rules know every one of them.
 
 /** @returns [{ id, name, items: [{ label, say, tone? }] }] */
 export const sideGroups = ({ owner, sym }) =>

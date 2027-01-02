@@ -1,5 +1,28 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Build, task 3: the live news hub
+
+**Built.** `/vdesk/social` is one live feed, one row a story, newest first: source, India time, stocks, categories, tone, Open. Filters by kind,
+source, category, stock, language, positions, watchlist, time, unread and saved; search; saved headlines; muted sources; several articles opened at
+once; an in-app alert for news on an open position; "All news on …" from the Desk's news panel; results days ahead; each source's health.
+27 sources were added to the registry and can be paused, removed or extended from the settings. TradeAI answers the latest news on a stock,
+news on the positions and the watchlist, today's filings and the results calendar from the stored feed, without AI.
+
+**Rules, not AI,** do the collecting, tagging and joining. The AI adds two lines, a translation, tone and impact to one headline, on a press.
+
+**Measured.** From a source's answer to the row on the screen: 34 to 62 ms in a real browser on the build machine, with one source down, one hanging and
+one sending a web page in place of a feed. How soon a source's own feed carries its story is the publisher's pace plus the reading interval (1 to 15
+minutes); the health panel shows the figure measured on the live server.
+
+**Not proven.** The 27 sources are not counted in the news mood or in any forecast. The feed addresses could not be reached from the build machine, so
+they are verified on the live server after the release.
+
+**Tests.** 16 in `server/test/newshub.test.js`, 7 in `src/admin/social/Feed.test.js`, and `scripts/e2e-news.js` (22 checks on each of three
+screens). Full suites: 2,833 server and 1,247 screen tests, 0 failed. All 14 size budgets hold.
+
+**For the owner.** Reuters has no public feed: its headlines come through Google News. X accounts need the owner's own X API token. Bloomberg, the
+Financial Times and The Economist show only what their public feeds give.
+
 ## 2 January 2027 · Build, tasks 1 and 2: TradeAI and its sidebar
 
 **Built.** One calm chat screen: a sidebar, one column, one composer. Answers come from DrishtiAI's own data first ("From DrishtiAI data");
@@ -18,9 +41,9 @@ and no written reason. Every change is a card first and goes to the audit log.
 |---|---|---|---|
 | Tuned on | 2,130 | 100% | 0 |
 | The last batch before it was tuned on | 287 | 91.6% | |
-| Holdout, never used for tuning | 586 | 85.8% | 13 cards with a wrong detail |
+| Holdout, never used for tuning | 586 | 85.8% | 14 cards with a wrong detail |
 
-The holdout's required result, no wrong action, is **not met**: 13 of its 586 messages lead to a confirmation card with a wrong detail (the owner
+The holdout's required result, no wrong action, is **not met**: 14 of its 586 messages lead to a confirmation card with a wrong detail (the owner
 still sees it and has to confirm). None came from a message that asked for nothing. The other misses are questions back or an unclear answer.
 Live messages that were misunderstood are kept for the corpus by themselves.
 

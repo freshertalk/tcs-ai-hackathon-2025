@@ -2,7 +2,7 @@
 //
 //   - A floating ticker of the latest market-related headlines and posts, and the LIVE FEED beside
 //     it: news sites, Google News searches, X accounts, YouTube channels, Reddit communities and NSE's
-//     announcements, newest first, new items sliding in as they arrive (read every 20 seconds).
+//     filings, newest first, one row a story, pushed by the server as they arrive (Feed.jsx).
 //   - ORGANIZED FOR TRADING: what the desk's rules (and, only where needed, the AI model) made of it —
 //     the brief (the rules' own, or the AI's on request), the news mood, the stocks being talked
 //     about, the sectors in the news, the high-impact alerts and the events. The same picture feeds
@@ -27,19 +27,14 @@ import "./social.css";
 import { PageBar, PageHead } from "../ux/PageKit";
 import { glide, holdHeight } from "../motion/flow";
 import Skeleton from "../ux/Skeleton";
+import { Filters, Health, Item, KIND, NONE, Results, fits, merge, queryOf } from "./Feed";
 
 const FEED_EVERY = 20000;
 const DIGEST_EVERY = 60000;
-const KIND = { rss: "News", google: "Google News", youtube: "YouTube", reddit: "Reddit", x: "X" };
-const GROUPS = [
-  { id: "all", label: "All" },
-  { id: "news", label: "News", types: ["rss", "google"] },
-  { id: "x", label: "X", types: ["x"] },
-  { id: "reddit", label: "Reddit", types: ["reddit"] },
-  { id: "youtube", label: "YouTube", types: ["youtube"] },
-];
+const STEP = 25; // rows shown, and how many more each press brings
 const EVENT = { results: "Results", order: "Orders & deals", rating: "Ratings", corporate: "Corporate", regulatory: "Regulatory", policy: "Policy", macro: "Macro", global: "Global", market: "Market", other: "Other" };
-const MIN_EVERY = { rss: 5, google: 10, youtube: 15, reddit: 10, x: 15 };
+const MIN_EVERY = { rss: 3, site: 5, google: 5, youtube: 10, reddit: 5, x: 15 }; // an exchange's own feed may be asked every minute
+const NAMES = { rss: "Feed address", site: "Site address", google: "Search words", x: "X handle", reddit: "Community", youtube: "Channel" };
 
 const tone = (v) => (v >= 0.2 ? "up" : v <= -0.2 ? "down" : "flat");
 const TONE = { up: "Bullish", down: "Bearish", flat: "Neutral" };
@@ -89,51 +84,6 @@ function Ticker({ items }) {
         </div>
       </div>
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------------------ one item */
-function Item({ it, now, fresh, onSymbol }) {
-  const r = it.reading;
-  const t = tone(r.sentiment);
-  return (
-    <li className={`soc-item is-${t} ${fresh ? "is-new" : ""} ${r.relevant ? "" : "is-quiet"}`}>
-      <div className="soc-item__top">
-        <span className={`soc-kind soc-kind--${it.type}`}>{KIND[it.type] || it.type}</span>
-        <span className="soc-item__src">{it.sourceLabel}</span>
-        {it.author && it.type !== "rss" && <span className="soc-item__by">{it.author}</span>}
-        <time dateTime={it.at} title={new Date(it.at).toLocaleString("en-IN")}>
-          {ago(it.at, now)}
-        </time>
-      </div>
-      <a className="soc-item__title" href={it.link || undefined} target="_blank" rel="noopener noreferrer">
-        {it.title}
-      </a>
-      {r.summary && r.summary !== it.title ? <p className="soc-item__sum">{r.summary}</p> : it.text ? <p className="soc-item__sum is-raw">{it.text.slice(0, 240)}</p> : null}
-      <div className="soc-item__tags">
-        {r.relevant ? <Tone v={r.sentiment} /> : <span className="soc-chip is-dim">Not market-related</span>}
-        {r.relevant && <span className={`soc-impact is-${r.impact}`}>{r.impact} impact</span>}
-        {r.event && r.event !== "other" && r.relevant && <span className="soc-chip">{EVENT[r.event] || r.event}</span>}
-        {r.symbols.map((s) => (
-          <button type="button" key={s} className="soc-sym" onClick={() => onSymbol(s)} data-tip={`Show only ${s}`}>
-            {s}
-          </button>
-        ))}
-        {r.sectors.slice(0, 3).map((s) => (
-          <span key={s} className="soc-chip">
-            {s}
-          </span>
-        ))}
-        {it.metrics && (it.metrics.likes || it.metrics.reposts) ? (
-          <span className="soc-chip is-dim">
-            ♥ {it.metrics.likes || 0} · ↻ {it.metrics.reposts || 0}
-          </span>
-        ) : null}
-        <span className={`soc-by ${r.by === "ai" ? "is-ai" : ""}`} data-tip={r.by === "ai" ? `Organised by the AI model${it.ai && it.ai.by ? ` (${it.ai.by})` : ""}` : "Organised by the desk's rules (the AI has not read it yet)"}>
-          {r.by === "ai" ? "AI" : "rules"}
-        </span>
-      </div>
-    </li>
   );
 }
 
@@ -461,7 +411,7 @@ function SettingsPanel({ cfg, onSaved, onClose }) {
           </select>
         </label>
         <label className="soc-add__v">
-          <span>{add.type === "rss" ? "Feed address" : add.type === "google" ? "Search words" : add.type === "x" ? "X handle" : add.type === "reddit" ? "Community" : "Channel"}</span>
+          <span>{NAMES[add.type]}</span>
           <input value={add.value} onChange={(e) => setAdd({ ...add, value: e.target.value })} placeholder={s.kinds[add.type] ? s.kinds[add.type].hint : ""} spellCheck="false" autoComplete="off" required />
         </label>
         <label>
@@ -470,7 +420,7 @@ function SettingsPanel({ cfg, onSaved, onClose }) {
         </label>
         <label className="soc-add__n">
           <span>Every (min)</span>
-          <input type="number" min={MIN_EVERY[add.type]} max="240" value={add.everyMin} onChange={(e) => setAdd({ ...add, everyMin: e.target.value })} placeholder={String(MIN_EVERY[add.type])} />
+          <input type="number" min="1" max="240" value={add.everyMin} onChange={(e) => setAdd({ ...add, everyMin: e.target.value })} placeholder={String(MIN_EVERY[add.type])} />
         </label>
         <button className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy) || !add.value.trim()}>
           {busy === "add" ? "Adding…" : "Add source"}
@@ -569,11 +519,15 @@ export default function Social() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
-  const [group, setGroup] = useState("all");
-  const [onlyMarket, setOnlyMarket] = useState(true);
-  const [sector, setSector] = useState("");
-  const [symbol, setSymbol] = useState("");
-  const [q, setQ] = useState("");
+  // opened from the Desk with a stock named: its news alone
+  const [f, setF] = useState(() => ({ ...NONE, symbol: (new URLSearchParams(window.location.search).get("symbol") || "").toUpperCase().replace(/[^A-Z0-9&-]/g, "") }));
+  const [rows, setRows] = useState(STEP);
+  const set = useCallback((x) => {
+    setF((o) => ({ ...o, ...x }));
+    setRows(STEP);
+  }, []);
+  const [picked, setPicked] = useState(() => new Set());
+  const [muted, setMuted] = useState([]);
   const [showSet, setShowSet] = useState(false);
   const [fresh, setFresh] = useState(() => new Set());
   const [now, setNow] = useState(Date.now());
@@ -582,28 +536,32 @@ export default function Social() {
 
   const loadCfg = useCallback(() => api("/api/admin/social").then(setCfg), []);
   const feedSeq = useRef(0);
-  const loadFeed = useCallback(
-    () => {
-      feedSeq.current += 1;
-      const mine = feedSeq.current;
-      return api(`/api/admin/social/feed?limit=150${onlyMarket ? "&relevant=1" : ""}`).then((d) => {
-        if (mine !== feedSeq.current) return; // a newer read (the other filter's, say) is on its way or already shown
-        // the items that arrived since the last read slide in, highlighted for a while
-        if (seen.current) {
-          const add = d.items.filter((x) => !seen.current.has(x.id)).map((x) => x.id);
-          if (add.length) {
-            setFresh(new Set(add));
-            setTimeout(() => setFresh(new Set()), 12000);
-          }
-        }
-        seen.current = new Set(d.items.map((x) => x.id));
-        setFeed(d);
-        // "how long ago" is counted on the server's clock, so a device whose clock is off still reads right
-        setNow(Date.parse(d.at) || Date.now());
-      });
-    },
-    [onlyMarket]
-  );
+  const glow = useCallback((ids) => {
+    if (!ids.length) return;
+    setFresh(new Set(ids));
+    setTimeout(() => setFresh(new Set()), 12000);
+  }, []);
+  // typing filters what is here at once, and asks the server (which searches everything kept) a moment after the last letter
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(f.q), 350);
+    return () => clearTimeout(t);
+  }, [f.q]);
+  const { group, market, mine, category, source, lang, span, show, sector, symbol } = f;
+  const loadFeed = useCallback(() => {
+    feedSeq.current += 1;
+    const turn = feedSeq.current;
+    return api(`/api/admin/social/feed?${queryOf({ group, market, mine, category, source, lang, span, show, sector, symbol, q })}`).then((d) => {
+      if (turn !== feedSeq.current) return; // a newer read (the other filter's, say) is on its way or already shown
+      // the items that arrived since the last read slide in, highlighted for a while
+      if (seen.current) glow(d.items.filter((x) => !seen.current.has(x.id)).map((x) => x.id));
+      seen.current = new Set(d.items.map((x) => x.id));
+      setFeed(d);
+      if (d.muted) setMuted(d.muted);
+      // "how long ago" is counted on the server's clock, so a device whose clock is off still reads right
+      setNow(Date.parse(d.at) || Date.now());
+    });
+  }, [group, market, mine, category, source, lang, span, show, sector, symbol, q, glow]);
   const loadDigest = useCallback(() => api("/api/admin/social/digest?hours=24").then(setDigest), []);
 
   useEffect(() => {
@@ -628,11 +586,29 @@ export default function Social() {
       loadDigest().catch(() => {});
     };
     es.addEventListener("hello", () => setLive(true));
-    es.addEventListener("items", fresh);
+    // the stream brings the headlines themselves: they are on the screen without another question
+    es.addEventListener("items", (e) => {
+      let list = null;
+      try {
+        list = JSON.parse(e.data).items;
+      } catch (_) {
+        list = null;
+      }
+      if (!list || !list.length) return fresh();
+      setFeed((d) => {
+        if (!d) return d;
+        const m = merge(d.items, list, d.mine);
+        seen.current = new Set(m.items.map((x) => x.id));
+        setTimeout(() => glow(m.added), 0);
+        return { ...d, items: m.items };
+      });
+      setNow(Date.now());
+      return loadDigest().catch(() => {});
+    });
     es.addEventListener("organised", fresh);
     es.onerror = () => setLive(false);
     return () => es.close();
-  }, [loadFeed, loadDigest]);
+  }, [loadFeed, loadDigest, glow]);
   // and the page reads by itself as well: every 20 s without the stream, every 2 minutes with it
   useEffect(() => {
     const a = setInterval(() => document.visibilityState !== "hidden" && loadFeed().catch(() => {}), live ? 120000 : FEED_EVERY);
@@ -672,26 +648,49 @@ export default function Social() {
     setBusy("");
   };
 
-  const items = useMemo(() => {
-    if (!feed) return [];
-    const g = GROUPS.find((x) => x.id === group);
-    const needle = q.trim().toLowerCase();
-    return feed.items.filter((it) => {
-      if (g && g.types && !g.types.includes(it.type)) return false;
-      if (sector && !it.reading.sectors.includes(sector)) return false;
-      if (symbol && !it.reading.symbols.includes(symbol)) return false;
-      if (needle && !`${it.title} ${it.text} ${it.reading.summary} ${it.sourceLabel}`.toLowerCase().includes(needle)) return false;
-      return true;
-    });
-  }, [feed, group, sector, symbol, q]);
+  const items = useMemo(() => (feed ? feed.items.filter((it) => fits(it, f, feed.mine, muted)) : []), [feed, f, muted]);
+  const change = (ids, x) => setFeed((d) => d && { ...d, items: d.items.map((it) => (ids.includes(it.id) ? { ...it, ...x } : it)) });
+  // a mark shows at once and is kept on the server, so it is the same on every device
+  const mark = async (body, id) => {
+    if (body.read) change(body.read, { unread: false });
+    if (body.save || body.unsave) change([id], { saved: Boolean(body.save) });
+    if (body.readAll) setFeed((d) => d && { ...d, items: d.items.map((it) => ({ ...it, unread: false })) });
+    try {
+      const d = await api("/api/admin/social/marks", { method: "PUT", body });
+      setMuted(d.muted);
+      if (body.mute) setMsg("That source is muted for you. It is still read, and its name is above the list to bring it back.");
+      if (body.unmute) loadFeed().catch(() => {});
+    } catch (e) {
+      setMsg(e.message);
+      loadFeed().catch(() => {});
+    }
+  };
+  const catName = (id) => ((feed && feed.categories) || []).reduce((a, c) => (c.id === id ? c.name : a), id);
+  const unread = items.filter((x) => x.unread).length;
+  const chosen = items.filter((x) => picked.has(x.id) && x.link);
+  const pick = (id) => setPicked((o) => {
+    const n = new Set(o);
+    if (!n.delete(id)) n.add(id);
+    return n;
+  });
+  const openChosen = () => {
+    let shut = 0;
+    for (const x of chosen.slice(0, 12)) {
+      const w = window.open(x.link, "_blank");
+      if (w) w.opener = null; // the opened page gets no hold of this one
+      else shut += 1;
+    }
+    mark({ read: chosen.map((x) => x.id) });
+    setPicked(new Set());
+    if (shut) setMsg(`Your browser blocked ${shut} of the tabs: allow pop-ups for this site, then press it again.`);
+  };
   const tickerItems = useMemo(() => (feed ? feed.items.filter((x) => x.reading.relevant).slice(0, 14) : []), [feed]);
 
   const st = cfg && cfg.status;
   const [holdLine] = useState(() => holdHeight("social-line", 2500, [40, 20]));
-  const [holdOrg] = useState(() => holdHeight("social-digest", 2500, [700, 595, 0])); // in one column the feed stands under it
+  const [holdOrg] = useState(() => holdHeight("social-digest", 2500, [700, 595, 0])); // in one column it stands under the feed
   const pickSymbol = (s) => {
-    setSymbol(s);
-    setGroup("all");
+    set({ symbol: s, group: "all" });
     window.scrollTo({ top: 0, behavior: glide() });
   };
 
@@ -715,7 +714,7 @@ export default function Social() {
           }
         />
         <PageBar
-          label={onlyMarket ? "Market news" : "Everything"}
+          label={f.market ? "Market news" : "Everything"}
           labelTitle="Feed"
           kpis={[
             { label: "News mood · 24 h", value: digest && digest.mood ? `${digest.mood.label} ${digest.mood.score > 0 ? "+" : ""}${digest.mood.score}` : null, tone: digest && digest.mood ? (digest.mood.score >= 20 ? "up" : digest.mood.score <= -20 ? "down" : "") : "" },
@@ -755,47 +754,35 @@ export default function Social() {
           <section className="soc-feed" aria-labelledby="soc-feed-h">
             <header className="soc-feed__head">
               <h2 id="soc-feed-h">
-                Live feed <small>{feed ? `${items.length} shown` : ""}</small>
+                Live feed <small>{feed ? `${items.length} shown${unread ? ` · ${unread} unread` : ""}` : ""}</small>
+                {unread > 0 && (
+                  <button type="button" className="soc-more" onClick={() => mark({ readAll: true })}>
+                    Mark all read
+                  </button>
+                )}
+                {chosen.length > 0 && (
+                  <button type="button" className="soc-more is-go" onClick={openChosen}>
+                    Open selected ({chosen.length})
+                  </button>
+                )}
               </h2>
-              <div className="soc-filters">
-                <div className="soc-seg" role="group" aria-label="Kind of source">
-                  {GROUPS.map((g) => (
-                    <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => setGroup(g.id)}>
-                      {g.label}
-                    </button>
-                  ))}
-                </div>
-                <label className="soc-pick is-on soc-only">
-                  <input type="checkbox" checked={onlyMarket} onChange={(e) => setOnlyMarket(e.target.checked)} /> Market-related only
-                </label>
-                <input className="soc-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the feed" aria-label="Search the feed" />
-              </div>
-              {(symbol || sector) && (
-                <p className="soc-active">
-                  Showing only{" "}
-                  {symbol && (
-                    <button type="button" className="soc-sym" onClick={() => setSymbol("")} aria-label={`Clear the ${symbol} filter`}>
-                      {symbol} ×
-                    </button>
-                  )}{" "}
-                  {sector && (
-                    <button type="button" className="soc-chip" onClick={() => setSector("")} aria-label="Clear the sector filter">
-                      {(cfg && (cfg.settings.sectorList.find((x) => x.id === sector) || {}).name) || sector} ×
-                    </button>
-                  )}
-                </p>
-              )}
+              <Filters f={f} set={set} categories={(feed && feed.categories) || []} sources={cfg ? cfg.settings.sources : []} sectors={cfg ? cfg.settings.sectorList : []} muted={muted} onUnmute={(id) => mark({ unmute: id })} />
             </header>
             {!feed ? (
               <Skeleton label="Loading the feed…" lines={5} />
             ) : !items.length ? (
-              <p className="soc-empty">{feed.items.length ? "Nothing matches these filters." : "No items yet. Sources are read within a minute of the server starting; press “Read now” to read them at once."}</p>
+              <p className="soc-empty">{feed.items.length || f.show || f.mine || f.category || f.source || f.lang || f.span || f.symbol || f.sector || f.q ? "Nothing matches these filters." : "No items yet. Sources are read within a minute of the server starting; press “Read now” to read them at once."}</p>
             ) : (
               <ul className="soc-list" aria-live="polite">
-                {items.map((it) => (
-                  <Item key={it.id} it={it} now={now} fresh={fresh.has(it.id)} onSymbol={pickSymbol} />
+                {items.slice(0, rows).map((it) => (
+                  <Item key={it.id} it={it} now={now} fresh={fresh.has(it.id)} picked={picked.has(it.id)} onPick={pick} onSymbol={pickSymbol} onMark={mark} onMore={(id, more) => change([id], { more })} catName={catName} ToneTag={Tone} />
                 ))}
               </ul>
+            )}
+            {items.length > rows && (
+              <button type="button" className="soc-more soc-rest" onClick={() => setRows(rows + STEP)}>
+                Show {Math.min(STEP, items.length - rows)} more
+              </button>
             )}
           </section>
 
@@ -808,8 +795,10 @@ export default function Social() {
                 <Brief ai={digest.brief} desk={digest.deskBrief} busy={busy === "brief"} onRefresh={writeBrief} canRun={Boolean(st && st.aiReady)} now={now} />
                 <Mood mood={digest.mood} items={digest.items} aiRead={digest.aiRead} />
                 <Radar rows={digest.radar} onSymbol={pickSymbol} now={now} />
-                <Sectors rows={digest.sectors} onSector={setSector} picked={sector} />
+                <Sectors rows={digest.sectors} onSector={(x) => set({ sector: x })} picked={f.sector} />
                 <Alerts rows={digest.alerts} events={digest.events} now={now} />
+                <Results rows={digest.calendar} onSymbol={pickSymbol} />
+                <Health h={cfg && cfg.health} />
                 <p className="soc-dim soc-foot">
                   The desk’s rules read and organise every item, instantly and for free; the AI model reads only the items that need it, within its hourly budget. This picture is one input to the <a href={adminPath("/stock-report")}>forecast and plans</a> — not a call, and never a reason on its own to trade.
                 </p>

@@ -413,8 +413,11 @@ const ENTRIES = [
   // Social Media (/vdesk/social)
   [["↻ Read now", "Read now"], "Read every source now. They are also read by themselves every few minutes, with no page open.", ".soc"],
   [["Sources & settings", "⚙ Sources & settings"], "Add or remove sources, choose what to track, the AI's hourly budget and the X API token (superadmin).", ".soc"],
-  [["Live feed"], "News and posts from your sources, newest first, read again every 20 seconds. New items slide in highlighted.", ".soc"],
+  [["Live feed"], "News, filings and posts from every source, one row a story, newest first. New ones are pushed to the page as they are read.", ".soc"],
   [["Market-related only"], "Hide items the rules and the AI found unrelated to Indian markets (sport, gossip and the like).", ".soc"],
+  [["Source health"], "Each source's state: working, failing (tried again after 1, 2, 4 minutes) or resting (after five failures, tried once an hour), and when it was last read.", ".soc"],
+  [["Results ahead"], "Companies whose boards meet on results in the coming days, from their own notices to NSE.", ".soc"],
+  [["Mark all read"], "Take the unread dot off every headline, on all your devices.", ".soc"],
   [["Organized for trading"], "What the desk's rules and the AI model made of the feed: the brief, the mood, the stocks and sectors in the news, and the alerts. It also feeds the forecast, the Intraday plans and TradeAI.", ".soc"],
   [["AI brief"], "The AI model's summary of the last six hours' market items, written when you press Ask the AI (or by itself every half hour, if switched on). One paid request.", ".soc"],
   [["Desk brief"], "The brief the desk's rules write from the organised items — headline, themes, stocks to watch, sectors, risks and a checklist. Always there, no AI, no cost.", ".soc"],

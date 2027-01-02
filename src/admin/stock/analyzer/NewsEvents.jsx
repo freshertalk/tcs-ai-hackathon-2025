@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { api, peek } from "../../api";
+import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
 import { exchangeNow } from "../../clock/exchangeClock";
 import "./intraday-now.css";
@@ -104,6 +105,9 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
     <section className="an-card nwe" aria-label="News and events">
       <div className="nw__head">
         <h3>News &amp; events</h3>
+        <a className="nw__all" href={adminPath(`/social?symbol=${enc(symbol)}`)}>
+          All news on {symbol}
+        </a>
         {st.ready && (
           <button type="button" className="adm-btn nw__go" onClick={ask} disabled={busy} data-tip="A web search across exchange filings, the press, the wires and social media, read by the AI. It uses AI credit; the cost is shown with the answer.">
             {busy ? "Reading the news…" : ai && ai.fresh ? "AI news is up to date" : ai ? "Get AI news again" : "Get AI news"}

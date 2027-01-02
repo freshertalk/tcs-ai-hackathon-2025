@@ -24,4 +24,15 @@
 11. **A card's time is counted by the server,** so a device with a wrong clock neither hides a good card nor shows an old one.
 12. **AI OFF and an open question.** DrishtiAI's own rule-written answers (briefing, watchlist scan) are tried first; if none fits, the chat says so
     and offers the nearest things it can answer.
-
+13. **The hub's sources are shown, not counted.** The news mood and the forecasts keep the sources they were measured with. The 27 new ones would
+    change their input, so they stay out until stored sessions prove that they help.
+14. **Server-sent events carry the news.** The app has no WebSocket of its own to the pages; its live stream does the same job and is reused.
+15. **Reuters through Google News.** Reuters offers no public feed. Google News' search restricted to reuters.com gives its headline and link only.
+16. **No feed, no scraping of headlines.** For Zee Business and ET Now the site's front page is opened (robots.txt permitting) only to find the
+    feed it names. A robots.txt that cannot be read counts as a no.
+17. **Feeds are verified on the server.** The build machine may not reach the news sites, so each address is verified by the live server's
+    anonymous health report after the release, and failing ones are replaced then.
+18. **NSE's announcements are read every minute** instead of every five; the other filing lists stay at five minutes.
+19. **The held-stock alert is inside the app** and ignores low-impact paperwork. Telegram and WhatsApp keep their own stricter rule (high impact,
+    one a stock every 15 minutes), so a phone does not ring more often than before.
+20. **A feed that gives only a date** (SEBI) is shown at the time it was first read, since midnight would bury it.
