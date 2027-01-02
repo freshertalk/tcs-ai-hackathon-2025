@@ -54,3 +54,4 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 | E3 | Logs are never trimmed (`server/docs.js`) | Move lines older than a year to the backup, never the order audit |
 | E4 | "Bar still forming" is said until 4:00 PM, trading ends at 3:30 | `isMarketHours` in `server/market/service.js` also rules caches: a separate test for the bar |
 | E5 | An evening (Muhurat) session is read as closed | `sessionAt` should ask the calendar for the day's hours. Next needed in autumn 2027 |
+| E6 | The warning "too late for a new trade" goes away at 3:25 PM, five minutes before the close (`src/admin/stock/analyzer/intradayChecks.js`) | Kept: a test expects it, since new intraday entries are refused by then. Say "closing" in its place |
