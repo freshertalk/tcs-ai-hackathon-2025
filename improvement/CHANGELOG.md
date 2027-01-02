@@ -1,5 +1,67 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · First improvement run
+
+**Bootstrapped.** `INVENTORY.md` (283 rows: every figure on the screens, its formula, inputs, refresh and file), `BACKLOG.md`,
+`metrics-history.json` (the baseline), `CHAMPIONS.md`. The replay the orders ask for existed (`server/bench.js`, 270 sessions of the NIFTY 100,
+next bar's open, charges and slippage); it now also measures each trade's best and worst moment and splits by time of day, market, sector
+and how much a stock trades.
+
+**Bug sweep.** The live error log held only slow-answer lines; every evening's learning had run to 1 January. Reading the whole desk for the
+inventory found 33 suspected faults. 26 were confirmed and fixed, each with a test, 7 are on the backlog with the reason.
+
+*What misled most:*
+
+- The picture of a stock offered targets beyond the day's price band, which can not be reached.
+- The grade of a trade almost never got the 15-minute forecast: it looked for exactly 15 minutes left.
+- "Last 30 minutes" counted bars, not time: a stock that trades rarely could show an hour-old rise as new and take full points for it.
+- Volume against the usual read 0.14× in the first minute for a stock trading as usual.
+- Stocks of the Day gave its model another measure of the market than it was taught with, and kept a call with the time and price of the scan's
+  start, minutes before it existed.
+- Trade Setup after the close showed the session before the last one as "the last finished session".
+- A scanner call on a side without a record of its own borrowed the other side's proof.
+- "Proven" was said at a softer bar, or before charges, in five places. All now ask for 20 sessions, t ≥ 3 and a result above charges.
+- The chat's kill switch did not say that it closes open intraday positions, and could report a failure while it was still closing.
+- A daily loss limit set in the chat while the Risk guard is OFF was not enforced, and nothing said so.
+- "Exit all" answered "done" for a position that a far target kept open. It now says STILL OPEN. What is sent is unchanged.
+
+*Also:* quarter-hour VWAP and its "running" mark, the minute still forming in the one-minute volume, part-day volume set against whole days in the
+daily score, prices off the exchange's step on the call card and the position sizer, the scanner's "% to target" without timed-out calls,
+the sniper's stand-down reset each night, sniper odds from before a stock joined the index, a call waiting for ever for a close that never comes.
+
+**Built into DrishtiAI.** The page Record → Health and accuracy; a message when the evening's measure has dropped by more than chance, and when the server
+fails more than one request in twenty; the last five versions of every model; the same checks on GitHub every night.
+
+**Before and after.** The baseline is in `metrics-history.json`. These are corrections of inputs and labels: **no gain in accuracy is claimed**. Whether
+the live calls get better shows only in the sessions to come.
+
+| | Before | After |
+|---|---|---|
+| All JavaScript (KB, gzip; limit 1569) | 1566 | 1558 |
+| Server tests | 2,833 | 2,861 |
+| Screen tests | 1,247 | 1,250 |
+
+**Nothing on this desk is proven yet.** After charges the set-ups lose 0.12R a trade, Stocks of the Day 0.10R, the Desk's live call 0.11%. The
+opening forecast misses by more than "no change" does. These head the backlog.
+
+**SEBI.** Nothing in this run places an order or changes one. The desk is the owner's own tool: giving its calls to others would need a look at the
+rules for research analysts, and any order sent without the owner's press at the rules for algorithmic trading by retail investors.
+
+## 2 January 2027 · The one-time build: summary
+
+**Built.** TradeAI as one chat over one registry of actions, its sidebar, the live news hub, and the screens' parity test. **Removed.** The Mandir
+(its data is archived, not destroyed).
+
+**Measured.** See each task below. In one place: messages the rules were tuned on 100% right; the holdout 85.8% right, 14 of its 586 messages with a wrong
+detail on the card (the goal was none, **not met**). Of 562 holdout questions and orders 94%
+get their answer, card or question back from the rules, without AI; the live share is not known yet, it is being counted from now on. A
+headline is on the screen 54 ms after its feed was read (95% within 76 ms, live server); how soon a feed carries a story is the publisher's pace.
+
+**Assumptions** are in `DECISIONS.md`, 1 to 20.
+
+**For the owner.** X accounts need the owner's own API token (paid by X). Reuters and eleven Indian sites are read through Google News: headline and link
+only, as their terms allow. An open question costs AI money; figures, orders and news do not.
+
 ## 2 January 2027 · Build, task 3: the live news hub
 
 **Built.** `/vdesk/social` is one live feed, one row a story, newest first: source, India time, stocks, categories, tone, Open. Filters by kind,

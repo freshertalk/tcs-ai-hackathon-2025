@@ -99,11 +99,11 @@ class Brain {
   }
 
   /* ------------------------------------------------------------------ the app's own addresses, as this person */
-  async call(/** @type {Who} */ who, /** @type {string} */ method, /** @type {string} */ path, /** @type {unknown} */ body) {
+  async call(/** @type {Who} */ who, /** @type {string} */ method, /** @type {string} */ path, /** @type {unknown} */ body, ms = READ_MS) {
     /** @type {Record<string, string>} */ const headers = { cookie: who.cookie, "x-requested-with": "vpt", accept: "application/json", "x-from": "tradeai" };
     if (who.forwarded) headers["x-forwarded-for"] = who.forwarded;
     if (body !== undefined) headers["content-type"] = "application/json";
-    const res = await this.fetch(`http://127.0.0.1:${who.port}/api/admin/${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(READ_MS), redirect: "error" });
+    const res = await this.fetch(`http://127.0.0.1:${who.port}/api/admin/${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms), redirect: "error" });
     const text = await res.text();
     /** @type {Data} */ let j = null;
     try {
@@ -315,7 +315,7 @@ class Brain {
     /** @type {Data[]} */ const res = [];
     try {
       if (change.own) res.push(this._own(who.email, change.own(k.input)));
-      else for (const one of change.run(k.input, d, c)) res.push(await this.call(who, one.method, one.path, one.body));
+      else for (const one of change.run(k.input, d, c)) res.push(await this.call(who, one.method, one.path, one.body, one.ms));
     } catch (e) {
       const why = e.name === "TimeoutError" ? c.t("no answer in time; look at the screen before you try again", "samay par jawab nahi aaya; dobara karne se pehle screen dekhein", "समय पर जवाब नहीं आया; दोबारा करने से पहले स्क्रीन देखें") : String(e.message || e);
       return end("failed", c.t(`Not done: ${why}`, `Nahi hua: ${why}`, `नहीं हुआ: ${why}`));

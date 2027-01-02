@@ -22,6 +22,7 @@
 // It reads only. It cannot place, change or cancel an order, and it never asks an AI model.
 
 const S = require("./market/setup");
+const COSTS = require("./market/costs");
 const { rolling } = require("./market/expiryday");
 const { deadline } = require("./heal");
 
@@ -238,8 +239,13 @@ class TradeSetup {
     const bank = ip.bank ? S.keyLevels({ name: "NIFTY BANK", prev: ip.bank.prev, spot: spot.bank || (ch.bank && ch.bank.spot), chain: ch.bank }) : null;
     if (nifty && ip.nifty) nifty.basedOn = ip.nifty.basedOn;
     if (bank && ip.bank) bank.basedOn = ip.bank.basedOn;
-    const { live, prev } = this._builds();
+    const { live, prev: before } = this._builds();
     const sessionOn = this._inSession(this.now());
+    // 2 Jan 2027: after the close the session just finished is the last one. `before` is made of candles dated earlier than today, so on a
+    // Friday evening the page gave Thursday against Wednesday as "the last finished session", and the lean counted it
+    const at = Date.parse(this.state.board?.at || "");
+    const own = Object.values(this.state.futPrev?.rows || {})[0];
+    const prev = !sessionOn && live && at > 0 && minuteOf(at) >= 15 * 60 + 30 && own && own.date < istDate(at) ? live : before;
     const build = sessionOn ? live : null;
     return { nifty, bank, build, prev, live, sessionOn, lean: S.setupLean({ nifty, bank, chain: ch.nifty, vix: st.vix, flows: st.flows, build: build || prev || live }) };
   }
@@ -390,7 +396,8 @@ class TradeSetup {
       hitRate: n ? r2(right / n) : null,
       avgPct: n ? r2(mean) : null,
       t,
-      proven: n >= PROVE_DAYS && t !== null && t >= 3, // 1 Jan 2027: the standing rule's bar, as on every page
+      // 1 Jan 2027: the standing rule's bar, as on every page; 2 Jan 2027: after a round trip's cost, as that rule says
+      proven: n >= PROVE_DAYS && sd !== null && sd > 0 && (Number(mean) - COSTS.roundTripPct()) / (sd / Math.sqrt(n)) >= 3,
       need: PROVE_DAYS,
       fromClose: { called: close.length, right: close.filter((/** @type {ReadDay} */ d) => d.right).length },
       last: all.slice(-10).reverse(),

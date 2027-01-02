@@ -1296,7 +1296,7 @@ class MarketService {
     tape.today = isToday;
     tape.step = step;
     tape.forming = isToday && this._forming(bars, step);
-    return { available: true, at: new Date(this.now()).toISOString(), step, tape, fast: step === 1 ? fastRead(bars, { last: live ? live.last : null }) : null };
+    return { available: true, at: new Date(this.now()).toISOString(), step, tape, fast: step === 1 ? fastRead(bars, { last: live ? live.last : null, nowMs: this.now() }) : null };
   }
 
   /* ---------------------------------------------------------- the chart's candles */
@@ -2441,7 +2441,7 @@ class MarketService {
     if (mode === "kite" && bars && bars.length) {
       try {
         const rec = await this._minuteBars(symbol);
-        if (rec.today) fast = fastRead(rec.bars, { last: quote ? quote.last : null });
+        if (rec.today) fast = fastRead(rec.bars, { last: quote ? quote.last : null, nowMs: this.now() });
       } catch (_) {
         fast = null;
       }
@@ -2991,7 +2991,7 @@ class MarketService {
     for (const symbol of symbols) {
       try {
         const d = await this.dailyScored(symbol);
-        rows.push({ symbol, source: d.source, stale: d.stale, ...summarize(d.candles, { index }) });
+        rows.push({ symbol, source: d.source, stale: d.stale, ...summarize(d.candles, { index, inProgress: this._inProgress(d) }) });
       } catch (err) {
         rows.push(/** @type {Row} */ ({ symbol, enoughData: false, error: err.message }));
       }

@@ -39,6 +39,7 @@ function newsFetch(/** @type {() => number} */ now, /** @type {{ hangMs?: number
     const url = String(u);
     const headers = opts.headers || {};
     calls.push({ url, headers });
+    if (/^https:\/\/news\.google\.com\/.*site%3A/.test(url)) return answer(200, '<?xml version="1.0"?><rss version="2.0"><channel><title>x</title></channel></rss>'); // a search for a paper's pages is not the paper's own address
     if (/business-standard\.com/.test(url) && calls.filter((x) => x.url === url).length > 1 && headers["If-None-Match"] === '"bs-1"') return answer(304);
     if (/financialexpress\.com/.test(url)) return answer(503, "down", { "retry-after": "120" });
     if (/cnbctv18\.com\/commonfeeds\/v1\/cne/.test(url)) return new Promise((_, no) => {

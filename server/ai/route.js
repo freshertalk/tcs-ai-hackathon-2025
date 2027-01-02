@@ -336,7 +336,7 @@ function compareAnswer(/** @type {string[]} */ symbols, /** @type {Blocks} */ d)
   lines.push(row("Rest of today", (k) => leanCell(hz(k, "intraday"))));
   lines.push(row("Next session", (k) => leanCell(hz(k, "next"))));
   lines.push(row("Next 15 min", (k) => {
-    const n = (k.next || []).find((/** @type {DeskVerdictDeskHorizon} */ h) => h.minutes === 15) || (k.next || [])[k.next ? k.next.length - 1 : 0];
+    const n = (k.next || []).find((/** @type {DeskVerdictDeskHorizon} */ h) => h.key === "15" || h.minutes === 15) || (k.next || [])[k.next ? k.next.length - 1 : 0];
     return n && num(n.price) ? `${rs(n.price)}${num(n.pUp) ? ` · rise ${Math.round(n.pUp * 100)}%` : ""}` : "—";
   }));
   lines.push(row("Set-up now", (k) => {

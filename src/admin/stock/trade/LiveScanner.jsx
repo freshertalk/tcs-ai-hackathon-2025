@@ -304,8 +304,8 @@ function Record({ r, h }) {
       {r.settled > 0 && (
         <>
           {" "}
-          · {r.targets} to target, {r.stops} to stop{isNum(r.hitPct) ? ` (${r.hitPct}%)` : ""}
-          {isNum(r.avgR) ? ` · avg ${r.avgR}R` : ""}
+          · {r.targets} to target, {r.stops} to stop{r.timedOut > 0 ? `, ${r.timedOut} neither` : ""} ({Math.round((r.targets / r.settled) * 100)}% to target)
+          {isNum(r.avgR) ? ` · avg ${r.avgR}R before charges` : ""}
           {r.net ? ` · ${r.net.net > 0 ? "+" : ""}${r.net.net.toFixed(2)}% each after charges` : ""}
         </>
       )}

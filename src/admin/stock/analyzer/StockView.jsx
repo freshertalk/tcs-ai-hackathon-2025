@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { onBand } from "../ticks";
 import { api, peek } from "../../api";
 import { readStock } from "../deskReads";
 import { useTopics } from "../../live";
@@ -644,7 +645,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
           {tab === "overview" && <ScoreCard score={a.score} cautions={a.cautions} />}
           {/* 28 Nov 2026: the stock in charts, the AI analyst (the default model) and your record on it */}
           {tab === "glance" && <DeskReview symbol={symbol} a={a} price={px} review={review} />}
-          {tab === "setups" && <Setups setups={a.setups} bearish={a.bearish} patterns={a.patterns} fullHistory={a.fullHistory} onSize={sizeThis} />}
+          {tab === "setups" && <Setups setups={a.setups} bearish={a.bearish} patterns={a.patterns} fullHistory={a.fullHistory} forming={Boolean(a.barInProgress)} onSize={sizeThis} />}
           {tab === "levels" && <Levels levels={a.levels} last={px} intraday={intraday} />}
           {tab === "indicators" && <Indicators ind={a.indicators} liquidity={a.liquidity} volatilityPct={a.volatilityPct} />}
           {tab === "size" && (
@@ -652,7 +653,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
               seed={
                 seed || {
                   entry: px,
-                  stop: a.levels.atr ? Math.round((px - 1.5 * a.levels.atr.value) * 100) / 100 : null,
+                  stop: a.levels.atr ? onBand(px - 1.5 * a.levels.atr.value) : null,
                   at: symbol,
                 }
               }

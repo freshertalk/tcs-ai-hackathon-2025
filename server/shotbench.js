@@ -35,11 +35,12 @@ function wholeBars(/** @type {Bar[]} */ all) {
  * @param symbols   the stocks
  * @param bars      (symbol) → stored 5-minute bars
  * @param slipPct   slippage per side in %, the desk's own measured figure when it has one
+ * @param member    (symbol, date) → did the stock stand in the index that day; null: every day counts
  * @param where     words: which computer measured it
  * @param step      (text) → void, progress
  * @returns {Promise<MeasureResult>}
  */
-async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.RULES.slipPct, now = Date.now(), where = "", step = null, pause = tick }) {
+async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.RULES.slipPct, now = Date.now(), where = "", step = null, pause = tick, member = null }) {
   const groups = O.newGroups();
   /** @type {Set<string>} */ const dates = new Set();
   /** @type {string[]} */ const names = [];
@@ -61,7 +62,7 @@ async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.R
   /** @type {Shot[]} */ const shots = [];
   for (const s of names) {
     const b = wholeBars(bars(s));
-    const prep = B.prepare(b);
+    const prep = B.prepare(b, null, { member: member ? (date) => member(s, date) : null }); // only the days it stood in the index (2 Jan 2027)
     for (const t of O.shotsOf(s, b, { groups, prep, cost: costOf, slipPct })) {
       // only what the odds read, so a year of a hundred stocks stays small in memory
       shots.push({ date: t.date, symbol: /** @type {string} */ (t.symbol), setup: /** @type {string} */ (t.setup), side: /** @type {string} */ (t.side), backdrop: /** @type {string} */ (t.backdrop), bucket: /** @type {string} */ (t.bucket), band: t.band, rr: t.rr, how: t.how, R: t.R, costR: /** @type {number} */ (t.costR), mfeR: /** @type {number} */ (t.mfeR) });
@@ -122,7 +123,7 @@ module.exports = { measure, sayShots, DOC, MIN_STOCKS, MIN_DAYS };
 /** @typedef {import("./market/shotodds").WalkOut} WalkOut */
 /** @typedef {import("./market/shotrules").ReportOut} ReportOut */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], slipPct?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown> }} MeasureArgs */
+/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], slipPct?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown>, member?: ((symbol: string, date: string) => boolean | null) | null }} MeasureArgs */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof measure>>>} MeasureOut */
 /** @typedef {{ date: string, symbol: string, setup: string, side: string, backdrop: string, bucket: string, band: string, rr: number, how: string, R: number, costR: number, mfeR: number }} Shot */
 /** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string | null, to: string | null, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: WalkOut, exits: ReportOut, table: PackOut }} MeasureResult */

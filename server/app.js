@@ -796,6 +796,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
     const t0 = Date.now();
     res.on("finish", () => {
       const ms = Date.now() - t0;
+      metrics.inc("http.answers");
+      if (res.statusCode >= 500 && res.statusCode !== 503) metrics.inc("http.failed"); // 503: not ready or not connected, said as such
       if (isSlow(ms, req, String(res.getHeader("Content-Type") || ""))) console.warn(`[slow] ${logSafe(req.method)} ${logSafe(req.baseUrl + req.path)} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
     });
     next();
@@ -2641,8 +2643,14 @@ function createApp(/** @type {Opts} */ opts = {}) {
   });
   // ?part=trust (31 Dec 2026): only what each engine has been worth, by the one rule of the record (market/trustboard.js), for the home page
   const { trustBoard } = require("./market/trustboard");
+  const champions = new (require("./champions").Champions)({ docs: store.docs, now: opts.now });
   const trustNow = () => trustBoard({ call: () => (/** @type {Trusted} */ (market).callTrust && /** @type {Trusted} */ (market).callTrust?.()) || CALL_RECORD, bench: () => bench.view(), daypicks: () => daypicks.record(), ten: () => morningTen.measured(), autopilot: () => autopilot.record() });
-  app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => (req.query.part === "trust" ? { trust: trustNow() } : { bench: bench.view() })));
+  app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => {
+    if (req.query.part === "trust") return { trust: trustNow() };
+    const view = bench.view();
+    if (req.query.part === "accuracy") return { at: view.at || null, accuracy: view.accuracy || null, models: champions.list() }; // the page "System health and accuracy"
+    return { bench: view };
+  }));
   app.post("/api/admin/bench/run", requireSuper, limiter(4, 60 * 60 * 1000), benchWrap(async () => {
     bench.run({ trigger: "asked" }).catch(() => {});
     return { bench: bench.view() };
@@ -3799,7 +3807,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
           name: "The bench: every engine measured the same way",
           what: "Trades every engine that makes intraday calls (Stocks of the Day, each set-up of the live scanner, and a plain yardstick) under one set of rules on the stored year of NIFTY 100 5-minute bars: entry at the next bar's open with slippage, Zerodha-style charges, out before the broker's square-off, each beside a coin-flip control; and re-scores every forecasting engine's kept live calls with one set of definitions (the forecast bench). It also measures the trend layer walk-forward on the saved long daily history. Reads stored records only: no Zerodha request, no AI, no order.",
           quietOnly: true,
-          due: () => (bench.behind(supervisor.lastSession()) ? `not measured since before ${supervisor.lastSession()}` : ""),
+          due: () => (bench.behind(supervisor.lastSession()) ? `not measured since before ${supervisor.lastSession()}` : bench.lacks() ? "the accuracy report is not made yet" : ""),
           run: () => bench.run({ trigger: "the supervisor" }),
         },
         {
@@ -4034,6 +4042,15 @@ function createApp(/** @type {Opts} */ opts = {}) {
             return n ? `${n} stock${n === 1 ? "" : "s"} due` : "";
           },
           run: () => rgCalibrator.run({ trigger: "the supervisor", budgetMs: 40 * 60000 }),
+        },
+        {
+          // added 2 Jan 2027: a retrain that went wrong could only be undone from a whole backup
+          id: "model-versions",
+          name: "The models' earlier versions",
+          what: "Copies every model that learned something new, and keeps the last five of each, so an earlier one is there to go back to.",
+          quietOnly: true,
+          due: () => (champions.behind(supervisor.lastSession()) ? `not copied since before ${supervisor.lastSession()}` : ""),
+          run: async () => champions.keep(),
         },
         {
           // last on purpose: the day's backup is made after everything else has caught up
@@ -4549,6 +4566,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
     recorder,
     supervisor,
     dataDir,
+    falling: () => bench.view().accuracy?.falling || null,
+    answers: () => ({ all: metrics.counters.get("http.answers") || 0, bad: metrics.counters.get("http.failed") || 0 }),
     page: ADMIN_BASE,
     isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
     now: opts.now,

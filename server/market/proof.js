@@ -24,6 +24,7 @@ const RULE = {
   looksWatch: [40, 80, 160],
   fall: 8, // R lost from the best point (a day's average trade = one step): out at once
   recent: 40, // trading days a proven one is checked on
+  minT: 3, // the standing rule's
 };
 
 const { num, z3: r3 } = require("../figures");
@@ -66,7 +67,8 @@ function judge(/** @type {Shape} */ e) {
       if (!looks.includes(n)) continue;
       const s = score(upTo);
       if (!(Number(s.R) > 0)) return { stage: "dropped", why: `It lost ${Math.abs(/** @type {number} */ (s.R))}R a day on its first ${n} new trading days.`, at: n, next: null };
-      if (Number(s.stress) > 0 && s.p !== null && s.p <= allowed(e)) proven = { n, s };
+      // 2 Jan 2027: and the desk's one bar for the word "proven" (market/standing.js): three of its own errors. 20 days at t 1.7 had it
+      if (Number(s.stress) > 0 && s.p !== null && s.p <= allowed(e) && Number(s.t) >= RULE.minT) proven = { n, s };
       else if (n === looks[looks.length - 1]) return { stage: "dropped", why: `${n} new trading days and still no more than luck could do.`, at: n, next: null };
     } else if (n - proven.n >= RULE.recent) {
       const last = score(days.slice(n - RULE.recent, n));

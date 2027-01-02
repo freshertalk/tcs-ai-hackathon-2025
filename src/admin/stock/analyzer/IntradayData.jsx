@@ -209,7 +209,7 @@ export default function IntradayData({ symbol, v, cast, quote, price, book = nul
   const m = (d && d.movement) || {};
   const fast = d && d.fast && d.fast.available ? d.fast : null;
   const s = d && d.session && d.session.open ? d.session : null;
-  const rows = useMemo(() => steps(bars), [bars]);
+  const rows = useMemo(() => steps((bars || []).map(({ w, ...b }) => b)), [bars]); // here `w` is the day's VWAP so far, not the bar's own average: taken again, it lagged
   const vol = useMemo(() => profile(bars), [bars]);
   const far = (cast && cast.available && cast.ahead) || null;
   const next = ranges(far);

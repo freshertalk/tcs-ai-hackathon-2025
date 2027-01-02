@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { SocialService } = require("../social/service");
-const { HUB } = require("../social/sources");
+const { HUB, SPARES, DEAD } = require("../social/sources");
 const { catsOf, langOf, hindiSymbols, canonical, Stories } = require("../social/tags");
 const { rulesFor, allowed, Robots } = require("../social/robots");
 const { isoOf, feedIn, readSource } = require("../social/feeds");
@@ -108,6 +108,35 @@ test("the hub's sources are added once; one the owner removes stays removed; the
   assert.equal(social.newest("INFY")[0].title, "Infosys bags $1.5 billion order from European retailer");
 });
 
+test("an installation with the first list gets Google News for the sources that gave nothing, once, and keeps what worked and what was removed", () => {
+  const { social } = boot();
+  social.startHub();
+  const raw = social._raw();
+  const old = (/** @type {string} */ value, /** @type {any} */ state) => ({ id: value.slice(-9), type: "rss", value, label: value, enabled: true, hub: true, everyMin: 5, state });
+  raw.sources = raw.sources.filter((/** @type {any} */ x) => !SPARES().some((p) => p.value === x.value) && !DEAD.includes(x.value));
+  raw.sources.push(old(DEAD[0], { error: "no feed", fails: 3 }), old(DEAD[3], { newest: "2024-04-23T10:16:31.000Z" }), old(DEAD[4], { newest: new Date(social.now() - 3600000).toISOString() }));
+  raw.hub = 1;
+  social._save(raw);
+  assert.equal(social.startHub(), true);
+  const on = (/** @type {string} */ v) => social.settings().sources.find((/** @type {any} */ x) => x.value === v).enabled;
+  assert.deepEqual([on(DEAD[0]), on(DEAD[3]), on(DEAD[4])], [false, false, true], "one that works is left on");
+  for (const p of SPARES()) assert.equal(on(p.value), true);
+  social.removeSource(social.settings().sources.find((/** @type {any} */ x) => x.value === "site:zeebiz.com").id);
+  assert.equal(social.startHub(), false);
+  assert.ok(!social.settings().sources.some((/** @type {any} */ x) => x.value === "site:zeebiz.com"));
+});
+
+test("how late news comes is not measured on a source's first reading; a feed nobody writes any more is said to be old", async () => {
+  const { social, clock } = boot();
+  social.startHub();
+  await social.poll();
+  assert.equal(social.health().lateMin, null);
+  const raw = social._raw();
+  raw.sources[0].state = { lastAt: new Date(clock.t).toISOString(), lastOk: new Date(clock.t).toISOString(), newest: "2024-04-23T10:16:31.000Z" };
+  social._save(raw);
+  assert.equal(social.health().sources[0].state, "old");
+});
+
 test("a source that is down, one that hangs and one that sends rubbish hold nobody up, and are tried again later and later", async () => {
   const { social, clock, calls } = boot({ hangMs: 400 });
   social.startHub();
@@ -124,7 +153,7 @@ test("a source that is down, one that hangs and one that sends rubbish hold nobo
   assert.match(h(/^ET Now/).error, /robots\.txt/, "a page robots.txt forbids is not read");
   assert.equal(h(/^Zee Business/).state, "ok", "a site's own feed, found on its page");
   assert.ok(!calls.some((x) => x.url === "https://www.etnownews.com/"), "not even once");
-  const tries = () => calls.filter((x) => /financialexpress/.test(x.url)).length;
+  const tries = () => calls.filter((x) => /^https:\/\/www\.financialexpress/.test(x.url)).length;
   const at = async (/** @type {number} */ min) => {
     clock.t = NOW + min * MIN;
     await social.poll();

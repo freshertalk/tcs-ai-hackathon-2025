@@ -9,6 +9,7 @@ import { HorizonBoard } from "../analyzer/HorizonCard";
 import { AheadBoard } from "../analyzer/AheadCard";
 import { EvidenceBoard } from "../analyzer/EvidenceCard";
 import { AdvisorRecord } from "../advisor/Advisor";
+import Accuracy from "./Accuracy";
 import "./record.css";
 
 const PARTS = [
@@ -16,6 +17,7 @@ const PARTS = [
   { id: "engines", label: "Engines", tip: "Every trading engine replayed on stored bars after costs, every forecaster's kept calls, the levels and the day's range." },
   { id: "forecasts", label: "Forecasts", tip: "What the 15-minute forecaster, the early calls and the evidence desk have learned, and their measured records." },
   { id: "advisor", label: "Advisor", tip: "Whether the method works on your stocks, and how each kind of call has ended so far." },
+  { id: "health", label: "Health and accuracy", tip: "Is it getting better or worse: results by session, time of day, market and sector, the forecasts beside no change, the evening's learning, the models in use and the server." },
 ];
 const IDS = PARTS.map((p) => p.id);
 
@@ -62,6 +64,7 @@ export default function RecordView() {
         </>
       )}
       {part === "advisor" && <AdvisorRecord />}
+      {part === "health" && <Accuracy />}
     </div>
   );
 }

@@ -3102,10 +3102,15 @@ class TradingService {
         const key = `${p.exchange}:${p.symbol}:${p.product}`;
         /** @type {Ctx} */ const ctx = { exchange: p.exchange, symbol: p.symbol, product: p.product, key, asked: null };
         await this._oneAtATime(key, async () => {
-          let plan;
+          let plan, pic;
           try {
-            plan = await this._exitPlan(await this._picture(ctx, { exit: true }), ctx);
+            pic = await this._picture(ctx, { exit: true });
+            plan = await this._exitPlan(pic, ctx);
           } catch (err) {
+            // 2 Jan 2027: what waits is a target the price is not at, so nothing closes this position: it was listed as done. Said plainly;
+            // what is sent is unchanged (taking the target away first, as "Exit" does, is a change of the order path: improvement/BACKLOG.md)
+            const far = err && err.code === "exit_waiting" && pic ? this._targetsFor({ ...ctx, market: true, away: undefined }, p, pic.live.filter((o) => o.side === side && !this._isStop(o)), 0, side) : [];
+            if (far.length) return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), side, ok: false, waiting: true, error: `STILL OPEN: a target away from the price (₹${far[0].price}, order ${far[0].id}) holds these shares. Cancel it, or tick "cancel the waiting orders", then exit again.` });
             if (err && err.code === "exit_waiting") return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: err.message });
             if (err && err.code === "no_position") return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: "just closed by an earlier exit or its stop-loss" });
             return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), ok: false, error: err && err.message ? err.message : String(err) });

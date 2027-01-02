@@ -47,3 +47,19 @@
 .adm .rec .is-down {
   color: var(--down);
 }
+.adm .rec-health {
+  display: grid;
+  gap: 12px;
+}
+.adm .rec-health .rec-scroll {
+  overflow-x: auto;
+}
+.adm .rec-health table {
+  width: 100%;
+}
+.adm .rec-health :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.adm .rec-health select {
+  max-width: 100%;
+}

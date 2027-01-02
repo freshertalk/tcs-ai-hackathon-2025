@@ -38,8 +38,6 @@ const HUB = [
   { type: "rss", value: "https://nsearchives.nseindia.com/content/RSS/Circulars.xml", label: "NSE · circulars", group: "official", everyMin: 2 },
   { type: "rss", value: "https://www.bseindia.com/data/xml/notices.xml", label: "BSE · notices", group: "official", everyMin: 2 },
   { type: "rss", value: "https://www.sebi.gov.in/sebirss.xml", label: "SEBI", group: "official", everyMin: 5 },
-  { type: "rss", value: "https://rbi.org.in/pressreleases_rss.xml", label: "RBI · press releases", group: "official", everyMin: 5 },
-  { type: "rss", value: "https://rbi.org.in/notifications_rss.xml", label: "RBI · notifications", group: "official", everyMin: 15 },
   { type: "rss", value: "https://www.moneycontrol.com/rss/latestnews.xml", label: "Moneycontrol · Latest", group: "press" },
   { type: "rss", value: "https://www.moneycontrol.com/rss/marketreports.xml", label: "Moneycontrol · Market reports", group: "press", everyMin: 5 },
   { type: "rss", value: "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms", label: "Economic Times · Stocks", group: "press" },
@@ -57,6 +55,21 @@ const HUB = [
   { type: "rss", value: "https://www.economist.com/finance-and-economics/rss.xml", label: "The Economist · Finance", group: "wire", everyMin: 60 },
   { type: "rss", value: "https://www.ft.com/markets?format=rss", label: "Financial Times · Markets", group: "wire", everyMin: 15 },
   ...[["CNBC-TV18", "CNBC-TV18"], ["CNBCAwaaz", "CNBC Awaaz"], ["ZeeBusiness", "Zee Business"], ["ETNOW", "ET Now"], ["NDTVProfitIndia", "NDTV Profit"], ["moneycontrol", "Moneycontrol"]].map(([h, n]) => ({ type: "youtube", value: `@${h}`, label: `YouTube · ${n}`, group: "video", everyMin: 15 })),
+  // 2 Jan 2027, after the first live reading: these publishers' own feeds gave no feed, or nothing new; Google News lists the same pages
+  ...SPARES(),
 ].map((p) => ({ ...p, hub: true }));
 
-module.exports = { PRESETS, HUB, MIN_EVERY, minEvery };
+/** What the second start of the hub adds, for an installation that had the first list. @returns {Preset[]} */
+function SPARES() {
+  return [
+    { type: "google", value: "site:rbi.org.in", label: "RBI (by Google News)", group: "official", everyMin: 5 },
+    { type: "google", value: "site:moneycontrol.com markets", label: "Moneycontrol (by Google News)", group: "press", everyMin: 5 },
+    { type: "google", value: "site:financialexpress.com market", label: "Financial Express (by Google News)", group: "press", everyMin: 5 },
+    { type: "google", value: "site:zeebiz.com", label: "Zee Business (by Google News)", group: "press", everyMin: 5 },
+    { type: "google", value: "site:hindi.cnbctv18.com", label: "CNBC Awaaz (by Google News)", group: "press", lang: "hi", everyMin: 10 },
+  ].map((p) => ({ ...p, hub: true }));
+}
+/** The addresses those stand in for: switched off on that second start, if they have still given nothing (RBI's now lead to its home page). */
+const DEAD = ["https://rbi.org.in/pressreleases_rss.xml", "https://rbi.org.in/notifications_rss.xml", "https://www.moneycontrol.com/rss/latestnews.xml", "https://www.moneycontrol.com/rss/marketreports.xml", "https://www.financialexpress.com/market/feed/", "https://www.zeebiz.com/", "https://hindi.cnbctv18.com/commonfeeds/v1/hin/rss/market.xml"];
+
+module.exports = { PRESETS, HUB, SPARES, DEAD, MIN_EVERY, minEvery };

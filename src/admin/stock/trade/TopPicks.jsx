@@ -222,7 +222,7 @@ function Record({ r, names }) {
                   <td className="is-num">{x.n}</td>
                   <td className="is-num">{x.hitRate}%</td>
                   <td className={`is-num ${tone(x.avgPct)}`}>{pct(x.avgPct)}</td>
-                  <td>{x.n >= 20 && x.days >= 10 && Math.abs(x.t || 0) >= 2 ? (x.t > 0 ? "has paid" : "has lost") : "could be luck"}</td>
+                  <td>{x.proven ? `has ${x.proven}` : "could be luck"}</td>
                 </tr>
               ))}
             </tbody>

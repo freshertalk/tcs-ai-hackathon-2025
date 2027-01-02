@@ -8,6 +8,7 @@ const CC = require("../market/callcard");
 const DF = require("../market/dailyfc");
 const FB = require("../market/forecastbench");
 const { CallCards, COLLECTION } = require("../callcard");
+const { bandTick } = require("../market/ticks");
 const { surely } = require("./helpers/surely");
 
 /**
@@ -325,6 +326,9 @@ test("31 Dec 2026: a set-up counts once its bar has closed, and its stop is neve
         const up = surely(done).direction === "up";
         assert.ok(up ? surely(surely(done).stop) < surely(surely(done).entry).low : surely(surely(done).stop) > surely(surely(done).entry).high, `${seed}: ${JSON.stringify([surely(done).entry, surely(done).stop])}`);
         assert.ok(cut[s.i].c >= surely(surely(done).entry).low - 0.01 && cut[s.i].c <= surely(surely(done).entry).high + 0.01, "at the close of the bar that made it");
+        // 2 Jan 2027: and every price of the plan is one the exchange takes
+        const plan = [surely(surely(done).entry).low, surely(surely(done).entry).high, surely(done).stop, ...surely(surely(done).targets).map((t) => t.price)];
+        for (const p of plan.map(Number)) assert.ok(Math.abs(p / bandTick(p) - Math.round(p / bandTick(p))) < 1e-6, `${p} is off the price step`);
       }
       const forming = today(at + 60000);
       assert.ok(!surely(forming).setup || !surely(surely(forming).reasons)[0].includes(new Date(at + 19800000).toISOString().slice(11, 16)), "a bar still forming makes none");
@@ -340,4 +344,31 @@ test("a kept call is due once its own session has closed, not on the calendar da
   assert.deepEqual(at("2026-12-31"), []); // the 31st's close is read from the 1st on; Christmas and the week end are no sessions
   assert.deepEqual(at("2027-01-01"), [1]);
   assert.deepEqual(at("2027-01-02"), [1, 5]);
+});
+
+test("2 Jan 2027: a call whose closes never come is set aside after a fortnight, counted neither way; a newer call past the stored bars is asked for", async () => {
+  const docs = memDocs();
+  const day = 86400000;
+  let nowMs = Date.parse("2026-11-20T18:00:00+05:30");
+  const row = (/** @type {string} */ date) => ({ id: `AAA|${date}|1`, symbol: "AAA", date, h: 1, horizon: "day", from: 100, direction: "up", low68: 98, high68: 102, low90: 95, high90: 105 });
+  docs.putItems(COLLECTION, [row("2026-11-16")]);
+  const quiet = { error() {} };
+  const svc = new CallCards(/** @type {any} */ ({ docs, history: () => null, market: { candles: async () => ({ candles: [] }) }, now: () => nowMs, log: quiet }));
+  assert.deepEqual(await svc.score(), { scored: 0, waiting: 1 });
+  nowMs += 30 * day;
+  assert.deepEqual(await svc.score(), { scored: 0, waiting: 0 });
+  assert.equal(svc.due().length, 0);
+  assert.equal(docs.items(COLLECTION)[0].actual, undefined);
+  assert.equal(surely(svc.live().rows.find((r) => r.h === 1)).scored, 0);
+
+  const all = bars5(10, 7, "2026-11-02"); // stored to 13 November
+  const two = memDocs();
+  two.putItems(COLLECTION, [row("2026-11-10"), row("2026-11-16")]);
+  let asked = 0;
+  const candle = (/** @type {string} */ t) => ({ t: `${t}T00:00:00+0530`, o: 100, h: 101, l: 99, c: 100 });
+  const days = ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17"];
+  nowMs = Date.parse("2026-11-20T18:00:00+05:30");
+  const s2 = new CallCards(/** @type {any} */ ({ docs: two, history: () => ({ bars: () => all, record: () => true }), market: { candles: async () => ((asked += 1), { candles: days.map(candle) }) }, now: () => nowMs, log: quiet }));
+  assert.deepEqual(await s2.score(), { scored: 2, waiting: 0 });
+  assert.equal(asked, 1);
 });

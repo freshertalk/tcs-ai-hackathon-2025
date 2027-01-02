@@ -17,6 +17,7 @@ export function steps(bars, minutes = 15) {
   const out = [];
   let pv = 0;
   let vol = 0;
+  let newest = -1;
   for (const b of bars || []) {
     if (![b.o, b.h, b.l, b.c].every(isNum)) continue;
     const at = minOf(b.t);
@@ -32,6 +33,7 @@ export function steps(bars, minutes = 15) {
     s.close = b.c;
     s.volume += isNum(b.v) ? b.v : 0;
     s.n += 1;
+    newest = Math.max(newest, at);
     if (isNum(b.v) && b.v > 0) {
       pv += (isNum(b.w) ? b.w : (b.h + b.l + b.c) / 3) * b.v;
       vol += b.v;
@@ -39,7 +41,7 @@ export function steps(bars, minutes = 15) {
     s.vsVwapPct = vol > 0 ? pctOf(b.c, pv / vol) : null;
   }
   const most = Math.max(1, ...out.map((s) => s.volume));
-  return out.map((s) => ({ ...s, movePct: pctOf(s.close, s.before), share: s.volume / most, open: s.n < minutes / 5 })).reverse();
+  return out.map((s) => ({ ...s, movePct: pctOf(s.close, s.before), share: s.volume / most, open: newest < s.at + minutes - 5 })).reverse();
 }
 
 /**

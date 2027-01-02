@@ -28,7 +28,7 @@ const NAME_OF = Object.fromEntries(CATEGORIES.map(([id, name]) => [id, name]));
 /** NSE's own feeds say what they are: a filing's kind is its first category. @type {Record<string, string>} */
 const FILED = { result: "results", action: "action", bulk: "block", block: "block", official: "regulatory" };
 /** A regulator's or an exchange's own feed: whatever it says is a regulatory item, even where the words do not show it. */
-const OFFICIAL = /^https:\/\/(?:[a-z]+\.)?(?:sebi\.gov\.in|rbi\.org\.in|nsearchives\.nseindia\.com|bseindia\.com)\//i;
+const OFFICIAL = /^(?:site:rbi\.org\.in$|https:\/\/(?:[a-z]+\.)?(?:sebi\.gov\.in|rbi\.org\.in|nsearchives\.nseindia\.com|bseindia\.com)\/)/i;
 
 /** The categories of a headline, at most four, in the list's own order; "market" when it is none of them. */
 function catsOf(/** @type {string} */ text, /** @type {string} */ filedAs = "") {

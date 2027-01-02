@@ -1102,6 +1102,20 @@ test("31 Dec 2026: a market exit withdraws a waiting target when it needs its sh
   await assert.rejects(() => s.exit({}), (/** @type {any} */ e) => /already waiting/.test(e.message));
 });
 
+test("2 Jan 2027: Exit all names a position that a far target keeps open, and is not ok", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 20 });
+  s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 20, type: "LIMIT", price: 830 });
+  const r = await s.t.exitAll({ confirm: "EXIT ALL", cancelOpen: false, clientRef: ref() }, "o@t");
+  assert.equal(s.qty(), 20, "nothing closed it");
+  assert.equal(r.ok, false);
+  assert.match(String(r.results[0].error), /STILL OPEN: a target away from the price \(₹830/);
+  s.clock.t += 5000;
+  const again = await s.t.exitAll({ confirm: "EXIT ALL", cancelOpen: true, clientRef: ref() }, "o@t");
+  assert.equal(again.ok, true);
+  assert.equal(s.qty(), 0);
+});
+
 test("31 Dec 2026: an exit turned away for too many requests is sent once more", async (t) => {
   const s = await desk(t);
   s.t.busyRetryMs = 5;

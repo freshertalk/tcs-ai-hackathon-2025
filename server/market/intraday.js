@@ -168,9 +168,10 @@ function buildTape(/** @type {HistoricalRow[]} */ bars, /** @type {{ prevClose?:
  * view the desk has: it turns before the 5-minute view does, and is wrong more often.
  * @param bars  today's 1-minute bars, oldest first
  * @param last  the live price (it stands in for the close of the bar still forming)
+ * @param nowMs the clock, where it is known: the newest minute is then left out of the volume until it is whole
  * @returns {FastReadResult}
  */
-function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | null }} */ { last = null } = {}) {
+function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | null, nowMs?: number | null }} */ { last = null, nowMs = null } = {}) {
   if (!Array.isArray(bars) || bars.length < 5) return { available: false, reason: "Fewer than five 1-minute bars so far." };
   const closes = bars.map((b) => b.c);
   const px = num(last) && last > 0 ? last : closes[closes.length - 1];
@@ -206,7 +207,9 @@ function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | nul
     structure = hh && hl ? "higher highs and higher lows" : lh && ll ? "lower highs and lower lows" : hl ? "higher lows" : lh ? "lower highs" : "no clear structure";
   }
 
-  const vols = bars.map((b) => b.v || 0);
+  // whole minutes only (2 Jan 2027): the minute still forming counted as one, so the last five read a fifth too quiet at every new minute
+  const forming = nowMs !== null && starts[k] !== null && nowMs < Number(starts[k]) + 60000;
+  const vols = (forming && bars.length > 5 ? closed : bars).map((b) => b.v || 0);
   const all = vols.reduce((s, v) => s + v, 0) / vols.length;
   const lastFive = vols.slice(-5);
   const recent = lastFive.reduce((s, v) => s + v, 0) / lastFive.length;
@@ -301,12 +304,25 @@ function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, do
   const rsiSeries = closes.length >= 16 ? I.rsi(closes, 14) : null;
   const rsi5 = rsiSeries ? rsiSeries[k] : null;
 
-  const ref15 = bars.length > 3 ? bars[bars.length - 4].c : dayOpen;
-  const ref30 = bars.length > 6 ? bars[bars.length - 7].c : dayOpen;
+  // the price 15 and 30 minutes back, by the clock (2 Jan 2027; it was three and six bars back): Zerodha has no bar for five minutes
+  // without a trade, so in a thin stock six bars could be two hours. The newest bar may be a moment late after a five-minute mark
+  const slot = Math.floor(nowMs / 300000) * 300000;
+  const newest = barStart(lastBar.t);
+  const from = newest !== null && slot - newest <= 300000 ? newest : slot;
+  const back = (/** @type {number} */ n) => {
+    if (newest === null) return bars.length > n ? bars[bars.length - 1 - n].c : dayOpen;
+    for (let i = bars.length - 1; i >= 0; i -= 1) if (Number(barStart(bars[i].t)) <= from - n * 300000) return bars[i].c;
+    return dayOpen;
+  };
+  const ref15 = back(3);
+  const ref30 = back(6);
 
   const barVolume = bars.reduce((s, b) => s + (b.v || 0), 0);
   const volume = num(quote.volume) && quote.volume > 0 ? quote.volume : barVolume;
-  const elapsed = clamp((session.elapsedPct || 0) / 100, 0.02, 1);
+  // by the second (2 Jan 2027): a whole percent of the day, never under 2%, read a stock trading its usual volume as 0.1× at 9:16 and 0.7× at
+  // 9:20. Not before the first whole minute: a few seconds say nothing
+  const gone = (((nowMs + IST) % 86400000) / 60000 - T.open) / SESSION_MIN;
+  const elapsed = clamp(gone, 1 / SESSION_MIN, 1);
   // the same curve the scanner uses (28 Dec 2026, finding N6): the day's volume comes early, so an even share made every
   // morning look busier than it was
   const volumePace = num(avgVolume) && avgVolume > 0 ? volume / (avgVolume * dayShare(elapsed, symbol)) : null;
@@ -669,6 +685,7 @@ function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, do
     fast: fast && fast.available ? fast : null,
     plan: tradePlan,
     triggers: { long: r2(longTrigger), short: r2(shortTrigger), rangeSet, closedAbove, closedBelow, shut },
+    circuit: circuit && (num(circuit.upper) || num(circuit.lower)) ? { upper: r2(circuit.upper), lower: r2(circuit.lower) } : null,
     movement: {
       last: r2(last),
       changePct: r2(pct(last, prevClose)),
@@ -717,7 +734,7 @@ module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRe
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor */
 /** @typedef {{ symbol?: string | null, bars: DayBar[] | null, prior?: DayBar[], quote: Quote | null, atr: number, done: Done, pivots?: PivotsOut, circuit?: Circuit | null, nowMs: number, dailyDirection?: string, avgVolume?: number | null, market?: MarketBits | null, micro?: Micro | null, fast?: FastReadOut | null, reach?: number | null }} LiveCallArgs */
 /** @typedef {{ available: boolean, bars?: number, trend?: string, ema9?: number | null, ema21?: number | null, rsi?: number | null, m1Pct?: number | null, m5Pct?: number | null, m15Pct?: number | null, structure?: string, swingLow?: number | null, swingHigh?: number | null, volumeSurge?: number | null, summary?: string, reason?: string }} FastReadResult */
-/** @typedef {{ available: boolean, session: SessionAtOut, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: Factor[], threshold?: number, bias?: string, withDaily?: string, factors?: Factor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: { last30s: number | null, last60s: number | null, last3min: number | null } | null, fast?: FastReadOut | null, plan?: Plan | null, triggers?: Triggers, movement?: Movement, notes?: string[], reason?: string }} LiveCallResult */
+/** @typedef {{ available: boolean, circuit?: { upper?: number | null, lower?: number | null } | null, session: SessionAtOut, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: Factor[], threshold?: number, bias?: string, withDaily?: string, factors?: Factor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: { last30s: number | null, last60s: number | null, last3min: number | null } | null, fast?: FastReadOut | null, plan?: Plan | null, triggers?: Triggers, movement?: Movement, notes?: string[], reason?: string }} LiveCallResult */
 /** @typedef {{ side: string, entry: number, entryNote: string, stop: number | null, riskPerShare: number, riskPct: number, costR: number, no: string | null, targets: { label: string, price: number, rr: number | null }[], clipped: boolean, nextLevels: { label: string, price: number | null }[] }} Plan */
 /** @typedef {{ long: number | null, short: number | null, rangeSet: boolean, closedAbove: boolean, closedBelow: boolean, shut: string | null }} Triggers */
 /** @typedef {{ last: number, changePct: number | null, gapPct: number | null, fromOpenPct: number | null, open: number | null, vwap: number | null, vsVwapPct: number | null, dayHigh: number | null, dayLow: number | null, dayPosPct: number | null, rangeUsedPct: number | null, atr: number | null, m15Pct: number | null, m30Pct: number | null, orHigh: number | null, orLow: number | null, orSet: boolean, rsi5: number | null, volume: number, volumePace: number | null, volumeSurge: number | null, bars: number, lastBarAt: string, quoteAgeSec: number | null }} Movement */

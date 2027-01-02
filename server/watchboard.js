@@ -306,7 +306,9 @@ class WatchBoard {
     const shared = typeof this.market.scoreQuote === "function";
     if (shared) quote = /** @type {Shape | null} */ (this.market.scoreQuote(symbol, /** @type {Parameters<MarketService["scoreQuote"]>[1]} */ (quote)));
     const ix = index && index.candles && index.candles.length ? index.candles[index.candles.length - 1] : null;
-    const key = shared ? `${kept ? `${kept.day}|${kept.candles.length}` : ""}|${quote ? `${quote.last}|${quote.high}|${quote.low}|${quote.volume}|${quote.time || ""}` : ""}|${ix ? `${ix.t}|${ix.c}` : ""}` : "";
+    // 2 Jan 2027: whether today's bar is still being made, as the Desk asks it: the volume is then the last whole session's
+    const forming = Boolean(kept && quote && typeof this.market._inProgress === "function" && this.market._inProgress(/** @type {Parameters<MarketService["_inProgress"]>[0]} */ (/** @type {unknown} */ ({ source: this.market.mode(), candles: withToday(kept.candles, /** @type {Parameters<typeof withToday>[1]} */ (quote), new Date(now + IST).toISOString().slice(0, 10)) }))));
+    const key = shared ? `${forming}|${kept ? `${kept.day}|${kept.candles.length}` : ""}|${quote ? `${quote.last}|${quote.high}|${quote.low}|${quote.volume}|${quote.time || ""}` : ""}|${ix ? `${ix.t}|${ix.c}` : ""}` : "";
     if (hit && (shared ? hit.key === key : now - hit.at < SLOW_MS)) return hit.out;
     if (!kept || !kept.candles.length) return null;
     // today's bar moves with the price — the same rule the Desk uses (market/analyze.js withToday), which also adds
@@ -315,7 +317,7 @@ class WatchBoard {
     const c = /** @type {DayBar[]} */ (withToday(kept.candles, /** @type {Parameters<typeof withToday>[1]} */ (quote), today));
     const year = c.slice(-252);
     const before = c.slice(-21, -1).map((x) => x.v).filter(num);
-    const s = summarize(c, { index });
+    const s = summarize(c, { index, inProgress: forming });
     const out = {
       asOf: c.length ? String(c[c.length - 1].t).slice(0, 10) : null,
       lastClose: c.length ? c[c.length - 1].c : null,

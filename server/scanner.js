@@ -811,7 +811,10 @@ class Scanner extends EventEmitter {
   _standing(/** @type {string | null} */ side = null) {
     const h = this._history().summary;
     const own = side ? h.by[`side:${side}`] : null;
-    const st = standing(own && own.sessions >= RULE.minDays ? own : h.trust);
+    const enough = !side || Boolean(own && own.sessions >= RULE.minDays);
+    const st = standing(enough && own ? own : h.trust);
+    // 2 Jan 2027: longs that pay prove nothing about shorts. A side with too few sessions of its own may be told all calls' record, never act on it
+    if (!enough && st.act) return { ...st, proof: "not proven", act: false, text: `${side === "short" ? "sell" : "buy"} calls have only ${own ? own.sessions : 0} of the ${RULE.minDays} sessions they need; both sides together: ${st.text.replace(/^such calls /, "")}` };
     // until the count by the plan has a session of its own, the earlier count is said beside it: said, and never acted on
     if (!h.trust.sessions && h.earlier) return { ...st, act: false, text: `such calls are being counted afresh by their own plan; ${recordText(h.earlier).replace(/^such calls /, "by the earlier thirty-minute count they ")}` };
     return st;

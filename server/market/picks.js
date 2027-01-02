@@ -32,6 +32,7 @@ const sgn = (/** @type {number | null} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${
 const KC = require("./situation");
 const { stats } = require("./tradecore");
 const { dayShare } = require("./session");
+const COSTS = require("./costs");
 const MAX_PER_SECTOR = 3;
 const MIN_MARGIN = 8; // points between the two sides for a stock to have a side at all
 
@@ -395,7 +396,10 @@ function scoreList(/** @type {(ReadPrePick | ReadPostPick)[]} */ picks, /** @typ
  */
 function provenReasons(/** @type {RecordByReasonRow[]} */ byReason = []) {
   const enough = byReason.filter((x) => x.n >= 20 && Number(x.days) >= 10 && num(x.t)).sort((a, b) => b.avgPct - a.avgPct);
-  return { paid: enough.filter((x) => Number(x.t) >= 2), lost: enough.filter((x) => Number(x.t) <= -2).reverse() };
+  // 2 Jan 2027: "paid" is after a round trip's cost: the move is from the open to the close, and 0.06% of it is less than the charges
+  const cost = COSTS.roundTripPct();
+  const net = (/** @type {RecordByReasonRow} */ x) => (x.avgPct > cost ? Number(x.t) * (1 - cost / x.avgPct) : 0);
+  return { paid: enough.filter((x) => net(x) >= 2), lost: enough.filter((x) => Number(x.t) <= -2).reverse() };
 }
 
 /** The record over many scored lists: overall, and by reason, so the desk learns which reasons paid. */
@@ -438,7 +442,9 @@ function record(/** @type {ReadList[]} */ lists) {
     })(),
     byReason: [...by.values()].filter((x) => x.n >= 3).map((x) => {
       const st = stats(x.moves, x.days);
-      return { tag: x.tag, n: x.n, days: st.days, t: st.t, hitRate: Math.round((x.hits / x.n) * 100), avgPct: r2(x.sum / x.n) };
+      const row = { tag: x.tag, n: x.n, days: st.days, t: st.t, hitRate: Math.round((x.hits / x.n) * 100), avgPct: r2(x.sum / x.n) };
+      const said = provenReasons([row]); // the page says the same word as the AI is given, after costs
+      return said.paid.length || said.lost.length ? { ...row, proven: said.paid.length ? "paid" : "lost" } : row;
     }).sort((a, b) => b.n - a.n),
   };
 }
@@ -498,7 +504,7 @@ module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, 
 /** @typedef {{ symbol: string, sector: string | null, df?: DailyFeaturesOut, lf?: LiveFeaturesOut | null, s: FinishOut }} Row */
 /** @typedef {{ o: number, h: number, l: number, c: number }} Day */
 /** @typedef {{ symbol: string, side: string, rank?: number, movePct: number, bestPct?: number, worstPct?: number, hit: boolean, tags: string[] }} Shape2 */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof record>>["byReason"]>[number]} RecordByReasonRow */
+/** @typedef {{ tag: string, n: number, days: number | null, t: number | null, hitRate: number, avgPct: number, proven?: string }} RecordByReasonRow */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["long"]>[number]} FinishPartsLongRow */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["short"]>[number]} FinishPartsShortRow */
 /** @typedef {{ tag: string, n: number, hits: number, sum: number, moves: number[], days: string[] }} By */

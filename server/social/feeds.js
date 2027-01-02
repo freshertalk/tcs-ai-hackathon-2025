@@ -111,9 +111,9 @@ function cleanValue(/** @type {string} */ type, /** @type {string} */ raw) {
 }
 
 /** The address a feed is read from. */
-function feedUrl(/** @type {string} */ type, /** @type {string} */ value) {
+function feedUrl(/** @type {string} */ type, /** @type {string} */ value, /** @type {string} */ lang = "") {
   if (type === "rss") return value;
-  if (type === "google") return `https://news.google.com/rss/search?q=${encodeURIComponent(`${value} when:1d`)}&hl=en-IN&gl=IN&ceid=IN:en`;
+  if (type === "google") return `https://news.google.com/rss/search?q=${encodeURIComponent(`${value} when:1d`)}&${lang === "hi" ? "hl=hi&gl=IN&ceid=IN:hi" : "hl=en-IN&gl=IN&ceid=IN:en"}`;
   if (type === "youtube" && !value.startsWith("@")) return `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(value)}`;
   if (type === "reddit") return `https://www.reddit.com/r/${encodeURIComponent(value)}/new/.rss`;
   return null;
@@ -259,7 +259,7 @@ async function readSource(/** @type {ReadSource | RawSource} */ source, /** @typ
         items: posts.map((/** @type {Shape2} */ p) => ({ key: `x:${p.id}`, title: plain(p.text, 300), link: `https://x.com/${source.value}/status/${p.id}`, at: isoOf(p.created_at), text: "", author: `@${source.value}`, metrics: p.public_metrics ? { likes: p.public_metrics.like_count, reposts: p.public_metrics.retweet_count, replies: p.public_metrics.reply_count } : null })),
       };
     }
-    let url = feedUrl(source.type, source.value);
+    let url = feedUrl(source.type, source.value, source.lang);
     if (!url) url = state.feed = state.feed || (await findFeed(fetchImpl, source.type === "youtube" ? `https://www.youtube.com/${source.value}` : source.value));
     // a conditional request: when the feed has not changed the site answers 304 with no body, so a
     // source can be read every few minutes for almost nothing

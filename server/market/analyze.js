@@ -28,7 +28,7 @@ function slope(/** @type {number[]} */ values, /** @type {number} */ i, /** @typ
   return d > 0 ? 1 : d < 0 ? -1 : 0;
 }
 
-function scoreCard(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @type {RelativeStrengthOut | null} */ rel) {
+function scoreCard(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @type {RelativeStrengthOut | null} */ rel, inProgress = false) {
   const c = ctx.candles[i];
   /** @type {Shape[]} */ const f = [];
   // each factor: points in [-max, +max]; skipped (not counted) when its inputs are missing
@@ -75,10 +75,12 @@ function scoreCard(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @
     const ratio = downVol > 0 ? upVol / downVol : upVol > 0 ? 9.99 : 1;
     add("Volume", "Up-day vs down-day volume, 20 days", `${r2(ratio)}×`, ratio >= 1.2 ? "Accumulation — more volume on up days" : ratio <= 0.83 ? "Distribution — more volume on down days" : "Balanced", ratio >= 1.2 ? 5 : ratio <= 0.83 ? -5 : 0, 5);
   }
-  if (num(ctx.volAvg20[i - 1]) && ctx.volAvg20[i - 1] > 0) {
-    const rv = Number(c.v) / ctx.volAvg20[i - 1];
-    const up = c.c >= ctx.candles[i - 1].c;
-    add("Volume", "Today's volume vs 20-day average", `${r2(rv)}×`, rv >= 1.5 ? `Heavy volume on ${up ? "an up" : "a down"} day` : "Ordinary volume", rv >= 1.5 ? sign(up, 5) : 0, 5);
+  // 2 Jan 2027: the last whole day's. Two hours of trading set against whole days read "Ordinary volume" on the busiest morning of a month
+  const w = inProgress && i >= 22 ? i - 1 : i;
+  if (num(ctx.volAvg20[w - 1]) && ctx.volAvg20[w - 1] > 0) {
+    const rv = Number(ctx.candles[w].v) / ctx.volAvg20[w - 1];
+    const up = ctx.candles[w].c >= ctx.candles[w - 1].c;
+    add("Volume", w === i ? "Today's volume vs 20-day average" : "Last session's volume vs 20-day average", `${r2(rv)}×`, rv >= 1.5 ? `Heavy volume on ${up ? "an up" : "a down"} day` : "Ordinary volume", rv >= 1.5 ? sign(up, 5) : 0, 5);
   }
 
   // ---- relative strength vs the index (15)
@@ -341,7 +343,7 @@ function analyze(/** @type {DayBar[]} */ candles, /** @type {Opts} */ opts = /**
       low: r2(c.l),
       volume: /** @type {number} */ (c.v),
     },
-    score: scoreCard(ctx, i, rel),
+    score: scoreCard(ctx, i, rel, Boolean(opts.inProgress)),
     cautions: cautions(ctx, i, lv, liquidityCr),
     indicators: {
       rsi14: r1(ctx.rsi14[i]),
@@ -439,7 +441,7 @@ function withToday(/** @type {DayBar[]} */ candles, /** @type {Quote | null} */ 
 }
 
 /** @returns {SummarizeResult} */
-function summarize(/** @type {DayBar[]} */ candles, /** @type {{ index?: IndexScoredOut | null }} */ opts = {}) {
+function summarize(/** @type {DayBar[]} */ candles, /** @type {{ index?: IndexScoredOut | null, inProgress?: boolean }} */ opts = {}) {
   const a = analyze(candles, { ...opts, chartBars: 1 });
   if (!a.enoughData) return /** @type {SummarizeResult} */ ({ enoughData: false });
   return {

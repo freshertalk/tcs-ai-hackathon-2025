@@ -44,6 +44,8 @@ function desk(over = {}) {
       recorder: /** @type {any} */ ({ status: () => (w.rec) }),
       supervisor: /** @type {any} */ ({ status: () => (({ duties: w.duties })) }),
       freeBytes: /** @type {any} */ (() => w.free),
+      falling: w.falling || null,
+      answers: w.answers || null,
       isTradingDay: (d) => w.trading(d),
       tell: /** @type {any} */ ((/** @type {any} */ x) => w.told.push(x)),
       now: () => w.t,
@@ -252,4 +254,29 @@ test("a closure no calendar knew is said at 9:20 instead of a broken stream, and
     u.told.map((x) => x.title),
     ["Live prices have stopped"]
   );
+});
+
+test("2 Jan 2027: a drop in the evening's measure is told once, and its end; an unmeasured desk says nothing", async () => {
+  /** @type {string[] | null} */ let names = null;
+  const w = harness(desk({ t: at("09:20:00"), falling: () => names }));
+  assert.deepEqual(await w.run(at("09:30:00")), []);
+  names = ["Stocks of the Day"];
+  assert.deepEqual(await w.run(at("09:45:00")), ["warn: Accuracy has dropped"]);
+  assert.match(w.told[w.told.length - 1].body, /^Stocks of the Day: the last 20 sessions are below/);
+  names = [];
+  assert.deepEqual(await w.run(at("09:55:00")), ["over: Accuracy is back at its usual level"]);
+});
+
+test("2 Jan 2027: more than one request in twenty failing on the server is told; a few, or too few to say, are not", async () => {
+  const n = { all: 0, bad: 0 };
+  let rate = 0.02;
+  const w = harness(desk({ t: at("09:20:00"), answers: () => ((n.all += 10), (n.bad += 10 * rate), { ...n }) }));
+  assert.deepEqual(await w.run(at("09:40:00")), []);
+  rate = 0.5;
+  assert.deepEqual(await w.run(at("09:50:00")), ["danger: The server is failing requests"]);
+  rate = 0;
+  assert.deepEqual(await w.run(at("10:00:00")), ["over: The server answers normally again"]);
+  n.all = 0; // a restart: counted afresh, not taken as a change
+  n.bad = 0;
+  assert.deepEqual(await w.run(at("10:10:00")), []);
 });

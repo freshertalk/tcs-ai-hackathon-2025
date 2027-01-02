@@ -35,13 +35,17 @@ class OpsWatch {
    * @param tell       ({ id, level, title, body, over }) → the message goes out on every channel there is
    * @param page       the private area's address, for "open … and log in"
    * @param freeBytes  () → free bytes where the data is kept
+   * @param falling    () → the names of what has dropped in the evening's measure, or null before there is one
+   * @param answers    () → { all, bad }: requests answered since the start, and those with a server error
    */
-  constructor(/** @type {ConstructorArgs} */ { docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = /** @type {ConstructorArgs} */ ({})) {
+  constructor(/** @type {ConstructorArgs} */ { docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, falling = null, answers = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = /** @type {ConstructorArgs} */ ({})) {
     this.docs = docs;
     this.market = market;
     this.recorder = recorder;
     this.supervisor = supervisor;
     this.isTradingDay = isTradingDay;
+    this.falling = falling;
+    this.answers = answers;
     this.tell = tell;
     this.page = page;
     this.now = now;
@@ -62,6 +66,9 @@ class OpsWatch {
       { id: "save", title: "A record could not be saved", over: "Everything is saved again", level: "danger", hold: MIN, read: () => this._save() },
       { id: "disk", title: "The server's disk is nearly full", over: "The server has disk space again", level: "danger", read: () => this._disk() },
       { id: "duty", title: "Learning or a backup did not finish", over: "Learning and backups are up to date again", level: "warn", read: (/** @type {number} */ t) => this._duty(t) },
+      // 2 Jan 2027: the evening's measure set beside the one before (market/accuracy.js), and the share of requests the server failed
+      { id: "accuracy", title: "Accuracy has dropped", over: "Accuracy is back at its usual level", level: "warn", read: (/** @type {number} */ t) => this._accuracy(t) },
+      { id: "errors", title: "The server is failing requests", over: "The server answers normally again", level: "danger", hold: 2 * MIN, read: (/** @type {number} */ t) => this._errors(t) },
     ];
     this.s = (docs && docs.read(NAME, null)) || {};
     this.s.kinds = this.s.kinds || {};
@@ -233,6 +240,26 @@ class OpsWatch {
     return this._dutyWas;
   }
 
+  _accuracy(/** @type {number} */ t) {
+    if (!this.falling) return undefined;
+    if (!this._fell || t - this._fell.t >= 5 * MIN) this._fell = { t, names: this.falling() }; // it changes once an evening
+    const falling = this._fell.names;
+    if (!falling) return undefined; // not measured yet
+    return falling.length ? `${falling.join(", ")}: the last 20 sessions are below the ones before by more than chance. Nothing was changed by itself: see ${this.page} → Record → Health and accuracy.` : "";
+  }
+
+  /** More than one request in twenty answered with a server error, over the last five minutes or more. */
+  _errors(/** @type {number} */ t) {
+    if (!this.answers) return undefined;
+    const now = { t, ...this.answers() };
+    const seen = (this._answers = [...(this._answers || []).filter((/** @type {{ t: number, all: number, bad: number }} */ x) => x.all <= now.all), now]); // smaller: counted afresh after a restart
+    while (seen.length > 2 && t - seen[1].t >= 5 * MIN) seen.shift();
+    const all = now.all - seen[0].all;
+    const bad = now.bad - seen[0].bad;
+    if (t - seen[0].t < 5 * MIN || all < 40) return undefined;
+    return bad / all > 0.05 ? `${bad} of the last ${all} requests failed on the server.` : "";
+  }
+
   /** What is wrong now, for Site health. */
   status() {
     return Object.entries(this.s.kinds)
@@ -249,7 +276,7 @@ module.exports = { OpsWatch, NAME };
 /** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
 /** @typedef {InstanceType<typeof import("./supervisor").Supervisor>} Supervisor */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs?: (FileDocs & { unsaved?: () => { names: string[], error: unknown } | null }) | null, market?: MarketService | null, recorder?: Recorder | null, supervisor?: Supervisor | null, dataDir?: string, freeBytes?: (() => number) | null, isTradingDay?: (d: string) => boolean, tell?: (x: Said) => unknown, page?: string, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs?: (FileDocs & { unsaved?: () => { names: string[], error: unknown } | null }) | null, market?: MarketService | null, recorder?: Recorder | null, supervisor?: Supervisor | null, dataDir?: string, freeBytes?: (() => number) | null, falling?: (() => string[] | null) | null, answers?: (() => { all: number, bad: number }) | null, isTradingDay?: (d: string) => boolean, tell?: (x: Said) => unknown, page?: string, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ id: string, title: string, over: string, level: string, read: (t: number, m: number) => string | undefined, hold?: number }} Check */
 /** @typedef {{ id: string, level: string, title: string, body: string, over: boolean }} Msg */
 /** @typedef {Msg & { at: string }} Said  a message as it is told */

@@ -615,6 +615,7 @@ class MorningTen {
       const p = await this._detail(chosen[k], /** @type {LoadStock} */ (bySym.get(chosen[k].symbol)), { bench, oi, market, evs, session });
       p.rank = k + 1;
       p.leanProven = Boolean(m.model.d && m.model.d.leads);
+      p.leanPays = Boolean(m.model.d && m.model.d.pays);
       picks.push(p);
       await breathe();
     }
@@ -1093,7 +1094,7 @@ module.exports = { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, VERSION,
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {NonNullable<NonNullable<ReturnType<MorningTen["record"]>>["model"]>} RecordModel */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} Day */
-/** @typedef {{ symbol: string, close?: number, usualRangePct?: number, expRangePct?: number, low68Pct?: number, high68Pct?: number, rangeX?: number, lean: string | null, pUp?: number | null, leanHitPct?: number | null, shapeUsed?: boolean, facts?: Facts, pushesA?: { id: string, name: string, push: number }[], pushesD?: { id: string, name: string, push: number }[], leanStrength?: number, sector?: string, levels?: Levels | null, range?: RangeT | null, zones?: { resistances: Resistance[], supports: Resistance[], measured: boolean } | null, trend?: Trend | null, next?: Next1 | null, delivery?: Deliv | null, oi?: Oi | null, beta?: number, events?: string[], plan?: { upAbove: number, downBelow: number, note: string } | null, reasons?: string[], rank?: number, leanProven?: boolean, expOpen?: { price: number, gapPct: number, beta: number }, outcome?: Outcome }} Shape */
+/** @typedef {{ symbol: string, close?: number, usualRangePct?: number, expRangePct?: number, low68Pct?: number, high68Pct?: number, rangeX?: number, lean: string | null, pUp?: number | null, leanHitPct?: number | null, shapeUsed?: boolean, facts?: Facts, pushesA?: { id: string, name: string, push: number }[], pushesD?: { id: string, name: string, push: number }[], leanStrength?: number, sector?: string, levels?: Levels | null, range?: RangeT | null, zones?: { resistances: Resistance[], supports: Resistance[], measured: boolean } | null, trend?: Trend | null, next?: Next1 | null, delivery?: Deliv | null, oi?: Oi | null, beta?: number, events?: string[], plan?: { upAbove: number, downBelow: number, note: string } | null, reasons?: string[], rank?: number, leanProven?: boolean, leanPays?: boolean, expOpen?: { price: number, gapPct: number, beta: number }, outcome?: Outcome }} Shape */
 /** @typedef {{ date: string, open: number, high: number, low: number, prevClose: number, movePct: number, gapPct: number, rangePct: number, rangeX: number, volumeX: number | null, closeAt: number, narrow7: boolean, inside: boolean, breakout: string | null, weekPct: number, monthPct: number, in20: number, above50: boolean, volPct: number }} Facts */
 /** @typedef {{ high: number, low: number, close: number, pivot: number, r1: number, s1: number, r2: number, s2: number, high20: number, low20: number }} Levels */
 /** @typedef {{ from?: number, fromWhat?: string, high?: { half: number, p68: number, p90: number }, low?: { half: number, p68: number, p90: number }, proven?: boolean, method?: string, available?: boolean, forSession?: string }} RangeT */
@@ -1131,7 +1132,7 @@ module.exports = { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, VERSION,
 /** @typedef {NonNullable<Awaited<ReturnType<MorningTen["_load"]>>>} LoadOut */
 /** @typedef {{ symbol: string, future: string, token: number, expiry: string, last: number, oi: number }} Shape2 */
 /** @typedef {import("./market/callcard").Bench} Bench */
-/** @typedef {{ bench: Bench | null, oi: { board: ((string | number)[])[], picks: Map<string, Oi>, at: string } | null, market: Map<string, number>, evs: Filed | null, session: string, leanProven?: boolean }} DetailArgs */
+/** @typedef {{ bench: Bench | null, oi: { board: ((string | number)[])[], picks: Map<string, Oi>, at: string } | null, market: Map<string, number>, evs: Filed | null, session: string, leanProven?: boolean, leanPays?: boolean }} DetailArgs */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<MorningTen["_load"]>>>["stocks"]>[number]} LoadStock */
 /** @typedef {NonNullable<ReturnType<MorningTen["_lists"]>>[number] & { slim?: boolean }} List */
 /** @typedef {{ stocks: number, kept: number, sessions: number, to: string, membership?: string, running?: boolean, job?: null }} Result */

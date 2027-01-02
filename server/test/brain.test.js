@@ -180,6 +180,51 @@ test("another person cannot press the owner's card, nor use what only the owner 
   }
 });
 
+test("the kill switch says it closes what is open, and then what it did; what it could not close is named", async () => {
+  const { s, ask, press } = await chat();
+  try {
+    const off = surely((await ask("kill switch")).brain.confirm);
+    assert.match(off.note, /Trading is OFF, so nothing is closed/);
+    await s.switchOn();
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 20 });
+    s.sim.manual({ symbol: "INFY", side: "BUY", quantity: 5, type: "LIMIT", price: 1450 });
+    const c = surely((await ask("kill switch")).brain.confirm);
+    assert.match(c.title, /close everything intraday/);
+    assert.match(JSON.stringify(c.rows), /closed at the market price now/);
+    assert.equal(s.sim.position("SBIN").quantity, 20, "nothing before the press");
+    const r = await press(c.id, { go: true });
+    assert.equal(s.sim.position("SBIN").quantity, 0);
+    assert.match(JSON.stringify(r.json), /1 closed, 1 orders cancelled\. New positions are locked/);
+  } finally {
+    await s.close();
+  }
+  const { CHANGES } = require("../brain/changes");
+  const en = /** @type {any} */ ({ lang: "en", t: (/** @type {string} */ e) => e });
+  const bad = CHANGES.kill.done({}, en, [{ live: [{ ok: false, kind: "exit", symbol: "SBIN" }, { ok: true, kind: "exit", symbol: "INFY" }], paper: [] }]);
+  assert.match(bad.say, /^NOT done for SBIN: close these in Kite now\. 1 closed/);
+  assert.ok(Number(CHANGES.kill.run({}, [], en)[0].ms) >= 60000, "closing several positions takes longer than reading a page");
+});
+
+test("a daily loss limit set in chat says when the Risk guard is OFF, and never turns the guard on or off", async () => {
+  const { s, ask, press } = await chat();
+  try {
+    await s.switchOn();
+    const c = surely((await ask("set my daily loss limit to 5000")).brain.confirm);
+    assert.match(c.note, /Risk guard is OFF/);
+    const r = await press(c.id, { go: true });
+    assert.match(JSON.stringify(r.json), /stop nothing yet/);
+    assert.equal((await ask("turn on the risk guard")).brain.confirm.title, "Risk guard: ON", "the words the card gives work");
+    await s.request("PUT", "/api/admin/trading/controls/risk", { cookie: s.admin, body: { on: true } });
+    const d = surely((await ask("set my daily loss limit to 4000")).brain.confirm);
+    assert.ok(!/Risk guard is OFF/.test(d.note || ""));
+    await press(d.id, { go: true });
+    const now = await s.request("GET", "/api/admin/trading/risk", { cookie: s.admin });
+    assert.deepEqual([now.json.config.enabled, now.json.config.dailyLoss], [true, 4000]);
+  } finally {
+    await s.close();
+  }
+});
+
 test("an order becomes the order desk's own card, in paper while Trading is off, and is sent only on the press", async () => {
   const { s, ask } = await chat();
   try {

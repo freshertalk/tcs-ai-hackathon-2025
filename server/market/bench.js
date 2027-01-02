@@ -123,6 +123,7 @@ function simulate(/** @type {FrameOut} */ F, /** @type {Signal[]} */ signals, /*
     let exit = null;
     let how = "time";
     let mfe = 0;
+    let mae = 0; // the furthest it went against the trade, in units of the risk (2 Jan 2027)
     let last = j0;
     for (let j = j0; j < F.n && F.day[j] === date; j += 1) {
       const z = F.b[j];
@@ -135,15 +136,18 @@ function simulate(/** @type {FrameOut} */ F, /** @type {Signal[]} */ signals, /*
       if (long ? z.l <= stop : z.h >= stop) {
         exit = (long ? Math.min(z.o, stop) : Math.max(z.o, stop)) * (1 - sg * slip);
         how = "stop";
+        mae = Math.max(mae, ((entry - exit) * sg) / risk);
         break;
       }
       if (long ? z.h >= target : z.l <= target) {
         exit = target;
         how = "target";
         mfe = Math.max(mfe, rr);
+        mae = Math.max(mae, ((entry - (long ? z.l : z.h)) * sg) / risk);
         break;
       }
       mfe = Math.max(mfe, ((long ? z.h : z.l) - entry) * sg / risk);
+      mae = Math.max(mae, ((entry - (long ? z.l : z.h)) * sg) / risk);
       // a short-lived set-up's time limit (market/setups.js `hold`): out at the close of its last bar
       if (num(s.hold) && s.hold > 0 && j - j0 + 1 >= s.hold) {
         exit = z.c * (1 - sg * slip);
@@ -157,7 +161,7 @@ function simulate(/** @type {FrameOut} */ F, /** @type {Signal[]} */ signals, /*
     const gross = (exit - entry) * sg * qty;
     const paid = cost(entry, exit, qty, long);
     const per = risk * qty;
-    trades.push({ symbol, engine, date, min: F.min[i], at: F.b[j0].t, outMin, side: s.side, how, R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per), mfeR: r2(mfe), ...(s.tag ? { tag: s.tag } : {}) });
+    trades.push({ symbol, engine, date, min: F.min[i], at: F.b[j0].t, outMin, side: s.side, how, R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per), mfeR: r2(mfe), maeR: r2(mae), ...(s.tag ? { tag: s.tag } : {}) });
   }
   return { trades, skipped };
 }
@@ -479,7 +483,7 @@ function prepare(/** @type {Bar[]} */ bars, /** @type {Map<string, Proxy> | null
   return { F, X, P, n: F.n, su, dp, ed, comp, keep };
 }
 
-function benchStock(/** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, seeds?: number, prep?: PrepareOut | null }} */ { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {
+function benchStock(/** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, seeds?: number, prep?: PrepareOut | null, onTrades?: ((id: string, trades: Trade[]) => void) | null }} */ { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null, onTrades = null } = {}) {
   const P = prep || prepare(bars, proxy);
   const F = P.F;
   if (P.n < 200) return accs;
@@ -487,6 +491,7 @@ function benchStock(/** @type {Record<string, { acc: NewAccOut, coin: NewAccOut 
     const box = accs[id] || (accs[id] = { acc: newAcc(), coin: newAcc() });
     const sim = simulate(F, signals, { symbol, engine: id, cost });
     addTrades(box.acc, sim.trades);
+    if (onTrades) onTrades(id, sim.trades);
     box.acc.skipped += sim.skipped;
     for (let k = 1; k <= seeds; k += 1) addTrades(box.coin, simulate(F, coinSignals(F, signals, k * 7919 + symbol.length), { symbol, engine: `${id}~coin`, cost }).trades);
   };
@@ -698,7 +703,7 @@ module.exports = { VERSION, RULES, ENGINES, pOfT, holm, prepare, STACK2, stackSc
 /** @typedef {NonNullable<ReturnType<typeof frame>>} FrameOut */
 /** @typedef {{ i: number, side: string, stop: number, rr: number, hold?: number | null, key?: string, id?: string, quality?: number, target?: undefined, engine?: string, tag?: string | Tag, why?: string[] }} Signal */
 /** @typedef {{ setup: string, backdrop: string, bucket: string, band: string, rr: number, i: number, stop: number, hold: number | null }} Tag */
-/** @typedef {{ symbol: string, engine?: string, date: string, min?: number, at?: number, outMin?: number, side?: string, how: string, R: number, grossR?: number, costR?: number, mfeR: number, tag?: string | Tag }} Trade */
+/** @typedef {{ symbol: string, engine?: string, date: string, min?: number, at?: number, outMin?: number, side?: string, how: string, R: number, grossR?: number, costR?: number, mfeR: number, maeR?: number, tag?: string | Tag }} Trade */
 /** @typedef {NonNullable<ReturnType<typeof core>>} CoreOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof core>>["months"]>[number]} CoreMonth */
 /** @typedef {{ id: string, h: number, name: string, model: FiguresOut, edge: Edge, walk: FiguresOut, drift: Drift, lin: Drift, v1: Drift | null, v2: Drift | null, rule: { calls: number, dHitPct: number, t: number }, chosen: { folds: number, none: number, drift: number, ridge: number, trees: number }, trees: { folds: number, cutPct: number }, verdict: string, why: string }} Shape */

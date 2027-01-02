@@ -70,6 +70,7 @@ const { num, r2, r3, istDate } = require("./figures");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 const istClock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const COSTS = require("./market/costs");
+const { onBand } = require("./market/ticks");
 const minuteOfDay = D.minuteOfDay;
 const { sleep } = require("./heal");
 const tick = () => new Promise((r) => setImmediate(r));
@@ -415,8 +416,16 @@ class DayPicks {
     return ref && ref.last ? ((last.last - ref.last) / ref.last) * 100 : null;
   }
 
-  /** The market as the average stock saw it: the same measure the model was trained with. */
+  /**
+   * The market as the average stock saw it. `fromOpen` and `r15` are of the very stocks the model learned the market from (the stored NIFTY
+   * 100; 2 Jan 2027: they were of all 500, whose small stocks move on their own); what the page calls the average stock is of all.
+   */
   _market() {
+    const core = new Set(this.historySymbols());
+    let coreSum = 0;
+    let coreN = 0;
+    let core15 = 0;
+    let coreN15 = 0;
     let sum = 0;
     let n = 0;
     let s15 = 0;
@@ -427,8 +436,13 @@ class DayPicks {
       const q = this.quotes[s];
       if (!q || !num(q.last)) continue;
       if (num(q.open) && q.open > 0) {
-        sum += (q.last / q.open - 1) * 100;
+        const move = (q.last / q.open - 1) * 100;
+        sum += move;
         n += 1;
+        if (core.has(s)) {
+          coreSum += move;
+          coreN += 1;
+        }
       }
       if (num(q.prevClose) && q.prevClose > 0) {
         if (q.last > q.prevClose) adv += 1;
@@ -438,10 +452,15 @@ class DayPicks {
       if (num(m)) {
         s15 += m;
         n15 += 1;
+        if (core.has(s)) {
+          core15 += m;
+          coreN15 += 1;
+        }
       }
     }
     const nifty = this.quotes["NIFTY 50"];
-    return { fromOpen: n ? sum / n : 0, r15: n15 ? s15 / n15 : 0, adv, dec, flat: Math.max(0, n - adv - dec), priced: n, nifty: nifty ? { last: nifty.last, changePct: r2(nifty.changePct) } : null, sensex: this.quotes.SENSEX ? { last: this.quotes.SENSEX.last, changePct: r2(this.quotes.SENSEX.changePct) } : null };
+    const all = { fromOpen: n ? sum / n : 0, r15: n15 ? s15 / n15 : 0 };
+    return { fromOpen: coreN >= 20 ? coreSum / coreN : all.fromOpen, r15: coreN15 >= 20 ? core15 / coreN15 : all.r15, all, adv, dec, flat: Math.max(0, n - adv - dec), priced: n, nifty: nifty ? { last: nifty.last, changePct: r2(nifty.changePct) } : null, sensex: this.quotes.SENSEX ? { last: this.quotes.SENSEX.last, changePct: r2(this.quotes.SENSEX.changePct) } : null };
   }
 
   /* ----------------------------------------------------------------------------- the scan */
@@ -666,7 +685,7 @@ class DayPicks {
       await pool(list.slice(0, FORECASTS), 3, async (x) => {
         x.forecast = await this._forecast(x);
       });
-      this._recordCalls(list, now);
+      this._recordCalls(list, this.now());
       const strip = (/** @type {Item} */ x) => {
         const { x: _x, sideNum: _s, ...rest } = x;
         return rest;
@@ -676,7 +695,7 @@ class DayPicks {
         date: today,
         clock: istClock(now),
         trigger,
-        market: { avgFromOpenPct: r2(mkt.fromOpen), avg15Pct: r2(mkt.r15), adv: mkt.adv, dec: mkt.dec, flat: mkt.flat, nifty: mkt.nifty, sensex: mkt.sensex },
+        market: { avgFromOpenPct: r2(mkt.all.fromOpen), avg15Pct: r2(mkt.all.r15), adv: mkt.adv, dec: mkt.dec, flat: mkt.flat, nifty: mkt.nifty, sensex: mkt.sensex },
         counts: { universe: this.universe().length, priced: mkt.priced, liquid: pre.length, read: items.length, qualified: qualify.length },
         list: list.map(strip),
         watch: watch.map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, price: x.price, changePct: x.changePct, why: x.reasons[0] ? x.reasons[0].text : x.why })),
@@ -714,6 +733,11 @@ class DayPicks {
       if (room <= 0) break;
       const id = `${today}|${x.symbol}|${x.side}`;
       if (ids.has(id)) continue;
+      // 2 Jan 2027: the call exists from this moment, at this moment's price. It was given the time and the price of half a minute before, when
+      // the bars were not read yet, so what the stock did meanwhile counted as the call's own gain. The plan moves with the price
+      const tick = typeof this.market._liveQuote === "function" ? this.market._liveQuote(x.symbol) : null;
+      const shift = tick && tick.last > 0 && num(x.price) ? tick.last - x.price : 0;
+      const moved = (/** @type {number | undefined} */ p) => (shift && num(p) ? onBand(p + shift) : p);
       made.push(/** @type {Item} */ (/** @type {unknown} */ ({
         id,
         date: today,
@@ -721,17 +745,17 @@ class DayPicks {
         side: /** @type {number} */ (x.sideNum),
         at: now,
         clock: istClock(now),
-        entry: x.plan.entry,
-        stop: x.plan.stop,
-        target: x.plan.target,
-        target2: x.plan.target2,
+        entry: moved(x.plan.entry),
+        stop: moved(x.plan.stop),
+        target: moved(x.plan.target),
+        target2: moved(x.plan.target2),
         score: x.score,
         chance: x.chance,
         x: x.x,
         tags: x.tags,
         forecast: x.forecast ? { h5: x.forecast.h5 ? { lean: x.forecast.h5.lean, pUp: x.forecast.h5.pUp, price: x.forecast.h5.price } : null, h15: x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp, price: x.forecast.h15.price } : null } : null,
         outcome: null,
-        live: { last: /** @type {number} */ (x.price), r: 0, hit: null },
+        live: { last: /** @type {number} */ (x.price) + shift, r: 0, hit: null },
       })));
       room -= 1;
     }

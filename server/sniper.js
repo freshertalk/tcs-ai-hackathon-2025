@@ -793,8 +793,9 @@ class Sniper {
   _demote() {
     const t = this.table();
     if (!t) return;
-    const since = this._measured && this._measured.at ? Date.parse(this._measured.at) : 0;
-    const live = this.shots({ days: KEEP_DAYS }).filter((/** @type {Shape} */ r) => r.outcome && num(r.outcome.r) && r.at >= since).map((/** @type {Shape} */ r) => ({ setup: r.setup, side: r.side, backdrop: r.backdrop, R: r.outcome.r, how: r.outcome.how }));
+    // 2 Jan 2027: every live shot kept. They were counted from the table's own date, and the nightly bench dates it anew: fifteen shots of a
+    // kind could never come together, so nothing was ever stood down, and what was came back the next day
+    const live = this.shots({ days: KEEP_DAYS }).filter((/** @type {Shape} */ r) => r.outcome && num(r.outcome.r)).map((/** @type {Shape} */ r) => ({ setup: r.setup, side: r.side, backdrop: r.backdrop, R: r.outcome.r, how: r.outcome.how }));
     const found = O.demote({ cells: t.cells }, live);
     const doc = this._doc();
     /** @type {Partial<NonNullable<typeof doc.demoted>>} */ const was = doc.demoted || {};

@@ -292,7 +292,9 @@ class TradeCore {
       base.book = flow && flow.available && num(flow.pressure) && num(flow.at) ? { pressure: flow.pressure, at: flow.at } : null;
       // the Desk's 15-minute forecast, as it was last shown (never computed here)
       const bc = this.bestcast && this.bestcast._latest ? this.bestcast._latest.get(symbol) : null;
-      const h15 = bc && Array.isArray(bc.horizons) ? bc.horizons.find((h) => h.minutes === 15) : null;
+      // 2 Jan 2027: by its name. `minutes` counts from the last bar's close, so it was 15 only for the second after a close: the grade almost
+      // never saw the forecast, and with an older bar took the 5-minute one for it. One whose moment has passed says nothing
+      const h15 = bc && Array.isArray(bc.horizons) ? bc.horizons.find((h) => h.key === "15" && Date.parse(h.at) > this.now()) : null;
       base.forecast = h15 ? { lean: h15.lean || "none", proven: Boolean(h15.record && h15.record.leanProven) } : null;
       base.event = await this._event(symbol);
       // every price of the plan on the stock's own price step (Zerodha's instrument list): an order off the step is refused

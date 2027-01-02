@@ -320,6 +320,7 @@ class MongoDocs {
     /** @type {Set<() => void>} */ this._hurry = new Set(); // pauses between two tries, cut short by flush()
     /** @type {Map<string, number>} */ this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
     this.lastError = "";
+    this.version = "";
   }
 
   /** Connect, read everything into memory, and import any records still only on disk. */
@@ -331,6 +332,8 @@ class MongoDocs {
     await client.connect();
     const docs = new MongoDocs({ db: client.db(dbName), client, dir, log });
     await docs.load();
+    // the database server's own version, for Site health: a newer driver asks for a newer server (2 Jan 2027)
+    docs.version = await client.db(dbName).admin().serverInfo().then((/** @type {{ version?: string }} */ x) => String(x.version || ""), () => "");
     return docs;
   }
 

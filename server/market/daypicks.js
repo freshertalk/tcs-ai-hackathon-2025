@@ -785,21 +785,25 @@ function evaluate(/** @type {FitModelOut} */ model, /** @type {Sample[]} */ test
   const m = stats(byModel);
   const r = stats(byRules);
   const lead = leadOf(byDay);
-  return { topModel: m, topRules: r, all: stats(test), calibration: cal, lead, proven: Boolean(m.n >= 100 && r.n && Number(m.avgR) > Number(r.avgR) + 0.03 && Number(m.avgR) > 0 && lead.sure) };
+  return { topModel: m, topRules: r, all: stats(test), calibration: cal, lead, proven: Boolean(m.n >= 100 && r.n && Number(m.avgR) > Number(r.avgR) + 0.03 && Number(m.avgR) > 0 && lead.sure && lead.ownT !== null && lead.ownT >= 3) };
 }
 
 /**
  * The model's lead over the rules, by whole sessions (28 Dec 2026). The picks of one day share that day's market, so they are one
  * piece of evidence, not thirty: judged pick by pick, a model of random numbers passed as proven about one time in ten.
- * Returns { days, perPick, error, sure } — sure: 30 sessions or more, and a lead beyond twice its own error
+ * Returns { days, perPick, error, sure, ownT } — sure: 30 sessions or more, and a lead beyond twice its own error
  */
 function leadOf(/** @type {Map<string, { m: number, r: number, n: number }>} */ byDay) {
   const xs = [...byDay.values()].filter((d) => d.n > 0).map((d) => (d.m - d.r) / d.n);
   const days = xs.length;
-  if (days < 2) return { days, perPick: null, error: null, sure: false };
+  if (days < 2) return { days, perPick: null, error: null, sure: false, ownT: null };
+  // 2 Jan 2027: and its own picks' average, by whole sessions, against its own error: beating rules that lose more is not yet paying
+  const own = [...byDay.values()].filter((d) => d.n > 0).map((d) => d.m / d.n);
+  const mid = own.reduce((a, x) => a + x, 0) / days;
+  const off = Math.sqrt(own.reduce((a, x) => a + (x - mid) ** 2, 0) / (days - 1) / days);
   const mean = xs.reduce((a, x) => a + x, 0) / days;
   const error = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (days - 1) / days);
-  return { days, perPick: r3(mean), error: r3(error), sure: days >= LEAD_DAYS && mean > 2 * error };
+  return { days, perPick: r3(mean), error: r3(error), sure: days >= LEAD_DAYS && mean > 2 * error, ownT: off > 1e-9 ? r2(mid / off) : null };
 }
 const LEAD_DAYS = 30;
 
@@ -807,6 +811,7 @@ const PROOF = 2; // the rule a stored model was judged by; an older one is not t
 
 module.exports = {
   marketOver,
+  leadOf,
   beyondMarket,
   PROOF,
   ELIGIBLE,

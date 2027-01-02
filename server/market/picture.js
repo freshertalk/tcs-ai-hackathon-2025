@@ -73,7 +73,11 @@ function sideOf(/** @type {"long" | "short"} */ side, /** @type {SideOfArgs} */ 
     const o = live && Number(reach) > 0 ? RACE.odds({ entry: /** @type {number} */ (entry), stop: /** @type {number} */ (stop), target: price }, /** @type {number} */ (reach), table) : null;
     return { price, first: o ? o.target : null, stop: o ? o.stop : null };
   };
-  const targets = (plan ? plan.targets : own).slice(0, 2).map(at);
+  // 2 Jan 2027: never beyond the day's price band. The live call left such targets out and this drew them again. Where the first one is
+  // beyond it there is no trade to offer on that side
+  const c = (live && /** @type {NonNullable<typeof day>} */ (day).circuit) || null;
+  const inBand = (/** @type {number} */ x) => !c || (long ? !(Number(c.upper) > 0) || x < Number(c.upper) * 0.998 : !(Number(c.lower) > 0) || x > Number(c.lower) * 1.002);
+  const targets = (plan ? plan.targets : own).slice(0, 2).filter(inBand).map(at);
   if (!targets.length) return null;
   return { side, state, entry: /** @type {number} */ (entry), how, stop: /** @type {number} */ (stop), riskPct: r2((Math.abs(Number(entry) - Number(stop)) / Number(entry)) * 100), chance: state === "waits" && live ? WALL.touchPct(/** @type {number} */ (last), /** @type {number} */ (entry), /** @type {number} */ (near)) : null, targets };
 }
@@ -185,7 +189,7 @@ module.exports = { pictureOf, withOptions };
 /** @typedef {import("./verdict").VerdictMovement} VerdictMovement */
 /** @typedef {import("./verdict").VerdictSwing} VerdictSwing */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof pictureOf>>["ladder"]>[number]} PictureOfLadderRow */
-/** @typedef {{ available: boolean, session: SessionAtOut | null, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut | null, plan?: Plan | null, triggers: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number, reason?: string }} Day */
+/** @typedef {{ available: boolean, circuit?: { upper?: number | null, lower?: number | null } | null, session: SessionAtOut | null, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut | null, plan?: Plan | null, triggers: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number, reason?: string }} Day */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} MarketFactor */
 /** @typedef {{ side: string, entry: number, entryNote: string, stop: number, riskPerShare?: number, riskPct?: number, costR?: number, no?: null, targets?: { label: string, price: number, rr?: number }[], clipped?: boolean, nextLevels?: { label: string, price: number }[] }} Plan */
 /** @typedef {{ long?: number, short?: number, rangeSet: boolean, closedAbove?: boolean, closedBelow?: boolean, shut?: string | null }} Triggers */

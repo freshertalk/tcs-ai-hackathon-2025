@@ -282,3 +282,17 @@ test("the largest records in memory are named, with their size about right, with
   m._items.set("small", new Map([["a", { id: "a" }]]));
   assert.deepEqual(m.sizes().map((x) => [x.name, x.n]), [["big", 5000]]);
 });
+
+test("the database server's version is read at the start for Site health; a server that will not tell it starts all the same", async () => {
+  for (const [info, said] of /** @type {[() => Promise<any>, string][]} */ ([[async () => ({ version: "7.0.14" }), "7.0.14"], [async () => { throw new Error("not authorized"); }, ""]])) {
+    const fake = fakeDb();
+    class Client {
+      async connect() {}
+      db() {
+        return Object.assign(Object.create(fake.db), fake.db, { admin: () => ({ serverInfo: info }) });
+      }
+    }
+    const docs = await MongoDocs.open({ uri: "mongodb://x", log: /** @type {any} */ (quiet), MongoClient: Client });
+    assert.equal(docs.version, said);
+  }
+});

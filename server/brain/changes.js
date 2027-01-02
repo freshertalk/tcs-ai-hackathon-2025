@@ -11,7 +11,7 @@ const { CHAT } = require("../prefs");
 /** @typedef {any} Data */
 /** @typedef {import("./reads").Say} Say */
 /** @typedef {{ title: string, rows: string[][], loosens?: boolean, word?: string, note?: string } | { say: string, href?: string }} Card */
-/** @typedef {{ method: string, path: string, body?: unknown }} Call */
+/** @typedef {{ method: string, path: string, body?: unknown, ms?: number }} Call */
 
 const enc = encodeURIComponent;
 const on = (/** @type {any} */ x) => (x ? "ON" : "OFF");
@@ -25,11 +25,11 @@ const same = (/** @type {Say} */ c, /** @type {string} */ what) => ({ say: c.t(`
 const done = (/** @type {Say} */ c, /** @type {string} */ what) => c.t(`Done: ${what}.`, `Ho gaya: ${what}.`, `हो गया: ${what}।`);
 
 /** Several figures of one record at once: rows of what moves, whether any loosens, and the word to type. */
-function figures(/** @type {Say} */ c, /** @type {string} */ title, /** @type {{ name: string, was: any, now: any, show: (c: Say, n: any) => string, risk?: boolean }[]} */ list) {
+function figures(/** @type {Say} */ c, /** @type {string} */ title, /** @type {{ name: string, was: any, now: any, show: (c: Say, n: any) => string, risk?: boolean }[]} */ list, note = "") {
   const moving = list.filter((x) => x.now !== undefined && Number(x.now) !== Number(x.was));
   if (!moving.length) return same(c, title);
   const loose = moving.filter((x) => x.risk !== false && looser(x.was, x.now));
-  return { title, rows: moving.map((x) => [x.name, x.show(c, x.was), x.show(c, x.now)]), ...(loose.length ? { loosens: true, word: String(loose[0].now) } : {}) };
+  return { title, rows: moving.map((x) => [x.name, x.show(c, x.was), x.show(c, x.now)]), ...(loose.length ? { loosens: true, word: String(loose[0].now) } : {}), ...(note ? { note } : {}) };
 }
 
 const PROTECT = new Set(["trail", "cancel-on-close", "circuit", "square-off", "exit-guard", "shield", "risk", "goal", "schedule"]);
@@ -78,11 +78,34 @@ const CHANGES = {
     run: (i) => [{ method: "PUT", path: "ai/need", body: { limitUsd: i.usd } }],
     done: (i, c) => ({ say: done(c, c.t(`the AI limit is $${i.usd} a day`, `AI limit ab $${i.usd} roz`, `AI सीमा अब $${i.usd} रोज़`)), refresh: "ai" }),
   },
+  // 2 Jan 2027: the card said only that new positions are locked, while the press also closes what is open at the market. Nothing that moves
+  // stands in the rows: a card that had to be shown again because a position changed would cost time in an emergency.
   kill: {
     title: "Kill switch", group: "switches", role: "super", reads: () => ["chattrade/status"], say: ["Kill switch"],
-    card: (_i, c) => ({ title: c.t("Kill switch: no new positions until the next session", "Kill switch: agle session tak koi nayi position nahi", "किल स्विच: अगले सत्र तक कोई नई पोज़िशन नहीं"), rows: [[c.t("New positions from TradeAI", "TradeAI se nayi position", "TradeAI से नई पोज़िशन"), c.t("allowed", "khuli", "खुली"), c.t("locked", "band", "बंद")]], note: c.t("Waiting cards are withdrawn. Exits, stop changes and cancels still work.", "Pending card hat jaate hain. Exit, stop badalna aur cancel chalte rehte hain.", "रुके हुए कार्ड हट जाते हैं। एग्ज़िट, स्टॉप बदलना और कैंसिल चलते रहते हैं।") }),
-    run: () => [{ method: "POST", path: "chattrade/kill", body: { confirm: "KILL" } }],
-    done: (_i, c) => ({ say: done(c, c.t("new positions are locked until the next session", "agle session tak nayi position band", "अगले सत्र तक नई पोज़िशन बंद")) }),
+    card: (_i, c, [s]) => {
+      const live = s?.mode === "live" || !s?.mode; // not known: said as if it were live
+      return {
+        title: c.t("Kill switch: close everything intraday and lock new positions", "Kill switch: saari intraday position band aur nayi position lock", "किल स्विच: सभी इंट्राडे पोज़िशन बंद और नई पोज़िशन लॉक"),
+        rows: [
+          ...(live ? [
+            [c.t("Open NSE intraday positions", "Khuli NSE intraday position", "खुली NSE इंट्राडे पोज़िशन"), c.t("open", "khuli", "खुली"), c.t("closed at the market price now", "abhi market price par band", "अभी बाज़ार भाव पर बंद")],
+            [c.t("Waiting NSE intraday orders", "Pending NSE intraday order", "रुके NSE इंट्राडे ऑर्डर"), c.t("waiting", "pending", "रुके"), c.t("cancelled", "cancel", "रद्द")],
+          ] : []),
+          [c.t("New positions from TradeAI", "TradeAI se nayi position", "TradeAI से नई पोज़िशन"), c.t("allowed", "khuli", "खुली"), c.t("locked until the next session", "agle session tak lock", "अगले सत्र तक लॉक")],
+        ],
+        note: live ? c.t("BSE and delivery positions are not touched. To close one position only, ask for that stock.", "BSE aur delivery position ko nahi chhuta. Sirf ek position band karni ho to us stock ka naam likhein.", "BSE और डिलीवरी पोज़िशन को नहीं छूता। केवल एक पोज़िशन बंद करनी हो तो उस शेयर का नाम लिखें।") : c.t("Trading is OFF, so nothing is closed or cancelled at Zerodha. Waiting cards are withdrawn.", "Trading OFF hai, isliye Zerodha par kuchh band ya cancel nahi hoga. Pending card hat jaate hain.", "ट्रेडिंग बंद है, इसलिए Zerodha पर कुछ बंद या रद्द नहीं होगा। रुके हुए कार्ड हट जाते हैं।"),
+      };
+    },
+    run: () => [{ method: "POST", path: "chattrade/kill", body: { confirm: "KILL" }, ms: 90000 }], // it waits for the account's queue, then closes one by one
+    done: (_i, c, [r]) => {
+      const list = [...(r?.live || []), ...(r?.paper || [])];
+      const n = (/** @type {string} */ kind) => (r?.live || []).filter((/** @type {Data} */ x) => x.ok && x.kind === kind).length;
+      const bad = [...new Set(list.filter((x) => !x.ok).map((x) => x.symbol || x.kind))];
+      const lock = c.t("New positions are locked until the next session.", "Agle session tak nayi position lock.", "अगले सत्र तक नई पोज़िशन लॉक।");
+      const did = c.t(`${n("exit")} closed, ${n("cancel")} orders cancelled.`, `${n("exit")} band, ${n("cancel")} order cancel.`, `${n("exit")} बंद, ${n("cancel")} ऑर्डर रद्द।`);
+      if (bad.length) return { say: `${c.t(`NOT done for ${bad.join(", ")}: close these in Kite now.`, `${bad.join(", ")} me nahi hua: inhe abhi Kite me band karein.`, `${bad.join(", ")} में नहीं हुआ: इन्हें अभी Kite में बंद करें।`)} ${did} ${lock}`, href: view("positions") };
+      return { say: `${did} ${lock}`, href: view("positions") };
+    },
   },
   "risk.set": {
     title: "My day's limits", group: "risk", role: "trader", reads: () => ["trading/risk"], say: ["Set my daily loss limit to 5000", "Maximum 10 orders a day"],
@@ -91,9 +114,10 @@ const CHANGES = {
       { name: "Profit lock", was: r.config.profitLock, now: i.profitLock, show: money },
       { name: c.t("Orders a day", "Din ke order", "दिन के ऑर्डर"), was: r.config.maxOrders, now: i.maxOrders, show: num },
       { name: c.t("Open positions", "Open positions", "खुली पोज़िशन"), was: r.config.maxOpen, now: i.maxOpen, show: num },
-    ]) : unread(c)),
-    run: (i, [r]) => [{ method: "PUT", path: "trading/risk", body: { ...r.config, ...i } }],
-    done: (_i, c) => ({ say: done(c, c.t("the day's limits are saved", "din ki limits save", "दिन की सीमाएँ सेव")), refresh: "controls" }),
+    ], r.config.enabled ? "" : c.t("The Risk guard is OFF: these limits stop nothing until you turn it ON (\"Turn on the risk guard\").", "Risk guard OFF hai: ON karne tak ye limits kuchh nahi rokengi (\"Risk guard on karo\").", "रिस्क गार्ड बंद है: चालू करने तक ये सीमाएँ कुछ नहीं रोकेंगी (\"रिस्क गार्ड ऑन करो\")।")) : unread(c)),
+    // only what was asked: the record keeps the rest, the switch included
+    run: (i, [r]) => [{ method: "PUT", path: "trading/risk", body: { ...r.config, enabled: undefined, ...i } }],
+    done: (_i, c, [r]) => ({ say: `${done(c, c.t("the day's limits are saved", "din ki limits save", "दिन की सीमाएँ सेव"))}${r?.risk?.enabled === false ? ` ${c.t("The Risk guard is OFF, so they stop nothing yet.", "Risk guard OFF hai, isliye abhi ye kuchh nahi rokengi.", "रिस्क गार्ड बंद है, इसलिए अभी ये कुछ नहीं रोकेंगी।")}` : ""}`, refresh: "controls" }),
   },
   "limits.set": {
     title: "Limits of one order", group: "risk", role: "trader", reads: () => ["trading/status"], say: ["Maximum 200 shares per order"],

@@ -90,7 +90,7 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   });
   await check("database", "Platform", "Database", async () => {
     const docs = ctx.docs;
-    const kind = docs && docs.kind === "mongodb" ? "MongoDB" : "files";
+    const kind = docs && docs.kind === "mongodb" ? `MongoDB${/^[\d.]{3,12}$/.test(docs.version || "") ? ` ${docs.version}` : ""}` : "files";
     const probe = { at: new Date(now).toISOString() };
     // 30 Dec 2026: MongoDB itself is written to and read from. read() answers from memory, so the check passed with the database gone.
     if (typeof docs.probe === "function") {
@@ -495,6 +495,6 @@ module.exports = { buildHealth, ago };
 /** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
 /** @typedef {{ status: string, detail: string, hint?: string }} Verdict */
 /** @typedef {{ id: string, died: number, waiting?: boolean, until?: string | null }} Trouble */
-/** @typedef {FileDocs & { probe?: (at: string) => Promise<boolean>, unsaved?: () => { names: string[], since: number, error: string } | null, lastError?: string }} Docs the record store: files, or MongoDB */
+/** @typedef {FileDocs & { probe?: (at: string) => Promise<boolean>, unsaved?: () => { names: string[], since: number, error: string } | null, lastError?: string, version?: string }} Docs the record store: files, or MongoDB */
 /** @typedef {{ id: string }} Running */
 /** @typedef {import("./types/records").Stored} Stored */

@@ -222,7 +222,7 @@ class CallCards {
       }
       return /** @type {string} */ (ends.get(k));
     };
-    return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && endOf(r.date, r.h) < today);
+    return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && !r.unread && r.date < today && endOf(r.date, r.h) < today);
   }
 
   /** Score the due calls from daily closes (stored history first, then the market's daily candles). */
@@ -234,17 +234,23 @@ class CallCards {
       /** @type {ListRow[]} */ (by.get(r.symbol)).push(r);
     }
     /** @type {ListRow[]} */ const done = [];
+    /** @type {ListRow[]} */ const set = [];
     for (const [symbol, list] of by) {
       /** @type {DayRow[]} */ let closes = [];
       try {
         closes = await this._closes(symbol, list);
       } catch (_) {
-        continue;
+        /* not read: asked again, until it is given up below */
       }
       for (const r of list) {
         const at = closes.findIndex((d) => d.date === r.date);
         const k = at < 0 ? closes.findIndex((d) => d.date > r.date) - 1 : at;
-        if (k < 0 || k + r.h >= closes.length) continue;
+        if (k < 0 || k + r.h >= closes.length) {
+          // 2 Jan 2027: a stock whose closes can not be had (renamed, suspended, a day missing) was asked for every six hours for ever, and the
+          // duty stood "behind". After a fortnight past its horizon the call is set aside: it counts for nothing, either way
+          if (r.date < istDate(this.now() - (14 + 2 * r.h) * DAY)) set.push({ ...r, unread: istDate(this.now()) });
+          continue;
+        }
         const path = closes.slice(k + 1, k + r.h + 1);
         const end = path[path.length - 1];
         const up = r.direction === "up";
@@ -266,11 +272,11 @@ class CallCards {
         done.push({ ...r, actual });
       }
     }
-    if (done.length) {
-      this.docs.putItems(COLLECTION, done);
+    if (done.length || set.length) {
+      this.docs.putItems(COLLECTION, [...done, ...set]);
       this._scored += 1;
     }
-    return { scored: done.length, waiting: due.length - done.length };
+    return { scored: done.length, waiting: due.length - done.length - set.length };
   }
 
   async _closes(/** @type {string} */ symbol, /** @type {ListRow[]} */ list) {
@@ -288,8 +294,8 @@ class CallCards {
       days = [];
     }
     const oldest = list.reduce((a, r) => (r.date < a ? r.date : a), "9999");
-    const need = Math.max(...list.map((r) => r.h));
-    const enough = days.length && days[0].date <= oldest && days.filter((d) => d.date > oldest).length >= need;
+    // every call of the list, not only the oldest: a newer one past the end of the stored bars was never asked for anywhere else
+    const enough = days.length && days[0].date <= oldest && list.every((r) => days.filter((d) => d.date > r.date).length >= r.h);
     if (!enough && this.market && typeof this.market.candles === "function") {
       const span = Math.ceil((this.now() - Date.parse(`${oldest}T00:00:00+05:30`)) / DAY) + 5;
       const c = /** @type {Candles} */ (await this.market.candles(symbol, "day", { days: Math.min(400, Math.max(10, span)) }));
@@ -329,7 +335,7 @@ module.exports = { CallCards, COLLECTION };
 /** @typedef {import("./types/market").Bar} Bar */
 /** @typedef {{ docs: FileDocs, market?: MarketService | null, history?: () => HistoryStore | null, bench?: () => Parameters<typeof CC.compose>[0]["bench"], now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v?: number, t?: number, last?: number }} DayRow */
-/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, ref?: { date: string, c: number }, from: number, direction: string | null, pUp: number, predPct: number | null, low68: number | null | undefined, high68: number | null | undefined, low90: number | null | undefined, high90: number | null | undefined, stop: number | null | undefined, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} ListRow */
+/** @typedef {{ unread?: string, id: string, symbol: string, date: string, h: number, horizon: string, at: string, ref?: { date: string, c: number }, from: number, direction: string | null, pUp: number, predPct: number | null, low68: number | null | undefined, high68: number | null | undefined, low90: number | null | undefined, high90: number | null | undefined, stop: number | null | undefined, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} ListRow */
 /** @typedef {{ date: string, close: number, movePct: number, in68: boolean | null, in90: boolean | null, hitStop: boolean | null, hitT1: boolean | null }} Actual */
 /** @typedef {{ candles?: { t: unknown, o: number, h: number, l: number, c: number, v: number }[] } | null} Candles */
 /** @typedef {{ low: number | null, high: number | null }} Range */

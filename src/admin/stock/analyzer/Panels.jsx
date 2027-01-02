@@ -81,7 +81,7 @@ export function ScoreCard({ score, cautions }) {
 
 /* ---------------------------------------------------------------- setups */
 
-export function Setups({ setups, bearish, patterns, fullHistory, onSize }) {
+export function Setups({ setups, bearish, patterns, fullHistory, forming, onSize }) {
   const sorted = [...setups].sort((a, b) => Number(b.triggered) - Number(a.triggered) || b.met / (b.total || 1) - a.met / (a.total || 1));
   return (
     <section className="an-card" aria-labelledby="setups-h">
@@ -93,6 +93,7 @@ export function Setups({ setups, bearish, patterns, fullHistory, onSize }) {
         </p>
       </header>
 
+      {forming && <p className="adm-alert adm-alert--info">Today’s candle is still forming: what is marked “latest” can change until the close.</p>}
       {!fullHistory && (
         <p className="adm-alert adm-alert--info">Setups need about 200 trading days of history; this stock does not have that yet.</p>
       )}
@@ -112,7 +113,7 @@ export function Setups({ setups, bearish, patterns, fullHistory, onSize }) {
 
       {patterns.length > 0 && (
         <p className="an-patterns">
-          Latest candle:{" "}
+          {forming ? "Today’s candle so far" : "Latest candle"}:{" "}
           {patterns.map((p) => (
             <span key={p.name} className={`an-chip an-chip--${p.bias}`} title={p.note}>
               {p.name}
@@ -130,7 +131,7 @@ export function Setups({ setups, bearish, patterns, fullHistory, onSize }) {
                 <small>{s.style}</small>
               </div>
               <span className={`an-pill ${s.triggered ? "an-pill--on" : ""}`}>
-                {s.triggered ? "Triggered on the latest close" : s.total ? `${s.met} of ${s.total} conditions` : "Not enough history"}
+                {s.triggered ? (forming ? "True now, before the close" : "Triggered on the latest close") : s.total ? `${s.met} of ${s.total} conditions` : "Not enough history"}
               </span>
             </div>
             <p className="setup__idea">{s.idea}</p>

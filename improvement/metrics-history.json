@@ -1,0 +1,96 @@
+[
+  {
+    "date": "2027-01-02",
+    "run": "baseline",
+    "commit": "8365a4e",
+    "note": "Measured by the live system before the first improvement run. Rates only, after charges and slippage.",
+    "bench": {
+      "sessions": 270,
+      "from": "2025-11-28",
+      "to": "2027-01-01",
+      "setups": {
+        "trades": 71282,
+        "hitPct": 38.9,
+        "targetFirstPct": 14.3,
+        "stopPct": 20.6,
+        "avgR": -0.119,
+        "t": -13.7,
+        "profitFactor": 0.67,
+        "latestR": -0.103,
+        "coinR": -0.122
+      },
+      "stocksOfTheDay": {
+        "trades": 4073,
+        "hitPct": 41.6,
+        "avgR": -0.098,
+        "t": -4.48,
+        "latestR": -0.068
+      },
+      "best": {
+        "id": "gap-go",
+        "avgR": 0.241,
+        "t": 1.67,
+        "trades": 111,
+        "proven": false
+      },
+      "worst": {
+        "value-revert": -0.532,
+        "vwap-reclaim": -0.144,
+        "shock-fade": -0.135,
+        "vwap-pullback": -0.13,
+        "slot-repeat": -0.123
+      },
+      "enginesProven": 0
+    },
+    "live": {
+      "deskCall": {
+        "netPct": -0.11,
+        "t": -2.45,
+        "calls": 4362,
+        "sessions": 29
+      },
+      "stocksOfTheDay": {
+        "calls": 360,
+        "avgR": -0.035,
+        "longsR": -0.17,
+        "shortsR": 0.255
+      }
+    },
+    "forecasts": {
+      "desk15": {
+        "missPct": 0.233,
+        "bandPct": 72.2,
+        "promisedPct": 70
+      },
+      "desk5": {
+        "missPct": 0.099,
+        "noChangePct": 0.099
+      },
+      "directionPct": "48 to 50",
+      "open": {
+        "maePct": 0.54,
+        "noChangePct": 0.48,
+        "directionPct": 64,
+        "n": 162
+      }
+    },
+    "tradeai": {
+      "tunedRightPct": 100,
+      "holdoutRightPct": 85.8,
+      "holdoutWrongCards": 14,
+      "holdoutMessages": 586
+    },
+    "news": {
+      "medianToScreenMs": 54,
+      "p95ToScreenMs": 76
+    },
+    "system": {
+      "memoryMb": 801,
+      "healthOk": 35,
+      "healthWarn": 0,
+      "slowestRequestS": 4.3,
+      "serverTests": 2833,
+      "clientTests": 1247
+    }
+  }
+]

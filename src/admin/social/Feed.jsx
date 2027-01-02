@@ -279,7 +279,7 @@ export function Item({ it, now, fresh, picked, onPick, onSymbol, onMark, onMore,
   );
 }
 
-const STATE = { ok: ["is-ok", "working"], failing: ["is-bad", "failing"], resting: ["is-bad", "resting, tried hourly"], waiting: ["", "not read yet"] };
+const STATE = { ok: ["is-ok", "working"], failing: ["is-bad", "failing"], resting: ["is-bad", "resting, tried hourly"], old: ["is-bad", "nothing new for days"], waiting: ["", "not read yet"] };
 /** How each source is doing. Folded: the one line says it when all is well. */
 export function Health({ h }) {
   if (!h || !h.sources) return null;

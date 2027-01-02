@@ -177,7 +177,7 @@ function TenCard({ p, max, onOpen }) {
           {lean && (
             <span>
               {isNum(p.leanHitPct) ? `such leans were right ${p.leanHitPct}% of the time · ` : ""}
-              <em className={p.leanProven ? "is-proven" : "is-open"}>{p.leanProven ? "proven" : "not proven"}</em>
+              <em className={p.leanProven && p.leanPays ? "is-proven" : "is-open"}>{!p.leanProven ? "not proven" : p.leanPays ? "proven" : "right more often, not proven to pay"}</em>
             </span>
           )}
         </li>

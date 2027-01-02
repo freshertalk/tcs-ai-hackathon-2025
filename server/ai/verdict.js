@@ -197,7 +197,7 @@ function deskVerdict(/** @type {string} */ symbol, /** @type {Shape} */ d, /** @
     lean: agree.lean,
     agree: { up: agree.up, down: agree.down, of: agree.of, votes: agree.votes },
     horizons: horizons.map((/** @type {Horizon} */ h) => ({ id: h.id, name: h.name, direction: h.direction || null, probability: num(h.probability) ? h.probability : null, low68: h.range68 ? h.range68.low : null, high68: h.range68 ? h.range68.high : null, entry: h.entry || null, stop: num(h.stop) ? h.stop : null, targets: (h.targets || []).map((/** @type {{ price: number, rr?: number }} */ t) => t.price).filter(num), tradeable: Boolean(h.tradeable), proven: Boolean(h.proven), verdict: h.verdict || "" })),
-    next: next.map((/** @type {PartsOfFcHorizon} */ h) => ({ minutes: h.minutesAhead || Number(h.key) || null, price: h.price, low: h.low, high: h.high, pUp: h.pUp })),
+    next: next.map((/** @type {PartsOfFcHorizon} */ h) => ({ key: h.key, minutes: h.minutesAhead || Number(h.key) || null, price: h.price, low: h.low, high: h.high, pUp: h.pUp })),
     ladder,
     range: range ? { high68: range.high && range.high.p68, high90: range.high && range.high.p90, low68: range.low && range.low.p68, low90: range.low && range.low.p90, proven: Boolean(range.proven) } : null,
   };

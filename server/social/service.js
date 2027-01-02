@@ -24,7 +24,7 @@ const crypto = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const { readSource, cleanValue, KINDS } = require("./feeds");
 const { peek } = require("../docs");
-const { PRESETS, HUB, MIN_EVERY, minEvery } = require("./sources");
+const { PRESETS, HUB, SPARES, DEAD, MIN_EVERY, minEvery } = require("./sources");
 const { CATEGORIES, OFFICIAL, catsOf, langOf, hindiSymbols, Stories } = require("./tags");
 const { isRoutine } = require("../mail-facts");
 const { SECTORS, buildIndex, enrich, aggregate, readingOf, deskBrief } = require("./extract");
@@ -38,6 +38,7 @@ const KEEP_HUB = 3000; // of the hub's other sources
 const KEEP_FILED = 1500; // of NSE's filings
 const KEEP_MS = 4 * 86400000;
 const AT_ONCE = 8; // sources read at the same time
+const OLD_MS = 10 * 86400000; // a feed whose newest item is older than this is not being written any more
 const OPEN_AFTER = 5; // failures in a row: the source rests, and is tried once an hour
 const REST_MS = 3600000;
 const SNIPPET = 280;
@@ -73,7 +74,7 @@ class SocialService extends EventEmitter {
     /** @type {{ of: ReadItem[], list: ReadItem[][] } | null} */ this._told = null;
     /** @type {Map<string, Promise<unknown>>} */ this._explaining = new Map();
     /** @type {{ ids: Set<string>, titles: Map<string, number>, stories: InstanceType<typeof Stories>, at: number } | null} */ this._known = null;
-    /** @type {{ it: ReadItem, here: number }[]} */ this._news = []; // kept a moment ago, about to be announced
+    /** @type {{ it: ReadItem, here: number, first: boolean }[]} */ this._news = []; // kept a moment ago, about to be announced
     /** @type {{ out: number[], late: number[] }} */ this._delay = { out: [], late: [] }; // ms from "the answer is here" to "sent to the screens"; and from "published" to "here"
   }
 
@@ -144,12 +145,19 @@ class SocialService extends EventEmitter {
   /** The hub's own sources, added once to the owner's list (app.js, at the start). One the owner removes later stays removed. */
   startHub() {
     const s = this._raw();
-    if (s.hub === 1) return false;
-    for (const p of HUB) {
+    if (s.hub >= 2) return false;
+    const second = s.hub === 1; // it has the first list: what gave nothing there is switched off, and Google News stands in
+    if (second) {
+      for (const x of s.sources) {
+        const nothing = !x.state || !x.state.newest || this.now() - Date.parse(x.state.newest) > OLD_MS;
+        if (x.hub && x.enabled !== false && nothing && DEAD.includes(x.value)) x.enabled = false;
+      }
+    }
+    for (const p of second ? SPARES() : HUB) {
       if (s.sources.some((/** @type {ReadSource | RawSource} */ x) => x.type === p.type && x.value.toLowerCase() === p.value.toLowerCase())) continue;
       s.sources.push({ id: id8(), type: p.type, value: p.value, label: p.label, enabled: true, hub: true, lang: p.lang || "", everyMin: p.everyMin || minEvery(p.type, p.value), state: {} });
     }
-    s.hub = 1;
+    s.hub = 2;
     this._save(s);
     return true;
   }
@@ -366,7 +374,8 @@ class SocialService extends EventEmitter {
     const fresh = this._take(src, r, index, at);
     if (fresh.length) {
       if (!this._news.length) setImmediate(() => this._announce()); // what arrives in the same instant is told in one note
-      this._news.push(...fresh.map((it) => ({ it, here })));
+      const first = !(src.state && src.state.lastOk); // a first reading brings a day's old headlines: no measure of how late news comes
+      this._news.push(...fresh.map((it) => ({ it, here, first })));
     }
     // the list as it is now: what the owner changed meanwhile stays
     const s = this._raw();
@@ -388,9 +397,9 @@ class SocialService extends EventEmitter {
     if (!list.length) return;
     this.emit("items", list.map((x) => x.it));
     const t = performance.now();
-    for (const { it, here } of list) {
+    for (const { it, here, first } of list) {
       this._delay.out.push(t - here);
-      if (it.at && it.at !== it.seenAt) this._delay.late.push(Date.parse(it.seenAt) - Date.parse(it.at));
+      if (!first && it.at && it.at !== it.seenAt) this._delay.late.push(Date.parse(it.seenAt) - Date.parse(it.at));
     }
     for (const k of /** @type {("out" | "late")[]} */ (["out", "late"])) this._delay[k] = this._delay[k].slice(-500);
   }
@@ -758,7 +767,7 @@ class SocialService extends EventEmitter {
         const st = x.state || {};
         const ok = st.lastOk ? Math.round((now - Date.parse(st.lastOk)) / 60000) : null;
         const known = [...PRESETS, ...HUB].some((p) => p.type === x.type && p.value.toLowerCase() === x.value.toLowerCase()); // one of ours, not one the owner typed
-        return { id: x.id, known, label: x.label, type: x.type, state: !st.lastAt ? "waiting" : st.error ? ((st.fails || 0) >= OPEN_AFTER ? "resting" : "failing") : "ok", okMinAgo: ok, everyMin: x.everyMin, items: st.count || 0, ms: st.ms || null, error: st.error || "", newest: st.newest || null };
+        return { id: x.id, known, label: x.label, type: x.type, state: !st.lastAt ? "waiting" : st.error ? ((st.fails || 0) >= OPEN_AFTER ? "resting" : "failing") : st.newest && now - Date.parse(st.newest) > OLD_MS ? "old" : "ok", okMinAgo: ok, everyMin: x.everyMin, items: st.count || 0, ms: st.ms || null, error: st.error || "", newest: st.newest || null };
       }),
       kept: this._all().length,
       outMs: { half: whole(at(this._delay.out, 0.5)), most: whole(at(this._delay.out, 0.95)) }, // from the source's answer to the screens

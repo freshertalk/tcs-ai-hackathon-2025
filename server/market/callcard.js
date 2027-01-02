@@ -34,6 +34,13 @@ const TF = require("./trendfc");
 const AH = require("./aheadrange");
 const H = require("./horizon");
 const PACE = require("./pace");
+const { onBand, bandTick } = require("./ticks"); // 2 Jan 2027: what an order is made of stands on the price step; 2,487.37 was refused
+/** An entry zone, its ends on the step just outside it. */
+const zone = (/** @type {number} */ a, /** @type {number} */ b) => {
+  const low = Math.min(a, b);
+  const high = Math.max(a, b);
+  return { low: r2(Math.floor(low / bandTick(low) + 1e-6) * bandTick(low)), high: r2(Math.ceil(high / bandTick(high) - 1e-6) * bandTick(high)) };
+};
 
 const { num, r2 } = require("../figures");
 const VERSION = "callcard-v1";
@@ -145,14 +152,14 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
     ...base,
     direction: dir > 0 ? "up" : "down",
     probability: said.proven && num(said.hitPct) ? r2(said.hitPct / 100) : null,
-    probabilityNote: said.proven ? "The share of this set-up's trades that reached the target on the bench's held-out sessions." : "No probability: this set-up has not passed the bench.",
+    probabilityNote: said.proven ? "The share of this set-up's trades that ended in profit after charges on the bench's held-out sessions." : "No probability: this set-up has not passed the bench.",
     // the zone reaches back towards the stop by a quarter ATR, never more than half-way to it
-    entry: { low: r2(Math.min(entry, entry - dir * Math.min(0.25 * atr, 0.5 * risk))), high: r2(Math.max(entry, entry - dir * Math.min(0.25 * atr, 0.5 * risk))) },
-    stop: r2(last.stop),
-    invalidation: r2(last.stop),
+    entry: zone(entry, entry - dir * Math.min(0.25 * atr, 0.5 * risk)),
+    stop: onBand(last.stop),
+    invalidation: onBand(last.stop),
     targets: [
-      { price: r2(entry + dir * risk), rr: 1 },
-      { price: r2(entry + dir * risk * (last.rr || 2)), rr: r2(last.rr || 2) },
+      { price: onBand(entry + dir * risk), rr: 1 },
+      { price: onBand(entry + dir * risk * (last.rr || 2)), rr: r2(last.rr || 2) },
     ],
     ...worth([{ rr: 1 }, { rr: r2(last.rr || 2) }]),
     setup: setupName,
@@ -219,19 +226,19 @@ function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /**
     if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No clear lean.", reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
     const up = dir === "up";
     const entryEdge = up ? f.from - 0.5 * (f.from - f.low68) : f.from + 0.5 * (f.high68 - f.from);
-    const entry = { low: r2(Math.min(f.from, entryEdge)), high: r2(Math.max(f.from, entryEdge)) };
+    const entry = zone(f.from, entryEdge);
     // the stop (4 Dec 2026): the recent swing low (high for a fall) just beyond it, when that lies between the 90% edge and
     // the entry zone — a level the market itself made, and a tighter risk; otherwise the 90% edge
     const edge90 = up ? f.low90 : f.high90;
     const look = days.slice(-Math.max(3, Math.min(10, f.h + 2)));
     const swing = up ? Math.min(...look.map((/** @type {Shape2} */ d) => d.l)) * 0.998 : Math.max(...look.map((/** @type {Shape2} */ d) => d.h)) * 1.002;
     const structural = up ? swing > edge90 && swing < entry.low : swing < edge90 && swing > entry.high;
-    const stop = r2(structural ? swing : edge90);
+    const stop = onBand(structural ? swing : edge90);
     const ref = (entry.low + entry.high) / 2;
     const rr = (/** @type {number} */ t) => r2(Math.abs(t - ref) / Math.max(1e-9, Math.abs(ref - stop)));
     const t1 = up ? f.high68 : f.low68;
     const t2 = up ? f.high90 : f.low90;
-    const targets = [{ price: t1, rr: rr(t1) }, { price: t2, rr: rr(t2) }];
+    const targets = [{ price: onBand(t1), rr: rr(t1) }, { price: onBand(t2), rr: rr(t2) }];
     const stopWhy = structural ? `A close ${up ? "below" : "above"} ${stop} (just beyond the recent swing ${up ? "low" : "high"} of ${look.length} sessions) says the idea was wrong.` : `A close ${up ? "below" : "above"} ${stop} (the 90% edge) says the idea was wrong.`;
     const w = worth(targets);
     return { ...out, entry, stop, stopFrom: structural ? "swing" : "range", invalidation: stop, targets, ...w, reasons: [stopWhy, ...(w.tradeable ? [] : [w.tradeNote]), ...reasons] };

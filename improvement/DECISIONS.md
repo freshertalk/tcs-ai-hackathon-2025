@@ -36,3 +36,15 @@
 19. **The held-stock alert is inside the app** and ignores low-impact paperwork. Telegram and WhatsApp keep their own stricter rule (high impact,
     one a stock every 15 minutes), so a phone does not ring more often than before.
 20. **A feed that gives only a date** (SEBI) is shown at the time it was first read, since midnight would bury it.
+21. **Google News for feeds that refused us.** Eleven Indian sources whose own feeds answered with an error from the server are read through Google
+    News' search for their site: headline, source, time and link only.
+22. **The accuracy record is added without a new version of the bench.** A new version would have thrown away the year's measure for a night. The
+    duty asks for the record separately (`lacks()`), so it is made with the next run.
+23. **"Exit all" still sends what it sent.** Only the answer became honest. Withdrawing a far target first changes live orders, so it waits for a flag
+    and five sessions in shadow.
+24. **The word "proven" asks the same everywhere:** 20 sessions or more, t ≥ 3, above zero after charges. Five places used a softer bar. All
+    moved up, none down.
+25. **Models are copied, not rolled back.** The last five versions are kept from now on. Going back by itself waits until there is a record of what a
+    normal evening's change looks like.
+26. **A call that can never be scored is set aside** a fortnight after its horizon and counts neither way.
+27. **The database driver's upgrade goes out on its own,** after the server's MongoDB version has been read, and the nightly vulnerability check with it.
