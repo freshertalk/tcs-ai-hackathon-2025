@@ -1782,6 +1782,18 @@ class TradeJournal {
     return Number.isFinite(at) ? at : null;
   }
 
+  /** One day's fills from Zerodha's own record, oldest first (the page "Day's trades", 2 Jan 2027). */
+  fillsOn(/** @type {string} */ date) {
+    return this._fillsList()
+      .filter((f) => f.source !== "manual" && istDay(f.at) === date)
+      .sort((a, b) => a.at - b.at)
+      .map((f) => ({ id: f.id, orderId: f.orderId || "", exchange: f.exchange, symbol: f.symbol, product: f.product || "", side: f.side, qty: f.qty, price: f.price, at: f.at }));
+  }
+  /** The days with a trade in shares, in no order. */
+  fillDays() {
+    return new Set(this._fillsList().filter((f) => f.source !== "manual" && (f.exchange === "NSE" || f.exchange === "BSE")).map((f) => istDay(f.at)));
+  }
+
   /* ------------------------------------------------------------- days entered by hand (23 Nov 2026) */
   /**
    * A day the owner enters by hand: a session that has no Zerodha record here (another broker, a day before the tradebooks).
@@ -2082,7 +2094,7 @@ class TradeJournal {
   }
 }
 
-module.exports = { TradeJournal, detectKind, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, readTradebook, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME };
+module.exports = { TradeJournal, fromKite, detectKind, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, readTradebook, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/records").Stored} ReadRetro */

@@ -28,7 +28,7 @@ const DONE = {
   "account.positions": "trading/positions | trading/live | trading/summary | flight | flight/day/:date | flight/stream | POST flight/sync | POST flight/levels | review/positions | market/evidence/positions",
   "account.orders": "trading/orders | trading/orders/:id/history",
   "account.pnl": "trading/status | trading/stream | live | live/status",
-  "account.trades": "trading/journal/days",
+  "account.trades": "trading/journal/days | trading/day-trades",
   "account.charges": "trading/journal/charges | POST trading/journal/charges/refresh",
   "account.protection": "trading/risk-guardian/calibration | trading/risk-guardian/record",
   "order.place": "POST trading/orders | POST trading/preview | POST chattrade/message | POST chattrade/cards/:id/confirm | POST chattrade/cards/:id/cancel | POST chattrade/cards/:id/edit | POST chattrade/cards/:id/refresh | chattrade/chats | POST chattrade/chats | chattrade/chats/:id",

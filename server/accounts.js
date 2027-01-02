@@ -19,7 +19,8 @@
 //            journal live under accounts/<their slug>/. Market data (prices, charts) still comes from the site's
 //            own connection: only the account and the orders are theirs.
 //
-// Nothing here runs by itself: no timer, no AI, no order that a signed-in person did not confirm.
+// Nothing here runs by itself: no timer, no AI, no order that a signed-in person did not confirm. (daytrades.js reads the day's trades of a
+// connected account every few minutes into that account's own record; it sends nothing.)
 
 const crypto = require("crypto");
 const { TradingService } = require("./trading/service");
@@ -351,6 +352,13 @@ class Accounts {
       this._services.set(email, t);
     }
     return t;
+  }
+
+  /** The trading services of the people connected to Zerodha right now, for the record of their own day's trades (daytrades.js): read only. */
+  connected() {
+    return Object.keys(this._all().people)
+      .filter((email) => this.allowed(email) && this.state(email).connected) // someone taken off the list is not read any more
+      .map((email) => this.tradingFor(email));
   }
 
   /**

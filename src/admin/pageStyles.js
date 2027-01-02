@@ -44,6 +44,7 @@ import "./stock/docs/document.css";
 import "./stock/engine/engine.css";
 import "./stock/analyzer/debrief-page.css";
 import "./stock/learning/vinaypedia.css";
+import "./stock/trade/day-trades.css";
 import "./stock/trade/positions-kite.css";
 import "./exitguard/exitguard.css";
 import "./stock/advisor/advisor-kite.css";

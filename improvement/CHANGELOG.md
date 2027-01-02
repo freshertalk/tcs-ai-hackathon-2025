@@ -1,5 +1,16 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Day's trades (the owner asked for it)
+
+**A new tab on Positions & orders, after Risk:** the stocks traded on one day, each open, partly closed or closed, long or short, with quantity and
+average of both sides, circuit levels and the square-off time. It opens on today; earlier days are picked by date. Each account's day is kept every five
+minutes and after the close, without the page open. Days before today come from the Journal; their circuit levels and square-off time were never kept and
+say "Not recorded". How: docs/architecture/84.
+
+**No change** to any model, call, order or limit.
+
+**Repaired on the way:** on a phone the open tab at the end of a row was cut off once the counts arrived; the row now follows.
+
 ## 2 January 2027 · The evening review (the owner asked for it)
 
 **The desk now says by itself what needs work.** Once an evening, after the learning, it reads every record, duty, health check and error, gives each

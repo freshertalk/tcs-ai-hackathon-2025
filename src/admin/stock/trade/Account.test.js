@@ -84,3 +84,15 @@ test("31 Dec 2026: shares sold out of the holdings are a closed row that says so
   expect(text).toContain("400 sold from holdings");
   expect(screen.queryByLabelText("Exit INFY")).toBeNull();
 });
+
+test("Day's trades stands right after Risk, opens without a login too, and is not remembered as the tab to open on", async () => {
+  await draw([]);
+  const was = mockApi.getMockImplementation();
+  mockApi.mockImplementation((url) => (/day-trades/.test(url) ? Promise.resolve({ date: "2026-12-29", today: "2026-12-29", connected: false, closed: "", counts: { stocks: 0, open: 0, closed: 0 }, rows: [], others: 0, first: null, last: null, prev: "2026-12-28", next: null }) : was(url)));
+  const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+  expect(tabs[tabs.length - 1]).toBe("Day’s trades");
+  expect(tabs[tabs.length - 2]).toBe("Risk");
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "Day’s trades" })));
+  expect(mockApi.mock.calls.some(([u]) => u === "/api/admin/trading/day-trades")).toBe(true);
+  expect(window.localStorage.getItem("vpt.trade.tab")).not.toBe("day");
+});

@@ -16,6 +16,7 @@ import { TickContext, useLiveTicks } from "../analyzer/liveTicks";
 import { useTrade, TradeButtons } from "./TradeContext";
 import ExitDialog, { Dialog } from "./ExitDialog";
 import ModifyDialog from "./ModifyDialog";
+import DayTrades from "./DayTrades";
 import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
@@ -48,7 +49,7 @@ const TABS = [
 ];
 // 30 Dec 2026: the full page's own. Every guard stood under every tab, so the page was seven phone screens with nothing open. 1 Jan 2027: what
 // reads the open trade (the Live board, the AI coach) stands with the position, the AI's review of the book is in the Journal
-const PAGE_TABS = [...TABS, { id: "risk", label: "Risk" }];
+const PAGE_TABS = [...TABS, { id: "risk", label: "Risk" }, { id: "day", label: "Day’s trades" }];
 const TAB_KEY = "vpt.trade.tab";
 const ACTION = { hold: "Hold", tighten_stop: "Tighten stop", trim: "Trim", exit: "Exit", add: "Add", wait: "Wait", review: "Review" };
 
@@ -464,7 +465,7 @@ export default function Account({ compact = false, onOpen }) {
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Open orders", value: d && !bookUnread ? openOrders.length : null },
             ]}
-            tabs={d || state.loading ? PAGE_TABS.map((x) => ({ ...x, count: !d ? 0 : x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
+            tabs={PAGE_TABS.map((x) => ({ ...x, count: !d ? 0 : x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 }))}
             tab={tab}
             onTab={setTab}
             updatedAt={d ? d.at : null}
@@ -921,6 +922,9 @@ export default function Account({ compact = false, onOpen }) {
 
         {/* the AI's review of the book is in the Journal (1 Jan 2027); who has no Journal reads it here */}
         {!compact && tab === "positions" && !trade.owner && status && status.connected && <OwnReview symbols={symbols} onOpen={onOpen} />}
+
+        {/* the stocks traded on one day; the record answers without a login too (2 Jan 2027) */}
+        {!compact && tab === "day" && <DayTrades onOpen={onOpen} />}
 
         {/* the guards, on their own tab: what may still be lost today, then each guard */}
         {!compact && tab === "risk" && (

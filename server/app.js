@@ -151,6 +151,7 @@ const { policyDays } = require("./market/policydays");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
+const { DayTrades } = require("./daytrades"); // 2 Jan 2027: the stocks traded each day, kept the same day
 const { Improver } = require("./improver"); // 2 Jan 2027: once an evening, what needs work, from every record there is
 const { NewsBook } = require("./newsbook"); // 2 Jan 2027: what each kind of news was followed by
 const { CATEGORIES } = require("./social/tags");
@@ -1844,13 +1845,15 @@ function createApp(/** @type {Opts} */ opts = {}) {
     /** @type {{ ownWarn?: (o: { symbol: string, side: string, min: number }) => string }} */ (trading).ownWarn = (o) => realFeedback.warn(o);
     journalCapture.after = () => realFeedback.refresh();
   }
+  // 2 Jan 2027: the page "Day's trades" and its record, for the owner's account and for each connected member's own
+  const dayTrades = new DayTrades({ services: () => [trading, ...accounts.connected()], now: opts.now, log: opts.log || console });
   // the stop-loss a ticket offers with an entry: the desk's own plan, when its newest card is on that side
   /** @type {{ planStop?: Function }} */ (trading).planStop = (/** @type {string} */ s, /** @type {string} */ side) => {
     const c = tradeCore.lastCard(s, 10 * 60000);
     return c && c.plan && c.plan.side === (side === "BUY" ? "long" : "short") ? c.plan.stop : null;
   };
   if (opts.journalCapture !== false) journalCapture.start();
-  mountTrading(app, { trading, ai, requireSuper, requireTrader, limiter, capture: journalCapture });
+  mountTrading(app, { trading, ai, requireSuper, requireTrader, limiter, capture: journalCapture, dayTrades });
 
   /* ------------------------------------------- stock report: the analyzer */
   mountMarket(app, {
@@ -4067,6 +4070,18 @@ function createApp(/** @type {Opts} */ opts = {}) {
           light: true,
           due: () => dailyCheck.eveningDue(),
           run: async () => dailyCheck.evening(),
+        },
+        {
+          // added 2 Jan 2027: Zerodha gives the running day only, so it is kept the same day, for the owner and each connected member
+          id: "day-trades",
+          name: "Day's trades: the record",
+          what: "Keeps the stocks traded today, with both circuit levels and the square-off time, every five minutes while the market is open and once after it. It reads the account; no order, no AI",
+          light: true,
+          often: true,
+          every: 60000,
+          maxMs: 3 * 60000,
+          due: () => dayTrades.due(),
+          run: () => dayTrades.run(),
         },
         {
           // added 2 Jan 2027: every record read together, once the evening's work is done (improver.js)

@@ -60,7 +60,7 @@ function fakeKite() {
     }
     if (method === "GET" && u.pathname === "/portfolio/holdings") return json(200, { status: "success", data: [] });
     if (method === "GET" && u.pathname === "/orders") return json(200, { status: "success", data: [] });
-    if (method === "GET" && u.pathname === "/trades") return json(200, { status: "success", data: [] });
+    if (method === "GET" && u.pathname === "/trades") return json(200, { status: "success", data: (k.trades && k.trades[name]) || [] });
     if (method === "POST" && /^\/orders\/(regular|amo)$/.test(u.pathname)) {
       k.nextId += 1;
       return json(200, { status: "success", data: { order_id: String(k.nextId) } });
@@ -165,7 +165,9 @@ test("an account: only for someone on the list whom the owner switched on; its o
   assert.equal(acc.tradingFor("asha@example.com").status().enabled, false);
 
   // taken off the admin list: not allowed at once, whatever her record says; forgotten: everything goes
+  assert.deepEqual(acc.connected(), [r], "only who is connected now is read for the day's trades");
   admins.delete("ravi@example.com");
+  assert.deepEqual(acc.connected(), []);
   assert.equal(acc.allowed("ravi@example.com"), false);
   assert.throws(() => acc.tradingFor("ravi@example.com"), /has not been switched on/);
   acc.forget("ravi@example.com");
@@ -297,6 +299,7 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
   assert.equal(me.json.userId, KEYS.asha.id);
   assert.ok(!JSON.stringify(me.json).includes(KEYS.asha.secret) && !JSON.stringify(me.json).includes(KEYS.asha.token));
 
+  s.kite.trades = { asha: [{ trade_id: "71", order_id: "500001", exchange_order_id: "1", exchange: "NSE", tradingsymbol: "INFY", transaction_type: "BUY", product: "MIS", quantity: 5, average_price: 1500, fill_timestamp: "2026-11-12 10:05:00", exchange_timestamp: "2026-11-12 10:05:00", order_timestamp: "10:05:00" }] };
   // her account, on the same pages the owner uses — but hers
   const st = await s.request("GET", "/api/admin/trading/status", { cookie: asha });
   assert.equal(st.status, 200, st.text);
@@ -311,6 +314,14 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
   const live = await s.request("GET", "/api/admin/trading/live", { cookie: asha });
   assert.deepEqual([live.json.available, live.json.open, live.json.streaming], [true, 1, false]);
   assert.ok((await s.request("GET", "/api/admin/trading/audit", { cookie: asha })).json.audit.length >= 2);
+
+  // the day's trades: hers, kept under her own names; the owner's list of the same day knows nothing of them, and ravi has none to ask for
+  const hers = await s.request("GET", "/api/admin/trading/day-trades", { cookie: asha });
+  assert.deepEqual([hers.status, hers.json.rows.map((/** @type {any} */ r) => [r.symbol, r.status, r.bought])], [200, [["INFY", "open", { qty: 5, avg: 1500 }]]]);
+  const owners = await s.request("GET", "/api/admin/trading/day-trades?date=2026-11-12", { cookie: s.owner });
+  assert.deepEqual([owners.status, owners.json.rows], [200, []]);
+  assert.equal((await s.request("GET", "/api/admin/trading/day-trades", { cookie: ravi })).status, 403);
+  assert.equal((await s.request("GET", "/api/admin/trading/day-trades?date=2026-11-31", { cookie: asha })).status, 400);
 
   // the owner's own trading is the site's connection: not connected here, switch off, and her order is not in its trail
   const ost = await s.request("GET", "/api/admin/trading/status", { cookie: s.owner });

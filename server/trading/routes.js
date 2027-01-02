@@ -19,7 +19,7 @@ const { periodRange, detectKind } = require("./journal");
 const { JournalFiles, UploadError } = require("./uploads");
 const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the trading stream's catch-up switch
 
-function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArgs} */ { trading, ai, requireSuper, limiter, capture = null, requireTrader = null }) {
+function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArgs} */ { trading, ai, requireSuper, limiter, capture = null, requireTrader = null, dayTrades = null }) {
   // without accounts (a test, a tool): only the owner, on the site's own connection
   if (!requireTrader) {
     requireTrader = (/** @type {Req2} */ req, /** @type {Response2} */ res, /** @type {NextFunction} */ next) =>
@@ -53,6 +53,8 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   app.get("/api/admin/trading/status", requireTrader, wrap(async (req) => T(req).status()));
   app.get("/api/admin/trading/summary", requireTrader, wrap(async (req) => T(req).summary()));
   app.get("/api/admin/trading/positions", requireTrader, wrap(async (req) => T(req).positions()));
+  // the stocks traded on one day, of whoever is signed in; reading today also keeps it (server/daytrades.js, 2 Jan 2027)
+  if (dayTrades) app.get("/api/admin/trading/day-trades", requireTrader, wrap(async (req) => dayTrades.of(T(req)).view(typeof req.query.date === "string" ? req.query.date : "")));
   app.get("/api/admin/trading/orders", requireTrader, wrap(async (req) => ({ orders: await T(req).orders() })));
   app.get("/api/admin/trading/orders/:id/history", requireTrader, wrap(async (req) => ({ history: await T(req).orderHistory(req.params.id) })));
   app.get("/api/admin/trading/audit", requireTrader, wrap(async (req) => ({ audit: T(req).audit(150) })));
@@ -458,7 +460,7 @@ module.exports = { mountTrading };
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").NextFunction} NextFunction */
 /** @typedef {import("express").Response} Response2 */
-/** @typedef {{ trading: TradingService, ai: AiService, requireSuper: Guard, limiter: Limiter, capture?: JournalCapture | null, requireTrader?: Guard | null }} MountTradingArgs */
+/** @typedef {{ trading: TradingService, ai: AiService, requireSuper: Guard, limiter: Limiter, capture?: JournalCapture | null, requireTrader?: Guard | null, dayTrades?: InstanceType<typeof import("../daytrades").DayTrades> | null }} MountTradingArgs */
 /** @typedef {{ method: string, trading: TradingService, user: { email: string }, body: Record<string, never>, query: Record<string, never>, params: Record<string, never> }} Req */
 /** @typedef {Record<string, string | undefined>} Shape */
 /** @typedef {{ type: string, status?: StatusOut, update?: Update, notice?: Notice, replay?: boolean }} Ev */

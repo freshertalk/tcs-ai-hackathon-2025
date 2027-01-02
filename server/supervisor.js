@@ -23,6 +23,7 @@ const { deadline } = require("./heal");
 //            failed ("the server stopped while this was running") and the duty waits its growing pause before it is tried
 //            again — before, it was started again at once, and a duty too big for the memory limit restarted the server
 //            every few minutes. And with `graceMs` (the app passes 5 minutes) nothing runs in the first minutes after a start.
+//   OFTEN    (2 Jan 2027) A duty marked `often` (every few minutes all day) is told of only when it fails.
 
 const IST = 5.5 * 3600 * 1000;
 const NAME = "automation/supervisor.json";
@@ -204,7 +205,7 @@ class Supervisor {
     let error = "";
     let put = ""; // "not now", said by the job itself (the training guard, the owner's download hours): waiting, not a failure
     try {
-      this._event({ id: d.id, name: d.name, kind: "started", reason });
+      if (!d.often) this._event({ id: d.id, name: d.name, kind: "started", reason });
       this._save();
       // a duty that hangs is let go after its limit (30 minutes unless it says otherwise), so one stuck duty can never stop all
       // catch-up work for ever (robustness review, 23 Nov 2026)
@@ -234,7 +235,7 @@ class Supervisor {
       rec.lastError = "";
       // it ran but is still behind for the same reason: nothing more can be done right now — wait longer each time
       rec.gap = still ? Math.min(MAX_GAP, Math.max(base, (rec.gap || base / 2) * 2)) : 0;
-      this.log.log(`[supervisor] ${d.name}: done (${reason})${still ? "; still behind, will look again later" : ""}`);
+      if (!d.often) this.log.log(`[supervisor] ${d.name}: done (${reason})${still ? "; still behind, will look again later" : ""}`);
     }
     rec.lastMs = this.now() - started;
     rec.inFlight = null;
@@ -247,7 +248,7 @@ class Supervisor {
         if (i >= 0 && s.events[i].kind === kind) s.events.splice(i, 1);
       }
     }
-    this._event({ id: d.id, name: d.name, kind: put ? "waits" : error ? "failed" : still ? "partial" : "done", reason, error: put || error, ms: rec.lastMs });
+    if (!d.often || error) this._event({ id: d.id, name: d.name, kind: put ? "waits" : error ? "failed" : still ? "partial" : "done", reason, error: put || error, ms: rec.lastMs });
     } finally {
       // whatever happened above, the supervisor is free for the next duty
       if (!d.light) this.running = null;
@@ -314,7 +315,7 @@ module.exports = { Supervisor, NAME };
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {NonNullable<NonNullable<ReturnType<Supervisor["status"]>>["duties"]>[number]} StatusDuty */
 /** @typedef {NonNullable<ReturnType<Supervisor["status"]>>} StatusOut */
-/** @typedef {{ id: string, name: string, what: string, quietOnly?: boolean, due: () => string, run: () => Promise<unknown>, every?: number, maxMs?: number, light?: boolean, blocked?: () => string, waitFor?: () => string, hoursHeld?: boolean, patched?: boolean, guarded?: string }} Duty */
+/** @typedef {{ id: string, name: string, what: string, quietOnly?: boolean, due: () => string, run: () => Promise<unknown>, every?: number, maxMs?: number, light?: boolean, often?: boolean, blocked?: () => string, waitFor?: () => string, hoursHeld?: boolean, patched?: boolean, guarded?: string }} Duty */
 /** @typedef {{ docs?: FileDocs | null, duties?: Duty[], isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, graceMs?: number, startedAt?: number | null, quietFrom?: number, quietTo?: number, stoppedPlainly?: ((since: unknown) => unknown) | null }} ConstructorArgs */
 /** @typedef {{ id: string, name: string, kind: string, reason: string, error?: string, ms?: number, at?: string }} Shape */
 /** @typedef {{ runs: number, ok: number, failed: number, gap: number, lastRunAt?: string | null, lastReason?: string, inFlight?: string | null, lastOkAt?: string, lastError?: string, lastMs?: number, died?: number, cut?: number }} Rec */
