@@ -193,5 +193,21 @@
       "serverTests": 2883,
       "clientTests": 1252
     }
+  },
+  {
+    "date": "2027-01-02",
+    "run": "new information, measured",
+    "note": "1,175 stored sessions; % of a trade after costs. No figure paid; the learned ranking's gain is within luck.",
+    "accuracy": {
+      "newInformation": { "readingsTried": 28, "paidAfterCosts": 0, "best": "delivery, 9:20", "bestGrossPct": 0.087, "bestNetPct": -0.036, "bestT": -1.41 },
+      "learnedRankingWithIt": {
+        "at1015": { "netPctBefore": -0.002, "netPctAfter": 0.009, "gainT": 0.34, "ic": 0.041 },
+        "at1115": { "netPctBefore": -0.067, "netPctAfter": -0.026, "gainT": 1.5, "ic": 0.03 }
+      }
+    },
+    "system": {
+      "serverTests": 2888,
+      "clientTests": 1253
+    }
   }
 ]

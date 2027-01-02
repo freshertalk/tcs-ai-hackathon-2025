@@ -19,7 +19,13 @@ minute for ever. The readable file is now kept and the spoiled one is asked for 
 **New information (the owner asked for it).** NSE's two public evening files are read for every stored session: how much of each stock was
 delivered, and the day's futures and options. Fourteen figures of the evening before are set against the next day, each by itself and inside the
 learned ranking, after charges and slippage and against luck. Only what paid goes on paper; no list, call or order reads any of it until it is proven
-there. How: docs/architecture/82. What it found: below, once it has run on the server.
+there. How: docs/architecture/82.
+
+**What it found (1,175 sessions, 28 March 2022 to 1 January 2027; return of a trade in %, costs 0.12):** none of the 28 readings (fourteen figures,
+at 9:20 and 10:15) made money after costs; all 28 lost. The best was delivery at 9:20: +0.087 before costs, −0.036 after (t −1.4, 588 sessions).
+A stock with more delivery than usual does lean up the next day (rank agreement 0.021, t 5.0), but by less than a trade costs.
+In the learned ranking the figures help a little and prove nothing yet: 10:15 from −0.002 to +0.009 after costs (gain t 0.3), 11:15 from −0.067 to
+−0.026 (gain t 1.5). Three forms of it went on trial on paper from 1 January; none is used in a list, call or order.
 
 **Faults found in the learning itself, and fixed.**
 
