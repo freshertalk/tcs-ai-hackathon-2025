@@ -60,3 +60,4 @@
 32. **New information is of the evening before,** never of the day that is traded, and what paid goes on paper first.
 33. **Sums outlive the calls.** The calls themselves are not kept longer (they sit in memory); a day's sums are some 150 bytes a forecast.
 34. **The stricter rule for the trail model needs no flag and no shadow:** it can only keep the model in use where the old rule would have changed it.
+35. **News is measured from when the desk knew it,** not from the time printed on it, and a story first read half an hour late is left out.

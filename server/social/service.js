@@ -99,6 +99,10 @@ class SocialService extends EventEmitter {
     }
     return /** @type {ReadItem[]} */ (this._items);
   }
+  /** Every headline still kept, to look at only (newsbook.js). */
+  kept() {
+    return this._all();
+  }
   /** The headlines the desk's signal is made of: the sources it was measured with. The hub's other sources and NSE's filings are shown, not counted. */
   _votes() {
     const all = this._all();

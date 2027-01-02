@@ -151,6 +151,8 @@ const { policyDays } = require("./market/policydays");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
+const { NewsBook } = require("./newsbook"); // 2 Jan 2027: what each kind of news was followed by
+const { CATEGORIES } = require("./social/tags");
 const { NewInfo } = require("./newinfo"); // 2 Jan 2027: deliveries, futures and options of every session, and whether they are worth anything
 const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
 const { SetupFactory, runJob } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
@@ -3548,6 +3550,21 @@ function createApp(/** @type {Opts} */ opts = {}) {
     now: opts.now,
     log: opts.log || console,
   });
+  // ── What came after the news (2 Jan 2027): one row a story, its outcome from the stored bars. Measured only
+  const newsBook = new NewsBook({
+    docs: store.docs,
+    items: () => (social && typeof social.kept === "function" ? social.kept() : []),
+    bars: (symbol) => {
+      const own = robot.history && typeof robot.history.bars === "function" ? robot.history.bars(symbol) : null;
+      return own && own.length ? own : wideHistory.bars(symbol);
+    },
+    index: async () => indices.bars5("NIFTY 50"),
+    newest: () => (robot.history ? robot.history.status().fullTo : null),
+    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    names: Object.fromEntries(CATEGORIES.map(([id, name]) => [id, name])),
+    now: opts.now,
+    log: opts.log || console,
+  });
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
   /** @type {{ onTrouble?: Function }} */ (chatTrade).onTrouble = (/** @type {Trouble} */ x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
@@ -4063,6 +4080,17 @@ function createApp(/** @type {Opts} */ opts = {}) {
           run: () => newInfo.files(),
         },
         {
+          // added 2 Jan 2027: what came after the news. Its headlines are gone after four days, so a row of each is kept (newsbook.js)
+          id: "newsbook",
+          name: "News record: what came after each kind of news",
+          what: "Once a day every story about a stock leaves one short row (the stock, the minute, its kind, its tone), and the stored 5-minute bars say what the stock did 15 minutes, an hour and the rest of the day later, NIFTY 50's part taken off. Nothing is said of a kind before thirty rows. No request, no AI, no order",
+          quietOnly: true,
+          light: true,
+          maxMs: 10 * 60000,
+          due: () => newsBook.due(),
+          run: () => newsBook.run(),
+        },
+        {
           id: "new-info-study",
           name: "New information: is it worth anything?",
           what: "Measures on the stored years what the futures build-up, the options and the deliveries of the evening before were worth the next day, each by itself and as part of the learned ranking, after costs and against luck. Again after every five new sessions. Only what paid goes on paper. Runs in a process of its own. No Zerodha request, no AI, no order.",
@@ -4394,6 +4422,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
         if (f.error && !f.read) return { state: "attention", detail: f.error };
         const read = `${f.read.toLocaleString("en-IN")} of ${f.wanted.toLocaleString("en-IN")} sessions read`;
         return needs(study ? "on" : "learning", study ? `${read} · ${study.passed} of ${study.tried} figures paid after costs · ${forms.filter((/** @type {{ stage: string }} */ x) => x.stage === "trial").length} on trial` : read);
+      }),
+      sys("newsbook", "News record", "What each kind of news was followed by: how far the stock went after 15 minutes, an hour and the rest of the day, against its usual move and without NIFTY 50's part. Measured only, no call is made from it", () => {
+        const v = newsBook.view();
+        const all = v.table[0];
+        return needs(all && all.enough ? "on" : "learning", all ? `${all.n.toLocaleString("en-IN")} stories over ${all.sessions} sessions${all.enough ? ` · the day was ${all.timesDay} times the usual (middle value)` : `; the first figures after ${v.needs.rows} stories over ${v.needs.sessions} sessions`}` : "the first rows are written in the evening");
       }),
       sys("factory", "Set-up factory", "Searches every combination of ideas, levels, times, stops and ways out on the stored history, then makes the best ones prove themselves on paper on new sessions; what does not pay is dropped. Only a proven one is announced — it never sends an order", () => {
         const v = factory.view();
@@ -4807,7 +4840,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         opening: () => openForecast.board().learning,
         setups: /** @type {Parameters<typeof opsReport.buildReport>[0]["setups"]} */ (/** @type {unknown} */ (() => (factory ? factory.view() : null))),
         setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, newInfo: () => newInfo.view(), tape: () => recorder.study(), results: () => filings.resultsRecord() }),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, news: () => newsBook.view(), newInfo: () => newInfo.view(), tape: () => recorder.study(), results: () => filings.resultsRecord() }),
         deepHistory: () => deepHistory.status(),
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),

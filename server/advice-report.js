@@ -39,7 +39,7 @@ function shotsOf(/** @type {ShotsView | null} */ s) {
   return { at: s.at, shots: s.shots, tried: s.tried, passed: s.passed, best: kinds.slice(0, 6).map(line), worst: kinds.slice(-6).map(line), exits: s.exits || null };
 }
 
-function adviceOf(/** @type {AdviceOfArgs} */ { bench, gradeLab, daypicks, morningTen, sniper, shots, knowledge, scanner, autopilot, tape, results, newInfo } = /** @type {AdviceOfArgs} */ ({})) {
+function adviceOf(/** @type {AdviceOfArgs} */ { bench, gradeLab, daypicks, morningTen, sniper, shots, knowledge, scanner, autopilot, tape, results, newInfo, news } = /** @type {AdviceOfArgs} */ ({})) {
   return {
     bench: quietly(() => benchOf(bench.view())),
     grade: quietly(() => {
@@ -55,6 +55,7 @@ function adviceOf(/** @type {AdviceOfArgs} */ { bench, gradeLab, daypicks, morni
     scanner: quietly(() => scanner()), // the live scanner's leans by strength and its followed calls, over the last sessions
     results: quietly(() => (results ? results() : null)), // what a results session has been like against the stock's usual day (figures only)
     newInfo: quietly(() => (newInfo ? newInfo() : null)), // what the futures build-up, the options and the deliveries of the evening before were worth (figures only)
+    news: quietly(() => (news ? news() : null)), // what each kind of news was followed by (figures only)
     tape: quietly(() => (tape ? tape() : null)), // the recorder's study: the stocks' usual spreads and what the pre-open auction's lean has been worth
   };
 }
@@ -71,5 +72,5 @@ module.exports = { adviceOf, shotsOf };
 /** @typedef {{ id?: string, name?: string, verdict?: string, what?: string, n: number, sessions: number, hitPct: number, avgR: number, t: number, profitFactor: number, stopPct?: number, targetPct?: number, months?: number[], latest?: BenchRow, coin?: { avgR: number }, strict?: { pass: boolean } }} BenchRow */
 /** @typedef {{ available: boolean, shots: number, tried: number, passed: number, kinds: Kind[], at?: string | null, exits?: unknown }} ShotsView */
 /** @typedef {{ key: string, n: number, days: number, hitPct: number, avgR: number, t: number, pass: boolean, name: string }} Kind */
-/** @typedef {{ bench: Bench, gradeLab: GradeLab, daypicks: DayPicks, morningTen: MorningTen, sniper: Sniper, shots: () => ShotsView | null, knowledge: () => unknown, scanner: () => unknown, autopilot: Autopilot, tape: () => unknown, newInfo?: () => unknown, results: () => unknown }} AdviceOfArgs */
+/** @typedef {{ bench: Bench, gradeLab: GradeLab, daypicks: DayPicks, morningTen: MorningTen, sniper: Sniper, shots: () => ShotsView | null, knowledge: () => unknown, scanner: () => unknown, autopilot: Autopilot, tape: () => unknown, newInfo?: () => unknown, news?: () => unknown, results: () => unknown }} AdviceOfArgs */
 /** @typedef {NonNullable<ReturnType<typeof adviceOf>>} AdviceOfOut */

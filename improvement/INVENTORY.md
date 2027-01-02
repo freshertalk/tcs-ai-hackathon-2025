@@ -292,8 +292,10 @@ Paths are relative to the repository; `m/` = `server/market/`, `s/` = `server/`,
 |---|---|---|---|---|---|
 | Trust board: each caller's calls, net, t, word | own records | standing rule: net >0, ≥20 sessions, t ≥3 | ≥100 judged calls | 30 min | m/trustboard.js:24-60; m/standing.js:9-16 |
 | Engine bench: n, hit %, avg R, profit factor, drawdown, t, verdict | replay | next-bar-open, stop first, ₹1 lakh; 100 trades, 20 sessions, t≥3, both parts, ≥.05R over a coin; Holm | 5-min bars | daily, off hours | m/bench.js:42-61, :223-351 |
-| Forecast bench: hit %, Brier skill, band held, verdict | kept calls | 200 judged, 20 sessions, t≥3, both parts >50%; band target 70% | kept forecasts | daily | m/forecastbench.js:34-48, :205-228 |
+| Forecast bench: hit %, Brier skill, band held, verdict | each day's sums, 500 sessions (`market/forecast-days.json`) | 200 judged, 20 sessions, t≥3, both parts >50%; band target 70% | kept forecasts | daily | m/forecastbench.js:34-48, :205-228 |
 | Live call's worth | replay | hit at 1R / 2R vs chance, net, t over 60 sessions; fixed figures under 20 days | 5-min bars | daily | m/callproof.js:54-168 |
+| New information: 14 figures of the evening before, each alone and in the ranking | NSE's delivery and F&O files | three highest against three lowest, after charges and slippage; t ≥3 and beyond luck of all tried | evening files, 5-min bars | every 5 new sessions | server/market/newinfo.js; server/newinfo.js |
+| News record: what came after each kind of news | headlines and filings | move after 15, 60 min and to 3:15 PM less NIFTY 50's, over the stock's usual move; 30 stories, 10 sessions | news hub, 5-min bars | daily | server/market/newsbook.js; server/newsbook.js |
 
 ### Journal
 

@@ -27,7 +27,7 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 | B3 | Done in the third run for the whole forecast (`market/forecast-days.json`, 500 sessions); by kind of stock it is still only the calls of the last 10 to 45 days | Sums by sector and by how much a stock trades, once the whole has 40 sessions |
 | B4 | A trail model takes over by itself on 40 trades since the third run only when they lie on 20 days and its lead has t ≥ 2; the one it replaced can come back by the same rule | Nothing open; look at it when 40 trades are on record |
 | B7 | No untouched holdout for the forecasters (the look-ahead test over all engines of the bench is there: `server/test/lookahead.test.js`) | Keep the newest 20 sessions out of every retrain |
-| B8 | Level, exit and news advice get no outcome | Label them in the evening as calls are |
+| B8 | News has an outcome since 2 January (`server/newsbook.js`): what came after each kind of news. Level and exit advice still get none | Label levels and exits in the evening as calls are; once a kind of news has 30 stories over 10 sessions, read `advice.news` |
 
 ## C. TradeAI and news
 

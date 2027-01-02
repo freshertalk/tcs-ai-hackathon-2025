@@ -18,6 +18,9 @@ there. How: docs/architecture/82. What it found: below, once it has run on the s
   This only makes a change harder. What is sent to the broker is as before.
 - **Nothing old enough to go back to.** The last five versions of a model are five evenings, and a fall is known only after weeks. One version a month
   is now kept as well, the last three.
+- **News left no record.** Headlines are kept four days, so what an order win or a downgrade does to a stock here could never be known. Each story
+  about a stock now leaves one short row, and the evening's bars say what came after it: 15 minutes, an hour, the rest of the day, without NIFTY
+  50's part. It measures and makes no call; nothing is said of a kind of news before 30 stories over 10 sessions.
 - "Strong level" on Stocks of the Day is now "several levels": 374,926 tests say a level holds no better than any other price.
 
 **Standing duties.** Logs: no error since the last run, five slow first openings (known, E1). Packages: no known weakness. Learning: every evening

@@ -40,8 +40,12 @@ sessions. Kept: about 15 KB a session on the cold shelf `new_info` (not in the b
 It is shown under Research → Set-ups ("New information") and in the live report (`advice.newInfo`).
 
 ## What cannot be measured yet
-- **Results and other filings.** The exchange's feeds carry only the newest; older ones are behind pages that refuse programs, and those are not
+- **News and filings.** Nobody publishes their past either, so the desk makes its own record (`server/newsbook.js`, arithmetic in
+  `server/market/newsbook.js`): one row a story about a stock, counted from the first 5-minute bar after the desk knew it, NIFTY 50's part taken off
+  and set against the stock's usual move at that time of day. Kept for two years; nothing is said before 30 stories over 10 sessions. The
+  live report shows it as `advice.news`.
+- **Results and other filings before that.** The exchange's feeds carry only the newest; older ones are behind pages that refuse programs, and those are not
   worked around. The results book (61) collects from 27 December 2026.
 - **The order book and the pre-open auction.** Nobody publishes their past. The recorder keeps them since December 2026 (61).
 
-Tests: `server/test/newinfo.test.js`, `src/admin/sniper/sniper.test.js`.
+Tests: `server/test/newinfo.test.js`, `server/test/newsbook.test.js`, `src/admin/sniper/sniper.test.js`.

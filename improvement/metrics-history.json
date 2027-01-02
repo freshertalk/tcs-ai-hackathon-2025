@@ -159,5 +159,39 @@
       "serverTests": 2869,
       "clientTests": 1251
     }
+  },
+  {
+    "date": "2027-01-02",
+    "run": "third improvement run",
+    "note": "Live figures for the sessions to 1 January 2027, the same as the run before: no session has traded since. No gain in accuracy is claimed.",
+    "accuracy": {
+      "opening": {
+        "missPct": 0.591,
+        "noChangeMissPct": 0.53,
+        "directionPct": 63.6,
+        "directionCalls": 121,
+        "directionT": 2.86
+      },
+      "learnedRanking": {
+        "grossPct": 0.108,
+        "netPct": -0.015,
+        "ic": 0.031,
+        "icT": 5.5,
+        "sessions": 925
+      }
+    },
+    "forecastSessionsThatCouldBeJudged": {
+      "before": {
+        "m5m15": 5,
+        "evidence": 8,
+        "horizon": 25
+      },
+      "needed": 20,
+      "keptNow": 500
+    },
+    "system": {
+      "serverTests": 2883,
+      "clientTests": 1252
+    }
   }
 ]
