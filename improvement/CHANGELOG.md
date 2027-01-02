@@ -1,5 +1,16 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · The calendar fills itself (the owner asked for it)
+
+**Every date now says what can move it:** results and board meetings, ex-dates, IPOs, data and policy in India, the US, Europe and Japan, US holidays,
+expiries, and, on the day itself, the headlines that mattered, large deals, the F&O ban, FII/DII, NIFTY 50, VIX and GIFT Nifty. Read by the server at
+8:30 AM and 8:30 PM every day; a missed reading is made up, a failed source is asked again and never empties a day. How: docs/architecture/85.
+
+**A new first tab** on Calendar & indices: the month, filters by kind, and the pressed day beside it; on a phone a small month with the day below. The
+printed months carry the data, results and ex-dates too.
+
+**No change** to any model, call, order or limit.
+
 ## 2 January 2027 · Day's trades (the owner asked for it)
 
 **A new tab on Positions & orders, after Risk:** the stocks traded on one day, each open, partly closed or closed, long or short, with quantity and

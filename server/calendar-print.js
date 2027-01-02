@@ -58,7 +58,7 @@ function calendarYear(/** @type {{ year: number, cal: Cal, expiries?: Expiry[], 
   for (const c of custom) {
     if (!c || !days[c.date]) continue;
     const syms = Array.isArray(c.symbols) && c.symbols.length ? ` · ${c.symbols.slice(0, 3).join(", ")}` : "";
-    days[c.date].events.push({ kind: CUSTOM[c.kind] ? c.kind : "other", label: `${String(c.title || CUSTOM[c.kind] || "Event").slice(0, 40)}${syms}`, time: c.time || "" });
+    days[c.date].events.push({ kind: CUSTOM[c.kind] ? c.kind : "other", label: `${String(c.title || CUSTOM[c.kind] || "Event").slice(0, 40)}${syms}`, time: c.time || "", ...(c.advice ? { what: c.advice } : {}) });
   }
   /** @type {MonthCount[]} */ const months = [];
   for (let m = 1; m <= 12; m += 1) {
@@ -125,6 +125,6 @@ function calendarYears(/** @type {{ thisYear: number, nseYears?: Record<string, 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ HOURS: Record<string, { from: number, to: number }>, hoursOf: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt: (ms: number) => boolean, muhuratWithoutHours: (from: string, days?: number) => string, certainClosures: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay: (date: string) => string, prevTradingDay: (date: string) => string, holidayName: (date: string) => string, closuresBetween: (from: string, days: number) => object[], lastTradingDayOfMonth: (date: string) => string, known: (date: string) => boolean, isWeekend: (date: string) => boolean, SPECIAL: Record<string, string>, setOfficial: (years: Record<string, object[]>) => number[], officialLists: () => Record<string, object[]>, isOfficial: (date: string) => boolean, sourceOf: (year: number) => string, localClosed: (year: number) => Record<string, string> }} Cal */
 /** @typedef {{ date: string, kind: string, exchange: string, status: string, what?: string }} Expiry */
-/** @typedef {{ date: string, kind: string, title: string, symbols?: string[], time?: string }} CustomRow */
+/** @typedef {{ date: string, kind: string, title: string, symbols?: string[], time?: string, advice?: string }} CustomRow */
 /** @typedef {{ month: number, tradingDays: number, holidays: number, weekly: number, monthly: number, events: number }} MonthCount */
 /** @typedef {{ trading: boolean, holiday: string, special: string, events: { kind: string, label: string, exchange?: string, scheduled?: string | boolean, what?: string, time?: string }[] }} Day */

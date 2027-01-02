@@ -16,7 +16,7 @@ const DONE = {
   "market.holiday": "stock/holidays | POST stock/holidays/refresh | POST stock/holidays/nse/refresh",
   "market.expiry": "market/expiries | POST market/expiries/refresh",
   "market.options": "market/options/:symbol",
-  "calendar.events": "calendar/year | calendar/years | market/ahead",
+  "calendar.events": "calendar/year | calendar/years | POST calendar/fill | market/ahead",
   "stock.quote": "market/quotes | market/search | market/stream | market/candles/:symbol | market/tape/:symbol | market/watchboard",
   "stock.levels": "market/analysis/:symbol | market/intraday/:symbol | ai/intraday/:symbol",
   "stock.forecast": "market/core/:symbol | market/open-forecast/:symbol | market/bestcast | market/bestcast/:symbol | market/nowcast | market/horizon | market/horizon/:symbol | market/ahead/:symbol | market/morning/:symbol | market/edge | market/edge/:symbol | ai/pulse/:symbol | ai/outlook/:symbol",

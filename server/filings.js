@@ -419,6 +419,12 @@ class Filings {
     return this._load().items.filter((/** @type {Item} */ i) => i.at >= from).reverse();
   }
 
+  /** What is filed for today and the days to come: board meetings and ex-dates of companies whose symbol is known (daycal/service.js). */
+  ahead() {
+    const today = istDate(this.now());
+    return this._load().items.filter((/** @type {Item} */ i) => (i.kind === "board" || i.kind === "action") && i.sym && i.day >= today);
+  }
+
   /** What was read after that moment, newest first, with each feed's own name ("Board meeting"): for the e-mail of the hour. */
   since(/** @type {number} */ ms) {
     const labels = Object.fromEntries([...FEEDS, ...DEALS].map((f) => [f.id, f.label]));

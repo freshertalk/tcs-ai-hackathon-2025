@@ -186,6 +186,19 @@ class GlobalFeed {
     return Array.isArray(body) ? body : body ? [body] : [];
   }
 
+  /** Another of FMP's lists, for the calendar (daycal/service.js). A plan without it says nothing about the index prices: their message stays. */
+  async extra(/** @type {string} */ path) {
+    const before = this._state().lastError || "";
+    try {
+      return await this._get(path);
+    } catch (err) {
+      const s = this._state();
+      s.lastError = before;
+      this.docs.write(DOC, s);
+      throw err;
+    }
+  }
+
   /**
    * Every followed index now. Kept 10 minutes while any of their exchanges is open (30 otherwise);
    * a failed read returns the last good one, marked stale.

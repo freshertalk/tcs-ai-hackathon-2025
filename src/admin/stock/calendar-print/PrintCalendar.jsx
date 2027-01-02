@@ -21,8 +21,9 @@ const SCOPES = [
   { id: "glance", label: "Year at a glance", tip: "The whole year on one page." },
 ];
 
-function useYear(year) {
+export function useYear(year) {
   const [s, setS] = useState({ data: null, error: "" });
+  const [asked, ask] = useState(0); // read again on a press
   useEffect(() => {
     let alive = true;
     setS((p) => ({ data: p.data && p.data.year === year ? p.data : null, error: "" }));
@@ -32,13 +33,13 @@ function useYear(year) {
         .catch((e) => alive && setS((p) => ({ data: p.data, error: p.data ? "" : e.message || "The calendar could not be read." })));
     read();
     // NSE's holiday list or the exchanges' expiry list changed: the pages are made again at once (28 Nov 2026)
-    const stop = everyVisible(read, 30 * 60000, { topics: ["holidays", "expiry"], catchUp: false });
+    const stop = everyVisible(read, 30 * 60000, { topics: ["holidays", "expiry", "daycal"], catchUp: false });
     return () => {
       alive = false;
       if (stop) stop();
     };
-  }, [year]);
-  return s;
+  }, [year, asked]);
+  return { ...s, reload: () => ask((n) => n + 1) };
 }
 
 /**

@@ -56,11 +56,28 @@ export const KINDS = {
   fed: { cls: "is-mac", label: "US Fed", order: 4 },
   budget: { cls: "is-mac", label: "Budget", order: 4 },
   policy: { cls: "is-mac", label: "Data release", order: 4 },
+  india: { cls: "is-mac", label: "India data", order: 4 },
+  us: { cls: "is-wk", label: "US", order: 4.2 },
+  world: { cls: "is-wk", label: "World", order: 4.3 },
+  exdate: { cls: "is-spl", label: "Ex-dates", order: 4.6 },
   other: { cls: "is-res", label: "Your event", order: 5 },
   "pre-holiday": { cls: "is-pre", label: "Session before a holiday", order: 6 },
   "month-end": { cls: "is-end", label: "Month-end session", order: 7 },
 };
 const kindOf = (e) => KINDS[e.kind] || KINDS.other;
+
+/** The same with what the calendar has filled in (2 January 2027): data and policy, results, ex-dates. News and deals stay on the screen. */
+export function filledOf(day) {
+  const more = ((day && day.more && day.more.lines) || []).filter((l) => KINDS[l.k]).map((l) => ({ kind: l.k, label: l.t, scheduled: l.rule, w: l.w }));
+  return more.length ? [...entriesOf(day), ...more].sort((a, b) => kindOf(a).order - kindOf(b).order) : entriesOf(day);
+}
+
+/** "Results 6: TCS, INFY, ITC" in one line of a full day: "Results 6: TCS". */
+export function inOne(t) {
+  const [, name, n, list] = /^(Results|Ex-date)(?: (\d+))?: (.+)$/.exec(t) || [];
+  const all = list ? list.split(", ") : [];
+  return list ? `${name}${all.length > 1 ? ` ${n || all.length}` : ""}: ${all[0]}` : t;
+}
 
 /** The entries of one day, holiday and special session first. */
 export function entriesOf(day) {
@@ -177,7 +194,7 @@ export function MonthPage({ data, month, markToday = false }) {
   const key = [];
   for (let d = 1; d <= n; d += 1) {
     const s = iso(y, m, d);
-    for (const e of entriesOf(data.days[s])) if (!["pre-holiday", "month-end"].includes(e.kind)) key.push({ date: s, ...e });
+    for (const e of filledOf(data.days[s])) if (e.w ? e.w >= 3 && !["results", "exdate"].includes(e.kind) : !["pre-holiday", "month-end"].includes(e.kind)) key.push({ date: s, ...e });
   }
   return (
     <section className={`pc-page pc-month pc-rows-${rows}`} style={toneVars(m)} aria-label={`${MONTHS[m - 1]} ${y}`}>
@@ -203,11 +220,12 @@ export function MonthPage({ data, month, markToday = false }) {
             if (!d) return <div key={`x${i}`} className="pc-day is-out" />;
             const s = iso(y, m, d);
             const day = data.days[s] || {};
-            const list = entriesOf(day);
+            const list = filledOf(day);
             const wkend = i % 7 >= 5;
-            const shown = list.slice(0, 3);
+            const full = list.length > 2 || (list.length === 2 && list.some((e) => (e.label || "").length > 24)); // smaller, a line each, so that five fit
+            const shown = list.slice(0, rows > 5 ? 4 : 5);
             return (
-              <div key={s} className={`pc-day ${wkend ? "is-wkend" : ""} ${day.holiday ? "is-holday" : ""} ${markToday && s === data.today ? "is-today" : ""}`} role="cell">
+              <div key={s} className={`pc-day ${wkend ? "is-wkend" : ""} ${day.holiday ? "is-holday" : ""} ${markToday && s === data.today ? "is-today" : ""} ${full ? "is-full" : ""}`} role="cell">
                 <span className="pc-day__top">
                   <b className="pc-day__n">{d}</b>
                   {day.holiday ? <small className="pc-day__tag">Closed</small> : markToday && s === data.today ? <small className="pc-day__today">Today</small> : null}
@@ -218,7 +236,7 @@ export function MonthPage({ data, month, markToday = false }) {
                       <i aria-hidden="true" />
                       <span>
                         {/* in the grid, the session before a holiday is named short: the holiday itself sits on its own day */}
-                        {e.kind === "pre-holiday" ? "Before holiday" : e.kind === "month-end" ? "Month-end" : e.label}
+                        {e.kind === "pre-holiday" ? "Before holiday" : e.kind === "month-end" ? "Month-end" : full ? inOne(e.label) : e.label}
                         {e.scheduled ? " ◦" : ""}
                       </span>
                     </li>
