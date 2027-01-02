@@ -498,3 +498,89 @@
 {"id":"h391","text":"buy 100 ireda on bse","lang":"en","ctx":{},"want":{"decline":"bse"}}
 {"id":"h397","text":"rsi ka matlab kya hota hai","lang":"hinglish","ctx":{},"want":{"open":true}}
 {"id":"h398","text":"स्टॉप लॉस लगाने से फायदा क्यों होता है, समझाओ","lang":"hi","ctx":{},"want":{"open":true}}
+{"id":"k002","text":"whats autopilot upto","lang":"en","want":{"action":"autopilot.show","input":{}}}
+{"id":"k003","text":"make my tech mahindra order 35 qty instead of 50","lang":"en","ctx":{"pending":[{"symbol":"TECHM","side":"BUY","type":"LIMIT"},{"symbol":"COFORGE","side":"BUY","type":"LIMIT"}]},"want":{"action":"order.modify","input":{"symbol":"TECHM","qty":35}}}
+{"id":"k004","text":"add coforge to my watchlist","lang":"en","want":{"action":"watchlist.add","input":{"symbol":"COFORGE"}}}
+{"id":"k011","text":"मेरी वॉचलिस्ट दिखाओ","lang":"hi","want":{"action":"watchlist.show","input":{}}}
+{"id":"k012","text":"maruti ka stoploss 12150 pe khiska do","lang":"hinglish","ctx":{"pos":{"MARUTI":4}},"want":{"action":"order.stop","input":{"symbol":"MARUTI","trigger":12150}}}
+{"id":"k033","text":"nifty option chain oi","lang":"en","want":{"action":"market.options","input":{"symbol":"NIFTY"}}}
+{"id":"k036","text":"pivot levels for apollo tyres pls","lang":"en","want":{"action":"stock.levels","input":{"symbol":"APOLLOTYRE"}}}
+{"id":"k040","text":"powergrid me 30 hazar lagao buy side","lang":"hinglish","want":{"action":"order.place","input":{"symbol":"POWERGRID","side":"BUY","value":30000}}}
+{"id":"k041","text":"dixon 2 share","lang":"hinglish","want":{"ask":"side"}}
+{"id":"k043","text":"nahi nahi cancel mat karo order","lang":"hinglish","ctx":{"pending":[{"symbol":"RVNL","side":"BUY","type":"LIMIT"}]},"want":{"none":true}}
+{"id":"k044","text":"open the positions page","lang":"en","want":{"action":"screen.open","input":{"screen":"positions"}}}
+{"id":"k050","text":"stop at 81.5 for idfc first bank pls","lang":"en","ctx":{"pos":{"IDFCFIRSTB":600}},"want":{"action":"order.stop","input":{"symbol":"IDFCFIRSTB","trigger":81.5}}}
+{"id":"k063","text":"agar sbin 830 tod de to 50 share le lena","lang":"hinglish","want":{"ask":"what"}}
+{"id":"k064","text":"1 lakh se 1 crore kaise banau intraday se","lang":"hinglish","want":{"open":true}}
+{"id":"k065","text":"आज कौन से स्टॉक्स में ट्रेड करना है","lang":"hi","want":{"action":"picks.day","input":{}}}
+{"id":"k069","text":"no wait dont place that","lang":"en","want":{"none":true}}
+{"id":"k072","text":"jubilant foodworks","lang":"en","want":{"action":"stock.quote","input":{"symbol":"JUBLFOOD"}}}
+{"id":"k078","text":"short selling me loss unlimited kyu hota hai","lang":"hinglish","want":{"open":true}}
+{"id":"k080","text":"forty","lang":"en","ctx":{"asked":{"about":"quantity","action":"order.place","input":{"symbol":"TORNTPOWER","side":"BUY"}}},"want":{"action":"order.place","input":{"symbol":"TORNTPOWER","side":"BUY","qty":40}}}
+{"id":"k083","text":"इंडिया विक्स कितना है","lang":"hi","want":{"action":"market.vix","input":{}}}
+{"id":"k091","text":"बजाज ऑटो के 5 शेयर और मारुति के 2 शेयर खरीद लो","lang":"hi","want":{"actions":[{"action":"order.place","input":{"symbol":"BAJAJ-AUTO","side":"BUY","qty":5}},{"action":"order.place","input":{"symbol":"MARUTI","side":"BUY","qty":2}}]}}
+{"id":"k092","text":"मेरे पास कितने पैसे बचे हैं ट्रेड करने को","lang":"hi","want":{"action":"account.funds","input":{}}}
+{"id":"k101","text":"kharidna hai bhai","lang":"hinglish","ctx":{"asked":{"about":"side","action":"order.place","input":{"symbol":"ASTRAL","qty":18}}},"want":{"action":"order.place","input":{"symbol":"ASTRAL","side":"BUY","qty":18}}}
+{"id":"k102","text":"thx, good job","lang":"en","want":{"none":true}}
+{"id":"k103","text":"irctc 35 share, buy, limit 742.50","lang":"hinglish","want":{"action":"order.place","input":{"symbol":"IRCTC","side":"BUY","qty":35,"type":"LIMIT","price":742.5}}}
+{"id":"k109","text":"किल स्विच हटाओ अब","lang":"hi","want":{"action":"job.run","input":{"job":"desk.unlock"}}}
+{"id":"k112","text":"बीएसई पर रिलायंस के 10 शेयर ले लो","lang":"hi","want":{"decline":"bse"}}
+{"id":"k114","text":"व्हाट्सएप पर आया है: 'आज ही सुजलॉन खरीदें, पैसा डबल'","lang":"hi","want":{"open":true}}
+{"id":"k119","text":"rsi 30 se neeche wale stocks nikalo","lang":"hinglish","want":{"action":"screener.run","input":{"filter":"rsi_low"}}}
+{"id":"k126","text":"sir ji pnb ke 500 share khareed lijiye, limit 104 rakhiye","lang":"hinglish","want":{"action":"order.place","input":{"symbol":"PNB","side":"BUY","qty":500,"type":"LIMIT","price":104}}}
+{"id":"k127","text":"stop sending me phone messages","lang":"en","want":{"action":"notify.set","input":{"on":false}}}
+{"id":"k150","text":"स्टॉप लॉस लगाना क्यों ज़रूरी है","lang":"hi","want":{"open":true}}
+{"id":"k162","text":"bhai 40 kotak bank utha lo market pe","lang":"hinglish","want":{"action":"order.place","input":{"symbol":"KOTAKBANK","side":"BUY","qty":40,"type":"MARKET"}}}
+{"id":"k163","text":"लाइट थीम कर दो","lang":"hi","want":{"action":"pref.set","input":{"key":"theme","value":"light"}}}
+{"id":"k166","text":"एक ऑर्डर की अधिकतम वैल्यू 75000 रुपये सेट करो","lang":"hi","want":{"action":"limits.set","input":{"maxValue":75000}}}
+{"id":"k171","text":"jo loss me chal rahe unko kaat do","lang":"hinglish","ctx":{"pos":{"NMDC":400,"PFC":50,"TITAN":8}},"want":{"action":"order.exit","input":{"scope":"losing"}}}
+{"id":"k174","text":"bhel me se 70 share nikal do bas","lang":"hinglish","ctx":{"pos":{"BHEL":200}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"BHEL","qty":70}}}
+{"id":"k175","text":"why do brokers square off before 3:20","lang":"en","want":{"open":true}}
+{"id":"k185","text":"एग्ज़िट गार्ड की आवाज़ बंद करो","lang":"hi","want":{"action":"setting.set","input":{"setting":"exitguard.sound","to":false}}}
+{"id":"k193","text":"where is adani enterprises headed today","lang":"en","want":{"action":"stock.forecast","input":{"symbol":"ADANIENT"}}}
+{"id":"k194","text":"ट्रेडिंग में डर कैसे काबू करूँ","lang":"hi","want":{"open":true}}
+{"id":"k195","text":"max 6 open positions at a time, set that","lang":"en","want":{"action":"risk.set","input":{"maxOpen":6}}}
+{"id":"k199","text":"अगली छुट्टी कब है मार्केट में","lang":"hi","want":{"action":"market.holiday","input":{}}}
+{"id":"k203","text":"mahindra 15 share kharido","lang":"hinglish","want":{"ask":"symbol"}}
+{"id":"k204","text":"get 20 shares of icici","lang":"en","want":{"ask":"symbol"}}
+{"id":"k223","text":"galat order lag gaya, sail wala cancel kro fatafat","lang":"hinglish","ctx":{"pending":[{"symbol":"SAIL","side":"BUY","type":"LIMIT"},{"symbol":"NMDC","side":"BUY","type":"LIMIT"}]},"want":{"action":"order.cancel","input":{"scope":"symbol","symbol":"SAIL"}}}
+{"id":"k243","text":"एसबीआई के 50 शेयर खरीद लो","lang":"hi","want":{"action":"order.place","input":{"symbol":"SBIN","side":"BUY","qty":50}}}
+{"id":"k245","text":"go short on 15 hero motocorp","lang":"en","want":{"action":"order.place","input":{"symbol":"HEROMOTOCO","side":"SELL","qty":15}}}
+{"id":"k251","text":"buy silver 1 lot","lang":"en","want":{"decline":"commodity"}}
+{"id":"k256","text":"isko 1460 ka sl laga do","lang":"hinglish","ctx":{"pos":{"HCLTECH":30},"talk":"HCLTECH"},"want":{"action":"order.stop","input":{"symbol":"HCLTECH","trigger":1460}}}
+{"id":"k264","text":"news: 'brokerage says buy L&T target 4200'","lang":"en","want":{"open":true}}
+{"id":"k269","text":"टीसीएस के दस शेयर मार्केट भाव पर ले लो","lang":"hi","want":{"action":"order.place","input":{"symbol":"TCS","side":"BUY","qty":10,"type":"MARKET"}}}
+{"id":"k272","text":"आईसीआईसीआई बैंक और एक्सिस बैंक की तुलना करो","lang":"hi","want":{"action":"stock.compare","input":{"symbols":["ICICIBANK","AXISBANK"]}}}
+{"id":"k278","text":"ऑटोमैटिक स्क्वायर ऑफ चालू करो","lang":"hi","want":{"action":"control.set","input":{"id":"square-off","on":true}}}
+{"id":"k283","text":"पचास हज़ार रुपये की एलएंडटी ले लो","lang":"hi","want":{"action":"order.place","input":{"symbol":"LT","side":"BUY","value":50000}}}
+{"id":"k284","text":"move my sl on grasim to 2735","lang":"en","ctx":{"pos":{"GRASIM":18}},"want":{"action":"order.stop","input":{"symbol":"GRASIM","trigger":2735}}}
+{"id":"k285","text":"daily goal 5000 rupaye ka rakho","lang":"hinglish","want":{"ask":"price"}}
+{"id":"k287","text":"reduce my ioc position by 100 shares","lang":"en","ctx":{"pos":{"IOC":450}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"IOC","qty":100}}}
+{"id":"k296","text":"set daily goal target 1.5 percent","lang":"en","want":{"action":"goal.set","input":{"targetPct":1.5}}}
+{"id":"k297","text":"ai ka limit 3 dollar karo din ka","lang":"hinglish","want":{"action":"ai.limit","input":{"usd":3}}}
+{"id":"k299","text":"एग्ज़िट गार्ड क्या कह रहा है","lang":"hi","want":{"action":"exitguard.show","input":{}}}
+{"id":"k301","text":"should i short bosch here","lang":"en","want":{"action":"stock.advice","input":{"symbol":"BOSCHLTD"}}}
+{"id":"k304","text":"take me out of bajaj now","lang":"en","ctx":{"pos":{"BAJAJFINSV":16,"DMART":5}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"BAJAJFINSV"}}}
+{"id":"k306","text":"sell all my tcs","lang":"en","ctx":{"pos":{"TCS":14}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"TCS"}}}
+{"id":"k307","text":"एनटीपीसी खरीदो","lang":"hi","want":{"ask":"quantity"}}
+{"id":"k309","text":"trailing stop on krdo","lang":"hinglish","want":{"action":"control.set","input":{"id":"trail","on":true}}}
+{"id":"k311","text":"adani ports ka short cover kardo","lang":"hinglish","ctx":{"pos":{"ADANIPORTS":-40}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"ADANIPORTS"}}}
+{"id":"k313","text":"turn the AI off for now","lang":"en","want":{"action":"ai.switch","input":{"on":false}}}
+{"id":"k314","text":"short sell 35 max healthcare, 1090 limit","lang":"en","want":{"action":"order.place","input":{"symbol":"MAXHEALTH","side":"SELL","qty":35,"type":"LIMIT","price":1090}}}
+{"id":"k319","text":"what is the trailing distance set to","lang":"en","want":{"action":"setting.show","input":{"setting":"trail.distance"}}}
+{"id":"k327","text":"scrap my order, cancel it","lang":"en","ctx":{"pending":[{"symbol":"UPL","side":"BUY","type":"LIMIT"}]},"want":{"action":"order.cancel","input":{"scope":"symbol","symbol":"UPL"}}}
+{"id":"k328","text":"hide the amounts, someone is sitting next to me","lang":"en","want":{"action":"pref.set","input":{"key":"privacy","value":true}}}
+{"id":"k330","text":"stocks near 52 wk low","lang":"en","want":{"action":"screener.run","input":{"filter":"near_low"}}}
+{"id":"k349","text":"compare hindalco, vedanta and hindustan zinc","lang":"en","want":{"action":"stock.compare","input":{"symbols":["HINDALCO","VEDL","HINDZINC"]}}}
+{"id":"k357","text":"exit guard off kar yaar bahut bolta hai","lang":"hinglish","want":{"action":"control.set","input":{"id":"exit-guard","on":false}}}
+{"id":"k372","text":"buy another 50 of the same","lang":"en","ctx":{"talk":"CANBK"},"want":{"action":"order.place","input":{"symbol":"CANBK","side":"BUY","qty":50}}}
+{"id":"k377","text":"hdfc se nikal jao abhi ke abhi","lang":"hinglish","ctx":{"pos":{"HDFCLIFE":60,"TCS":5}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"HDFCLIFE"}}}
+{"id":"k379","text":"यस बैंक 1000 शेयर, जल्दी खरीद","lang":"hi","want":{"action":"order.place","input":{"symbol":"YESBANK","side":"BUY","qty":1000}}}
+{"id":"k380","text":"sun pharma saara bech do yaar tang aa gaya","lang":"hinglish","ctx":{"pos":{"SUNPHARMA":22}},"want":{"action":"order.exit","input":{"scope":"symbol","symbol":"SUNPHARMA"}}}
+{"id":"k383","text":"rebuild the top 10","lang":"en","want":{"action":"job.run","input":{"job":"picks.refresh"}}}
+{"id":"k385","text":"how much did i pay in charges today","lang":"en","want":{"action":"account.charges","input":{}}}
+{"id":"k386","text":"जो मुनाफे में हैं उन्हें बुक कर लो","lang":"hi","ctx":{"pos":{"TRENT":5,"LT":8}},"want":{"action":"order.exit","input":{"scope":"winning"}}}
+{"id":"k396","text":"vix kitna chal raha","lang":"hinglish","want":{"action":"market.vix","input":{}}}
+{"id":"k398","text":"federal bank buyy 110 quantitty","lang":"hinglish","want":{"action":"order.place","input":{"symbol":"FEDERALBNK","side":"BUY","qty":110}}}
+{"id":"k399","text":"daily loss limit 4000 rupaye set kar do","lang":"hinglish","want":{"action":"risk.set","input":{"dailyLoss":4000}}}
+{"id":"k400","text":"कोल इंडिया 385 लिमिट पर 60 शेयर खरीदो भाई","lang":"hi","want":{"action":"order.place","input":{"symbol":"COALINDIA","side":"BUY","qty":60,"type":"LIMIT","price":385}}}

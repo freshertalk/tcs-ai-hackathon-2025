@@ -100,6 +100,12 @@ const JOBS = [
   { id: "warm.run", label: "Warm up the screens", names: "warm up,warm up the desk,warm up now,warmup karo", post: "warmup/run" },
   { id: "day.skip", label: "Leave today's square-off to me", names: "skip todays square off,skip square off today,skip the square off today,aaj square off mat karna khud karunga,leave todays square off to me", post: "chattrade/eod/skip", loose: "SKIP" },
   { id: "desk.unlock", label: "Open new positions again after the kill switch", names: "unlock tradeai,unlock the order desk,unlock order desk,remove the kill switch,kill switch hatao,release the kill switch,किल स्विच हटाओ", post: "chattrade/unlock", body: { confirm: "UNLOCK" }, loose: "UNLOCK" },
+  { id: "learn.run", label: "Run the learning now", names: "run the learning,learn now,start learning,run learning now,learning chalao,learning shuru karo,लर्निंग चलाओ", post: "learn/run" },
+  { id: "setups.run", label: "Test the set-ups on the stored days", names: "test the setups,test the set-ups,run the setup test,run the setup lab,setup test chalao", post: "setups/run" },
+  { id: "bench.run", label: "Run the bench of all engines", names: "run the bench,run bench,start the bench,bench chalao,bench run karo", post: "bench/run" },
+  { id: "ten.run", label: "Work out Ten at 8 AM again", names: "refresh ten at 8,run ten at 8,rebuild ten at 8,ten at 8 dobara banao", post: "ten/run" },
+  { id: "paper.reset", label: "Start the practice trades afresh", names: "reset paper trades,reset the paper account,reset practice trades,clear the paper account,paper reset karo", post: "paper/reset", loose: "RESET" },
+  { id: "halt.reset", label: "Open new entries again after the guardian's stop", names: "reset the halt,reset halt,remove the halt,lift the halt,halt hatao,guardian reset karo", post: "trading/risk-guardian/halt/reset", role: "owner", loose: "RESET" },
   { id: "left.cancel", label: "Cancel orders left by closed trades", names: "cancel leftover orders,cancel left over orders,cancel orders of closed trades,leftover orders hatao,bache hue order hatao", post: "trading/risk-guardian/left/cancel" },
 ];
 

@@ -25,7 +25,7 @@ const MORE = {
       if (!y?.days) return not(c);
       const from = ist(c.now);
       const to = ist(c.now + 7 * 86400000);
-      const rows = Object.entries(y.days).filter(([d]) => d >= from && d <= to).flatMap(([d, x]) => [...(x.holiday ? [[named(d), x.holiday]] : []), ...(x.events || []).map((/** @type {Data} */ e) => [named(d), String(e.title || e.name || e.text || e.kind || "")])]).filter((r) => r[1]).slice(0, 12);
+      const rows = Object.entries(y.days).filter(([d]) => d >= from && d <= to).flatMap(([d, x]) => [...(x.holiday ? [[named(d), x.holiday]] : []), ...(x.events || []).map((/** @type {Data} */ e) => [named(d), String(e.label || e.kind || "")])]).filter((r) => r[1]).slice(0, 12);
       return rows.length ? { say: c.t(`${rows.length} in the next seven days:`, `Agle saat din me ${rows.length}:`, `अगले सात दिन में ${rows.length}:`), table: { head: H(c, "Date", "Event"), rows }, href: view("calendar") } : { say: c.t("Nothing is marked for the next seven days.", "Agle saat din ke liye kuchh nahi likha hai.", "अगले सात दिन के लिए कुछ दर्ज नहीं है।"), href: view("calendar") };
     },
   },
@@ -151,7 +151,7 @@ const DO = {
     title: "Start a job now", group: "system", role: "trader", reads: () => [], say: ["Take a backup now", "Refresh the news", "Send a test message"],
     card: (i, c) => {
       const j = /** @type {NonNullable<ReturnType<typeof S.jobOf>>} */ (S.jobOf(i.job));
-      return { title: j.label, rows: [[j.label, "—", c.t("now", "abhi", "अभी")]], ...(j.loose ? { loosens: true, word: j.loose } : {}) };
+      return { title: j.label, rows: [[j.label, "—", c.t("now", "abhi", "अभी")]], ...(j.loose ? { loosens: true, final: true, word: j.loose } : {}) };
     },
     run: (i) => {
       const j = /** @type {NonNullable<ReturnType<typeof S.jobOf>>} */ (S.jobOf(i.job));
