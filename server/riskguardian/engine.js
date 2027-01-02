@@ -33,6 +33,7 @@ const V = require("./venue");
 const PL = require("./plan");
 const { sleep } = require("../heal");
 const { sectorOf } = require("../market/sectors");
+const { recordOf } = require("../market/onelist");
 const { baseOf } = require("../trading/discipline");
 const { closingLegs } = require("../trading/daycharges");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
@@ -72,6 +73,8 @@ function ipRefused(/** @type {string} */ text) {
 }
 const KEEP_TRADES = 2000;
 const PROMOTE_MIN = 40;
+const PROMOTE_DAYS = 20; // 2 Jan 2027: trades of one day share that day's market, so forty of a week were a handful of observations…
+const PROMOTE_T = 2; // …and the difference between the two models must lie beyond chance, judged by whole days
 
 const ENGINE = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapSecs: 1.5, squareOffLeadMin: 5, oversize: "reduce", limitBufferPct: 0.5, optionBufferPct: 5, gttBufferPct: 1, maxOrdersPerSecond: 5, fallbackPct: 2 };
 /** @type {Record<string, number[]>} */ const ENGINE_RANGE = { unprotectedSecs: [2, 60], stuckSecs: [1, 30], minImproveTicks: [1, 50], minImprovePct: [0.01, 1], minGapSecs: [0.5, 60], squareOffLeadMin: [1, 60], limitBufferPct: [0.1, 5], optionBufferPct: [1, 25], gttBufferPct: [0.25, 10], maxOrdersPerSecond: [1, 8], fallbackPct: [0.5, 10] };
@@ -2117,10 +2120,18 @@ class RiskGuardian extends EventEmitter {
       }
       out[name] = { name, label: name === "fixed" ? `Fixed ${FIXED_PCT}% trail` : VARIANTS[name].label, n, net: M.round2(net), capture: cap > 0 ? Math.round((net / cap) * 1000) / 1000 : null, maxDrawdown: M.round2(dd), inUse: name === s.shadow.variant };
     }
-    return { since: since || null, need: PROMOTE_MIN, models: out };
+    return { since: since || null, need: PROMOTE_MIN, needDays: PROMOTE_DAYS, models: out };
   }
 
-  /** A shadow model takes over only when it kept more of the available move AND had the smaller drawdown, over enough trades. */
+  /** What a model made more than the one in use on the same trades, % of each trade's value, and how sure that is over whole days. */
+  _moreThan(/** @type {string} */ name, /** @type {string} */ cur) {
+    const since = this.settings().shadow.since || "";
+    const rows = this.docs.items(TRADES).filter((/** @type {Shape5} */ r) => r.models && name in r.models && cur in r.models && (!since || r.exitAt >= since) && r.entry * r.qty > 0);
+    const net = (/** @type {Shape5} */ r, /** @type {string} */ m) => /** @type {Record<string, { net: number }>} */ (/** @type {unknown} */ (r.models))[m].net;
+    return recordOf(rows.map((/** @type {Shape5} */ r) => ({ date: r.day, side: r.side, net: ((net(r, name) - net(r, cur)) / (r.entry * r.qty)) * 100 })), "%");
+  }
+
+  /** A shadow model takes over only when it kept more of the available move AND had the smaller drawdown, over enough trades and days, beyond chance. */
   _maybePromote() {
     const s = this.settings();
     if (!s.shadow.on || !s.shadow.autoPromote) return;
@@ -2131,6 +2142,8 @@ class RiskGuardian extends EventEmitter {
       if (name === s.shadow.variant) continue;
       const c = m[name];
       if (c.n < PROMOTE_MIN || cur.n < PROMOTE_MIN || c.capture === null || cur.capture === null) continue;
+      const more = this._moreThan(name, s.shadow.variant);
+      if (more.days < PROMOTE_DAYS || !(Number(more.t) >= PROMOTE_T)) continue;
       if (c.capture > cur.capture && c.maxDrawdown < cur.maxDrawdown && c.net > cur.net && (!best || c.capture > Number(m[best].capture))) best = name;
     }
     if (!best) return;

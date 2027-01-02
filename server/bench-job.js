@@ -9,7 +9,7 @@
 //          expiry dates), each stock's bars, the kept forecasts, "go". Back over the IPC channel: progress, log lines, the records
 //          to write, "done". The very same Bench runs there on these, so the record is the same as from a run inside the server.
 //   TOUCHES nothing itself: it opens no database and no file, and asks nobody anything. The server writes the records it sends, and
-//          only the three the bench keeps. An AI question about the grade is put by the server afterwards, as before.
+//          only the four the bench keeps. An AI question about the grade is put by the server afterwards, as before.
 //   ENDS   with the server: when the channel closes (a deploy, a restart), so does it (apart.js, which runs the process).
 
 const { runBeside, serve, barsPart, HandedStore } = require("./apart");
@@ -20,6 +20,7 @@ const SB = require("./shotbench");
 const LAB = require("./gradelab");
 
 const DOC = "market/bench.json"; // bench.js DOC (that file does not load this one)
+const DAYS = "market/forecast-days.json"; // bench.js DAYS
 const SLIP = "trading/slippage.json";
 const HEAP_MB = 2048;
 const JOB_MS = 45 * 60000;
@@ -40,7 +41,7 @@ async function* parts(/** @type {Bench2} */ bench, /** @type {Shape | null} */ h
   /** @type {Record<string, unknown>} */ const docs = {};
   const m = bench.members;
   if (m) await m.refresh().catch((err) => bench.log.error(`[bench] the stocks of past months: ${err.message}`));
-  for (const name of [DOC, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
+  for (const name of [DOC, DAYS, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
   yield { k: "start", at: bench.now(), trigger: /** @type {Job} */ (bench.job).trigger, held: bench.heldAt || "", where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
   if (h) for (const s of uni) yield barsPart(h, s);
   /** @type {Set<string>} */ const have = new Set();
@@ -77,6 +78,7 @@ async function runApart(/** @type {Bench2} */ bench, /** @type {Shape} */ h, /**
       rec = v;
       bench.docs.write(DOC, v);
     },
+    [DAYS]: (/** @type {Shape2} */ v) => void bench.docs.write(DAYS, v),
     [SB.DOC]: (/** @type {Shape3} */ v) => {
       bench.docs.write(SB.DOC, v);
       if (typeof bench.onShots === "function") bench.onShots(v);

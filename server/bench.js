@@ -45,6 +45,7 @@ const { levelled } = require("./robot/rescale");
 const { costOf } = require("./setuplab");
 const SB = require("./shotbench");
 
+const DAYS = "market/forecast-days.json"; // each forecast's sums of a day, kept when its calls are deleted (market/forecastbench.js keepDays)
 const DOC = "market/bench.json";
 const IST = 5.5 * 3600 * 1000;
 const { istDate } = require("./figures");
@@ -451,6 +452,7 @@ class Bench {
     /** @type {Job} */ (this.job).current = "the forecasts";
     await pause();
     const kept = FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : []));
+    this.docs.write(DAYS, FB.keepDays(this.docs.read(DAYS, null), kept));
     const forecasts = FB.report(kept, { groups });
     const usualPct = usual.length ? usual.sort((a, b) => a - b)[Math.floor(usual.length / 2)] : null;
     const accuracy = ACC.report(acAcc, ACC.FORECASTS.map((id) => ACC.forecastOf(id, (FB.ENGINES.find((e) => e.id === id) || { name: id }).name, kept[id], usualPct)), usualPct);

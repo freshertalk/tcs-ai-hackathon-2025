@@ -2647,7 +2647,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   const champions = new (require("./champions").Champions)({ docs: store.docs, now: opts.now });
   champions.started(require("./build-mark").buildMark());
   daypicks.holdOf = () => require("./market/accuracy").holdOf(bench.view().accuracy, "daypicks");
-  const trustNow = () => trustBoard({ call: () => (/** @type {Trusted} */ (market).callTrust && /** @type {Trusted} */ (market).callTrust?.()) || CALL_RECORD, bench: () => bench.view(), daypicks: () => daypicks.record(), ten: () => morningTen.measured(), autopilot: () => autopilot.record() });
+  const trustNow = () => trustBoard({ call: () => (/** @type {Trusted} */ (market).callTrust && /** @type {Trusted} */ (market).callTrust?.()) || CALL_RECORD, bench: () => bench.view(), daypicks: () => daypicks.sides(), ten: () => morningTen.measured(), autopilot: () => autopilot.record() });
   app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => {
     if (req.query.part === "trust") return { trust: trustNow() };
     const view = bench.view();

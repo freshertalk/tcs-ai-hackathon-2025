@@ -55,3 +55,8 @@
 29. **A late price packet is refused for three seconds only,** and never when the held stamp is more than a minute from this server's clock. Live
     prices guard open positions: an old price for a moment does less harm than none.
 30. **The record's version went to 2, not the bench's,** so the year's figures stay on the page until the new ones are made.
+31. **New information: dated public files only.** What the exchange publishes without a login is read, slowly and outside the owner's hours. NSE's filing
+    history answers only a browser with a session, so it is left alone.
+32. **New information is of the evening before,** never of the day that is traded, and what paid goes on paper first.
+33. **Sums outlive the calls.** The calls themselves are not kept longer (they sit in memory); a day's sums are some 150 bytes a forecast.
+34. **The stricter rule for the trail model needs no flag and no shadow:** it can only keep the model in use where the old rule would have changed it.

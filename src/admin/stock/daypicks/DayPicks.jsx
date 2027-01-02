@@ -170,7 +170,7 @@ function PickCard({ x, live, onOpen, hold = null }) {
       </dl>
       {p.wall && (
         <p className="sd-wall">
-          Strong level before the target: {price(p.wall.price)} ({p.wall.names.join(", ")})
+          Several levels before the target: {price(p.wall.price)} ({p.wall.names.join(", ")})
         </p>
       )}
 

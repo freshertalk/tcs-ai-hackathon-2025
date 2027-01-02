@@ -217,3 +217,34 @@ test("1 Jan 2027: the band's share inside is counted by kind of stock; a group i
   assert.deepEqual([many("S0")[1].id, many("S4")[1].id, many("S8")[1].id], ["Least traded third", "Middle third", "Most traded third"]);
   assert.deepEqual(many("UNKNOWN").map((g) => g.kind), ["sector"]);
 });
+
+test("a day's sums outlive its calls, so that a forecast kept for ten days can still be judged on twenty sessions", () => {
+  const D = dates(45);
+  const call = (/** @type {string} */ date, /** @type {number} */ i) => /** @type {any} */ ({ date, symbol: `S${i}`, lean: "up", pUp: 0.57, movePct: i < 12 + (D.indexOf(date) % 5) ? 0.31 : -0.27, predPct: 0.1, inBand: i % 4 > 0 });
+  const of = (/** @type {string[]} */ days) => {
+    const acc = FB.newAcc();
+    for (const d of days) for (let i = 0; i < 20; i += 1) FB.addCall(acc, call(d, i));
+    return { "best:15": acc };
+  };
+  let kept = null;
+  let last;
+  for (let i = 6; i < D.length; i += 5) kept = JSON.parse(JSON.stringify(FB.keepDays(kept, (last = of(D.slice(Math.max(0, i - 6), i + 1)))))); // seven sessions of calls each evening
+  const all = of(D.slice(0, 42));
+  const short = of(D.slice(35, 42));
+  assert.equal(FB.judge(short["best:15"]).verdict, "not proven", "seven sessions can never say anything");
+  const joined = { "best:15": of(D.slice(35, 42))["best:15"] };
+  FB.keepDays(kept, joined);
+  const { stocks: _a, ...x } = FB.judge(joined["best:15"], { cut: D[29] });
+  const { stocks: _b, ...y } = FB.judge(all["best:15"], { cut: D[29] });
+  assert.deepEqual(x, y, "the same judgement as from every call");
+  assert.equal(x.verdict, "beats a coin");
+  // a day whose calls are still there is counted from them; one with fewer of them left is not
+  const part = of(D.slice(0, 2));
+  part["best:15"].days.get(D[0]).n = 25;
+  part["best:15"].days.get(D[1]).n = 3;
+  const next = FB.keepDays(kept, part).engines["best:15"];
+  assert.deepEqual([next[D[0]][0], next[D[1]][0]], [25, 20]);
+  // other definitions, a broken row: left out, nothing thrown
+  assert.deepEqual(Object.keys(FB.keepDays(/** @type {any} */ ({ version: 1, engines: { old: { [D[0]]: [1] } } }), {}).engines), []);
+  assert.deepEqual(FB.keepDays({ version: FB.RULES.version, engines: { old: { [D[0]]: [1, 2] } } }, {}).engines.old, {});
+});

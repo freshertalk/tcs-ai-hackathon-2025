@@ -54,7 +54,7 @@ test("first sight: breadth, counts, the record; each pick with its live price, p
   expect(within(card).getAllByText("₹512.00")).toHaveLength(2); // the live tick (header and the level ladder), not the scan price
   expect(within(card).getByText("▲ up 61%")).toBeTruthy();
   expect(within(card).getByText("▼ down 60%")).toBeTruthy();
-  expect(within(card).getByText(/Strong level before the target/)).toBeTruthy();
+  expect(within(card).getByText(/Several levels before the target/)).toBeTruthy();
   expect(within(card).getByText(/Past calls on ALPHA: 3, 2 won/)).toBeTruthy();
   expect(within(card).getByText(/Called 10:05 · open \+1.75R/)).toBeTruthy(); // (512 − 505) ÷ 4
   expect(within(card).getByText(/such calls: 54% made money/)).toBeTruthy(); // the model is not proven, so the measured past is shown

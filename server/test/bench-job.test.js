@@ -102,7 +102,7 @@ test("the bench in its own process: the same three records as inside the server,
     const mine = await here.b.run({ trigger: "test" });
     assert.equal(rec.available === undefined && rec.stocks, 3);
     assert.equal(plain(rec), plain(mine), "the same record");
-    for (const name of [DOC, SHOTS, LAB_DOC]) {
+    for (const name of [DOC, "market/forecast-days.json", SHOTS, LAB_DOC]) {
       assert.ok(there.docs.read(name, null), `${name} was written`);
       assert.equal(plain(there.docs.read(name, null)), plain(here.docs.read(name, null)), name);
     }

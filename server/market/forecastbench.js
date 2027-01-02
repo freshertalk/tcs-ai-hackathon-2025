@@ -455,6 +455,36 @@ function collect(/** @type {(name: string) => object[]} */ items) {
   return accs;
 }
 
+const DAY_KEYS = /** @type {Exclude<keyof ReturnType<typeof emptyDay>, "bins">[]} */ (["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq", "net", "paid"]);
+const DAYS_KEPT = 500;
+const r6 = (/** @type {number} */ x) => Math.round(x * 1e6) / 1e6;
+
+/**
+ * 2 Jan 2027: a day's sums kept for good. The calls themselves are deleted after 10 to 45 days, so a forecast could never reach the 20
+ * sessions a verdict asks for, nor the 40 that `drift` (market/accuracy.js) asks for. A call is not kept longer: only each engine's sums of
+ * a day are, and a day is taken from the record only where the calls of it are gone. Sums made by other definitions are left out.
+ * @param kept the saved record or null   @param accs what collect() returned; the older days are added to it
+ * @returns the record to save
+ */
+function keepDays(/** @type {DaysDoc | null} */ kept, /** @type {CollectOut} */ accs) {
+  const same = kept && kept.version === RULES.version && kept.engines ? kept.engines : {};
+  /** @type {DaysDoc} */ const doc = { version: RULES.version, engines: {} };
+  for (const id of new Set([...Object.keys(same), ...Object.keys(accs)])) {
+    const acc = accs[id] || (accs[id] = newAcc());
+    for (const [date, row] of Object.entries(same[id] || {})) {
+      const now = acc.days.get(date);
+      if (!Array.isArray(row) || row.length !== DAY_KEYS.length + 2 * BINS.length || (now && now.n >= row[0])) continue;
+      const d = emptyDay();
+      DAY_KEYS.forEach((k, i) => void (d[k] = row[i]));
+      d.bins = BINS.map((_, i) => [row[DAY_KEYS.length + 2 * i], row[DAY_KEYS.length + 2 * i + 1]]);
+      acc.days.set(date, d);
+    }
+    const dates = [...acc.days.keys()].sort().slice(-DAYS_KEPT);
+    doc.engines[id] = Object.fromEntries(dates.map((date) => [date, [...DAY_KEYS.map((k) => r6(acc.days.get(date)[k])), ...acc.days.get(date).bins.flat()]]));
+  }
+  return doc;
+}
+
 function report(/** @type {CollectOut} */ accs, /** @type {{ groups?: ((symbol: string) => { kind: string, id: string }[]) | null }} */ { groups = null } = {}) {
   /** @type {Set<string>} */ const dates = new Set();
   for (const a of Object.values(accs)) for (const d of a.days.keys()) dates.add(d);
@@ -467,7 +497,7 @@ function report(/** @type {CollectOut} */ accs, /** @type {{ groups?: ((symbol: 
   return { version: RULES.version, rules: { ...RULES }, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
 }
 
-module.exports = { RULES, FLAT_PCT, BINS, BAND_BY, bandBy, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
+module.exports = { RULES, keepDays, FLAT_PCT, BINS, BAND_BY, bandBy, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */
@@ -485,3 +515,4 @@ module.exports = { RULES, FLAT_PCT, BINS, BAND_BY, bandBy, ENGINES, SOURCES, wil
 /** @typedef {NonNullable<ReturnType<typeof collect>>} CollectOut */
 /** @typedef {{ n: number, sessions: number, leaning: number, leaningPct: number, flat: number, judged: number, hitPct: number | null, hitRange: (number | null)[], t: number | null, netPct: number | null, netT: number | null, paidPct: number | null, brier: number | null, brierSkill: number | null, brierN: number, bandN: number, bandPct: number | null, errN: number, maePct: number | null, rmsePct: number | null, rwMaePct: number | null, rwRmsePct: number | null, rmseSkill: number | null, calibration: CalibrationRow[] }} CoreResult */
 /** @typedef {{ from: number, to: number, n: number, hitPct: number | null }} CalibrationRow */
+/** @typedef {{ version: number, engines: Record<string, Record<string, number[]>> }} DaysDoc */

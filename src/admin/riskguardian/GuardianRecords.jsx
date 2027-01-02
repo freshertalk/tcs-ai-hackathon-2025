@@ -216,7 +216,7 @@ export function GuardianRecord() {
     <div className="gdn-rec">
       <h3 className="gdn__sub">Trail models on your own trades</h3>
       <p className="gdn-hint">
-        Beside the trail in use, a tighter and a wider one and a plain fixed 0.5% trail are run on paper against every trade you take. A shadow model takes over by itself only after {d.models.need} trades each, and only when it kept more of the available move, had the smaller drawdown and the higher net result.
+        Beside the trail in use, a tighter and a wider one and a plain fixed 0.5% trail are run on paper against every trade you take. A shadow model takes over by itself only after {d.models.need} trades each over {d.models.needDays || 20} days, and only when it kept more of the available move, had the smaller drawdown and a higher net result by more than chance.
         {d.models.since ? ` Counted since ${dayWord(d.models.since)}.` : ""}
       </p>
       {models.every((m) => !m.n) ? (

@@ -257,6 +257,12 @@ test("the service: morning history, the minute tape, the scan's list with plans 
   svc._settled = () => weekdays(16, "2026-11-28").flatMap((date, i) => Array.from({ length: 6 }, (_, k) => ({ id: `${date}${k}`, date, symbol: "OLD", side: k < 4 ? 1 : -1, score: 80, outcome: { result: "stop", netR: k < 4 ? -0.4 - (i % 3) * 0.1 : i % 2 ? 0.6 : -0.5, win: false } })));
   const w = svc.view();
   assert.deepEqual([w.record.longs.word, w.record.longs.days, w.record.longs.n], ["loses", 16, 64]);
+  // 2 Jan 2027: a side with a call on four days in five is judged on all its sessions; the last twenty hold sixteen of them
+  const kept = svc._settled;
+  svc._settled = () => weekdays(40, "2026-10-26").flatMap((date, i) => (i % 5 ? [{ id: `L${date}`, date, symbol: "OLD", side: 1, score: 80, outcome: { result: "stop", netR: -0.4 - (i % 3) * 0.1 } }] : [{ id: `S${date}`, date, symbol: "OLD", side: -1, score: 80, outcome: { result: "stop", netR: 0.2 } }]));
+  assert.equal(svc.record().longs.days, 16);
+  assert.deepEqual([svc.sides().long.days, svc.sides().long.proof, svc.sides().short.proof], [32, "losing", "not proven"]);
+  svc._settled = kept;
   assert.deepEqual(w.snap.list.map((/** @type {{ side: any; watch: any; rank: any; }} */ x) => [x.side, x.watch, x.rank]), w.snap.list.map((/** @type {{ side: string; }} */ x, /** @type {number} */ i) => [i < w.snap.list.filter((/** @type {{ side: string; }} */ y) => y.side === "short").length ? "short" : "long", x.side === "long", i + 1]));
   assert.ok(svc.brief().picks.find((/** @type {{ symbol: string; }} */ x) => x.symbol === "ALPHA").watchOnly);
   assert.equal("watchOnly" in svc.brief().picks.find((/** @type {{ symbol: string; }} */ x) => x.symbol === "BETA"), false);

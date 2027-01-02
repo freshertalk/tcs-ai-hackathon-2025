@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { Champions, MODELS, KEEP } = require("../champions");
+const { Champions, MODELS, KEEP, MONTHLY } = require("../champions");
 const { FileDocs } = require("../docs");
 
 test("each changed model is copied once, the last five are kept, and the copy is the model itself", () => {
@@ -45,4 +45,18 @@ test("which version of the code made a call: written at a start with a new versi
   assert.equal(c.rulesAt(now - 1), "aaaaaaaaaa");
   assert.equal(c.rulesAt(now), "bbbbbbbbbb");
   assert.equal(c.rulesAt(Date.parse("2027-01-04T02:00:00Z")), "");
+});
+
+test("one version a month is kept beside the last five, the last three of them", () => {
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-month-")));
+  let now = Date.parse("2027-01-04T12:00:00Z");
+  const c = new Champions({ docs, now: () => now });
+  for (let i = 0; i < 120; i += 1) {
+    docs.write(MODELS.bestcast[1], { W: [i] });
+    c.keep();
+    now += 86400000;
+  }
+  const old = Array.from({ length: MONTHLY }, (_, i) => docs.read(`champions/bestcast-month-${i}.json`, null).model.W[0]).sort((a, b) => a - b);
+  assert.deepEqual(old, [56, 84, 112]);
+  assert.equal(docs.read(`champions/bestcast-month-${MONTHLY}.json`, null), null);
 });

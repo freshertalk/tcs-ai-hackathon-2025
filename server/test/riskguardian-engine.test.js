@@ -956,7 +956,7 @@ test("the screens' figures: entry, stop, stage, rupees at risk and locked, the d
   assert.equal(typeof st.presets.conservative.label, "string");
   const rec = (await s.request("GET", `${s.RG}/record`, { cookie: s.admin })).json;
   assert.equal(rec.total, 0);
-  assert.equal(rec.models.need, 40);
+  assert.deepEqual([rec.models.need, rec.models.needDays], [40, 20]);
   const cal = (await s.request("GET", `${s.RG}/calibration`, { cookie: s.admin })).json;
   assert.equal(cal.report.stocks, 0);
   assert.equal(cal.status.running, false);
@@ -1011,4 +1011,27 @@ test("Live: Zerodha's static-IP refusal of the stop is explained — protect it 
   assert.match(a.title, /server address not allowed/);
   assert.match(a.text, /IP whitelist/);
   assert.match(a.text, /Protect this position in Kite yourself/);
+});
+
+test("a shadow trail takes over only on forty trades over twenty days, and only when its lead is beyond chance", () => {
+  const run = (/** @type {number} */ days, /** @type {number} */ each, /** @type {(d: number, k: number) => number} */ lead) => {
+    const rows = Array.from({ length: days * each }, (_, i) => {
+      const d = Math.floor(i / each);
+      const day = new Date(Date.UTC(2026, 9, 1 + d)).toISOString().slice(0, 10);
+      const base = i % 2 ? 120 : -100;
+      return { id: `t${i}`, day, exitAt: `${day}T08:${String(i % 60).padStart(2, "0")}:00Z`, side: "long", entry: 500, qty: 100, capturable: 400, models: { base: { net: base }, tighter: { net: base + lead(d, i) }, wider: { net: base - 20 }, fixed: { net: base } } };
+    });
+    const said = /** @type {string[]} */ ([]);
+    const g = /** @type {any} */ (Object.create(RiskGuardian.prototype));
+    Object.assign(g, { docs: { items: () => rows }, now: () => T0, _saveSettings: () => {}, _audit: (/** @type {string} */ w) => said.push(w), _say: () => {} });
+    g._settings = { shadow: { on: true, autoPromote: true, variant: "base", since: null } };
+    g.settings = () => g._settings;
+    g._maybePromote();
+    return [g._settings.shadow.variant, said.length];
+  };
+  const steady = (/** @type {number} */ d, /** @type {number} */ i) => 25 + (d % 3) * 5 + (i % 2);
+  assert.deepEqual(run(20, 3, steady), ["tighter", 1]);
+  assert.deepEqual(run(8, 8, steady), ["base", 0], "sixty-four trades of eight days");
+  assert.deepEqual(run(20, 1, steady), ["base", 0], "twenty trades");
+  assert.deepEqual(run(20, 3, (d) => (d === 4 ? 900 : d % 2 ? 12 : -10)), ["base", 0], "one lucky day made the whole lead");
 });

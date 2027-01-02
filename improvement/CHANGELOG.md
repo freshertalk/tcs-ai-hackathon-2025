@@ -1,5 +1,32 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Third improvement run, and signals on new information
+
+**New information (the owner asked for it).** NSE's two public evening files are read for every stored session: how much of each stock was
+delivered, and the day's futures and options. Fourteen figures of the evening before are set against the next day, each by itself and inside the
+learned ranking, after charges and slippage and against luck. Only what paid goes on paper; no list, call or order reads any of it until it is proven
+there. How: docs/architecture/82. What it found: below, once it has run on the server.
+
+**Faults found in the learning itself, and fixed.**
+
+- **The Desk's 5- and 15-minute forecasts could never be judged.** Their calls are deleted after 10 days (the evidence desk's after 20), while "better than
+  a coin" and "worse than a coin" ask for 20 sessions and the alarm for a fall asks for 40. So neither word could ever be said of them. Each
+  forecast's sums of a day are now kept for 500 sessions. The record starts with the sessions whose calls are still there.
+- **One side of Stocks of the Day could hardly be judged.** The table of how far to rely on the desk looked at the last 20 sessions and asked for 20
+  sessions with a call, so one day without a long left the longs without a verdict (they had 18). It now looks at the calls of four months.
+- **The trailing stop's model could change on 40 trades of a few days.** It now also takes 20 days and a lead beyond chance (t ≥ 2, by whole days).
+  This only makes a change harder. What is sent to the broker is as before.
+- **Nothing old enough to go back to.** The last five versions of a model are five evenings, and a fall is known only after weeks. One version a month
+  is now kept as well, the last three.
+- "Strong level" on Stocks of the Day is now "several levels": 374,926 tests say a level holds no better than any other price.
+
+**Standing duties.** Logs: no error since the last run, five slow first openings (known, E1). Packages: no known weakness. Learning: every evening
+duty ran for 1 January; one call card waits for its horizon.
+
+**Reverted or parked:** nothing. **For a SEBI review:** no change to orders, limits or the kill switch; the rule for changing the trail model became stricter.
+
+**Before and after.** No gain in accuracy is claimed.
+
 ## 2 January 2027 · Second improvement run
 
 **What the new measure showed on its first evening.** Stocks of the Day has fallen: −0.255R a call after charges over the last 20 sessions, against

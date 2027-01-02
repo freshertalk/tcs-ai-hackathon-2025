@@ -1143,9 +1143,18 @@ class DayPicks {
     const scanned = Boolean(l && l.date === session);
     const rows = (scanned ? l.list : this.candidates()).map((/** @type {ReadListRow} */ x, /** @type {number} */ i) => ({ symbol: x.symbol, side: x.side, rank: i + 1 }));
     if (scanned) for (const x of Object.values(l.extra || {})) rows.push({ symbol: x.symbol, side: x.side, more: true });
+    return { id: "day", name: "Stocks of the Day", rows, record: this.sides() };
+  }
+
+  /**
+   * What the calls of the last four months were worth, whole and by side. 2 Jan 2027: the table of how far to rely on the desk judges a side
+   * by this and not by record(): a verdict asks for 20 sessions with a call, and the last 20 sessions hold that many only when the side had
+   * a call on every one of them.
+   */
+  sides() {
     const settled = this._settled().map((c) => ({ date: c.date, net: c.outcome.netR, side: c.side }));
     const of = (/** @type {(c: { side: number }) => unknown} */ f) => O.recordOf(settled.filter(f), "R");
-    return { id: "day", name: "Stocks of the Day", rows, record: { all: of(() => true), long: of((c) => c.side > 0), short: of((c) => c.side < 0) } };
+    return { all: of(() => true), long: of((c) => c.side > 0), short: of((c) => c.side < 0) };
   }
 
   /** One stock's own record. */

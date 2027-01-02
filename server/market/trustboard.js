@@ -34,7 +34,7 @@ function trustBoard(/** @type {Sources} */ { call, bench, daypicks, ten, autopil
   const c = read(call);
   if (c) rows.push(line("call", "Live call on a stock", "Desk, Watchlist, Now", { n: c.calls, sessions: c.sessions, net: c.net, unit: "%", t: c.t }));
   const d = read(daypicks);
-  if (d) for (const [key, name] of [["longs", "Stocks of the Day, long"], ["shorts", "Stocks of the Day, short"]]) if (d[key]) rows.push(line(`day:${key}`, name, "Research, home", { n: d[key].n, sessions: d[key].days, net: d[key].avgR, unit: "R", t: d[key].t }));
+  if (d) for (const [key, name] of [["long", "Stocks of the Day, long"], ["short", "Stocks of the Day, short"]]) if (d[key]) rows.push(line(`day:${key}s`, name, "Research, home", { n: d[key].n, sessions: d[key].days, net: d[key].avg, unit: "R", t: d[key].t }));
   const f = read(ten)?.fill;
   if (f) rows.push(line("ten", "Ten at 8 AM, its side", "Research, home", { n: f.calls, sessions: f.dates, net: f.netPct, unit: "%", t: f.t }));
   const a = read(autopilot);

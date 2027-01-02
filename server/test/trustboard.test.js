@@ -24,7 +24,7 @@ const bench = () => ({
 const all = {
   call: () => ({ calls: 4265, sessions: 28, net: -0.11, t: -2.4 }),
   bench,
-  daypicks: () => ({ longs: { n: 232, days: 17, avgR: -0.219, t: -1.7 }, shorts: { n: 108, days: 17, avgR: 0.233, t: 2.05 } }),
+  daypicks: () => ({ long: { n: 232, days: 17, avg: -0.219, t: -1.7 }, short: { n: 108, days: 17, avg: 0.233, t: 2.05 } }),
   ten: () => ({ fill: { calls: 8793, dates: 270, netPct: -0.024, t: -0.47 } }),
   autopilot: () => ({ overall: { n: 72, sessions: 24, net: -0.146, t: -0.95 } }),
 };

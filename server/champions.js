@@ -10,6 +10,10 @@ const { createHash } = require("node:crypto");
 const INDEX = "champions/index.json";
 const CODE = "champions/code.json"; // the rules: which version of the code has run since when
 const KEEP = 5;
+// 2 Jan 2027: five versions are five evenings, and a fall is only known after weeks (market/accuracy.js drift). One version a month is kept
+// beside them, the last three of these, so that there is something from before the fall to go back to.
+const MONTHLY = 3;
+const MONTH = 28 * 86400000;
 const MODELS = {
   horizon: ["15-minute forecaster", "market/horizon-model.json"],
   bestcast: ["Desk forecast, 5 and 15 minutes", "market/bestcast-model.json"],
@@ -54,6 +58,12 @@ class Champions {
       this.docs.write(`champions/${id}-${slot}.json`, { at, hash, doc, model });
       const through = upTo(model);
       index.models[id] = [{ hash, slot, at, to: through ? String(through).slice(0, 10) : null }, ...rows.filter((r) => r.slot !== slot)];
+      const old = (index.old || (index.old = {}))[id] || [];
+      if (!old.length || this.now() - Date.parse(old[0].at) >= MONTH) {
+        const place = old.length < MONTHLY ? old.length : old[old.length - 1].slot;
+        this.docs.write(`champions/${id}-month-${place}.json`, { at, hash, doc, model });
+        index.old[id] = [{ hash, slot: place, at, to: index.models[id][0].to }, ...old.filter((r) => r.slot !== place)];
+      }
       kept += 1;
     }
     index.at = new Date(this.now()).toISOString();
@@ -91,8 +101,8 @@ class Champions {
   }
 }
 
-module.exports = { Champions, MODELS, INDEX, KEEP };
+module.exports = { Champions, MODELS, INDEX, KEEP, MONTHLY };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ hash: string, slot: number, at: string, to: string | null }} Kept */
-/** @typedef {{ at: string, models: Record<string, Kept[]> }} Index */
+/** @typedef {{ at: string, models: Record<string, Kept[]>, old?: Record<string, Kept[]> }} Index */
