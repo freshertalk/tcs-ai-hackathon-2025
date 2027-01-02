@@ -1,5 +1,16 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · The evening review (the owner asked for it)
+
+**The desk now says by itself what needs work.** Once an evening, after the learning, it reads every record, duty, health check and error, gives each
+one word (not working, falling, losing, paying, too early, steady), keeps how each figure went beside the version of the code, and lists what changed.
+Improvement runs start from that list. How: docs/architecture/83.
+
+**Its first list,** on the live report: Stocks of the Day is falling; the opening forecast misses by 11.5% more than "no change"; the set-ups and the
+confluence engine lose after charges; 24 records are too young to judge.
+
+**No change** to any model, call, order or limit. **Before and after:** no gain in accuracy is claimed.
+
 ## 2 January 2027 · Third improvement run, and signals on new information
 
 **New information (the owner asked for it).** NSE's two public evening files are read for every stored session: how much of each stock was

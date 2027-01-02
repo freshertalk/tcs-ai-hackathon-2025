@@ -259,6 +259,11 @@ class Supervisor {
     }
   }
 
+  /** Is any of the night's heavy work, other than this duty, running or still to be done? */
+  pending(/** @type {string} */ except) {
+    return Boolean(this.running) || this.duties.some((d) => d.id !== except && d.quietOnly && !d.light && Boolean(this._reason(d)));
+  }
+
   /* --------------------------------------------------------------------------- for the screen */
   status() {
     const now = this.now();

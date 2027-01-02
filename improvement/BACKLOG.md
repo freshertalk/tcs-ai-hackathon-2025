@@ -1,5 +1,7 @@
 # Backlog
 
+Start from the evening review: `improve` in the live report (`list`, and `changes` since the last run). This page holds what was tried and why.
+
 Ranked: what loses or misleads most comes first. Each line says what is wrong, by how much, and the change to try. An item is parked after two
 failed attempts. An accuracy change is kept only when it is better after charges on sessions it has not seen (20 sessions or more, t ≥ 3)
 and no other measure gets worse. Order-path items go behind a flag and run in shadow for five sessions first.

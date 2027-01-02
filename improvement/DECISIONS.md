@@ -61,3 +61,5 @@
 33. **Sums outlive the calls.** The calls themselves are not kept longer (they sit in memory); a day's sums are some 150 bytes a forecast.
 34. **The stricter rule for the trail model needs no flag and no shadow:** it can only keep the model in use where the old rule would have changed it.
 35. **News is measured from when the desk knew it,** not from the time printed on it, and a story first read half an hour late is left out.
+36. **The review points, it does not act.** It changes no model by itself: a figure can look bad or good for twenty sessions by luck, and the learners
+    that may change themselves already have their own rules for it.

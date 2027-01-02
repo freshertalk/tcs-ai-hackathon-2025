@@ -295,6 +295,7 @@ Paths are relative to the repository; `m/` = `server/market/`, `s/` = `server/`,
 | Forecast bench: hit %, Brier skill, band held, verdict | each day's sums, 500 sessions (`market/forecast-days.json`) | 200 judged, 20 sessions, t≥3, both parts >50%; band target 70% | kept forecasts | daily | m/forecastbench.js:34-48, :205-228 |
 | Live call's worth | replay | hit at 1R / 2R vs chance, net, t over 60 sessions; fixed figures under 20 days | 5-min bars | daily | m/callproof.js:54-168 |
 | New information: 14 figures of the evening before, each alone and in the ranking | NSE's delivery and F&O files | three highest against three lowest, after charges and slippage; t ≥3 and beyond luck of all tried | evening files, 5-min bars | every 5 new sessions | server/market/newinfo.js; server/newinfo.js |
+| Evening review: one word for each record, since when, and where its figure went | the whole report | 20 sessions, t ≥ 3, after charges; kept 120 sessions beside the code's version | every record, duty, health check, error | once an evening | server/market/findings.js; server/improver.js |
 | News record: what came after each kind of news | headlines and filings | move after 15, 60 min and to 3:15 PM less NIFTY 50's, over the stock's usual move; 30 stories, 10 sessions | news hub, 5-min bars | daily | server/market/newsbook.js; server/newsbook.js |
 
 ### Journal

@@ -17,17 +17,17 @@ const ACC = {
   forecasts: [{ id: "open", name: "Opening forecast", all: { n: 162, sessions: 21, missPct: 0.54, stillPct: 0.48, bandPct: 71, rightPct: 64 }, lately: { missPct: 0.5 }, drift: { known: false, t: null, down: false }, days: [] }],
   falling: ["Set-ups, all together"],
 };
-const answers = (accuracy) => (url) =>
+const answers = (accuracy, review) => (url) =>
   Promise.resolve(
     url.includes("part=accuracy")
-      ? { at: "2027-01-01T12:00:00Z", accuracy, models: [{ id: "horizon", name: "15-minute forecaster", version: "abc1234", since: "2027-01-01T12:00:00Z", to: "2027-01-01", before: 2 }] }
+      ? { at: "2027-01-01T12:00:00Z", accuracy, review, models: [{ id: "horizon", name: "15-minute forecaster", version: "abc1234", since: "2027-01-01T12:00:00Z", to: "2027-01-01", before: 2 }] }
       : url.includes("automation")
       ? { lastSession: "2027-01-01", duties: [{ name: "Backup", state: "failed", lastError: "no space" }, { name: "Bench", state: "ok" }] }
       : { counts: { ok: 35 }, checks: [{ name: "Server", status: "ok", detail: "" }] }
   );
 
-async function draw(accuracy) {
-  api.mockImplementation(answers(accuracy));
+async function draw(accuracy, review) {
+  api.mockImplementation(answers(accuracy, review));
   const box = document.createElement("div");
   document.body.appendChild(box);
   const root = createRoot(box);
@@ -63,4 +63,18 @@ test("before the first measure the page says so, with the learning and the serve
 
 test("the line is the mean of five sessions, from the fifth on", () => {
   expect(smooth([1, 2, 3, 4, 5, 6])).toEqual([null, null, null, null, 3, 4]);
+});
+
+test("the evening review: what needs work first, what changed, and what is nearly old enough to judge", async () => {
+  const f = (id, state, more = {}) => ({ id, name: id, state, value: null, unit: "", text: "", since: "2026-12-30", went5: null, ...more });
+  const review = {
+    at: "2027-01-04T16:30:00Z",
+    list: [f("Bench", "broken"), f("Stocks of the Day", "falling", { value: -0.25, unit: "R", went5: { by: 0.02, better: true } }), f("ORB", "losing", { of: "setups" }), f("Shorts", "waiting", { need: { have: 18, want: 20, what: "sessions" } }), f("Results", "waiting", { need: { have: 0, want: 30, what: "results sessions" } })],
+    changes: [{ date: "2027-01-04", id: "x", name: "Opening forecast", from: "waiting", to: "losing" }, { date: "2027-01-04", id: "y", name: "Backup", from: "broken", to: "gone" }, { date: "2027-01-04", id: "z", name: "Disk", from: "", to: "broken" }],
+  };
+  const { box, end } = await draw(ACC, review);
+  const text = box.querySelector('[aria-labelledby="rec-review"]').textContent;
+  for (const w of ["What needs work2 of 4", "BenchNot working—30 Dec", "Stocks of the DayFalling−0.25R30 DecBetter", "Opening forecast went from “too early” to “losing”", "Backup went from “not working” to “fixed”", "Disk is new: not working", "Too early to judge: 2. Nearest: Shorts (18 of 20 sessions); Results (0 of 30 results sessions)"]) expect(text).toContain(w);
+  expect(text).not.toContain("ORB");
+  end();
 });

@@ -99,6 +99,53 @@ const Forecasts = ({ a }) => (
   </section>
 );
 
+const WORD = { broken: "Not working", falling: "Falling", losing: "Losing", paying: "Paying", waiting: "Too early", steady: "Steady", gone: "Fixed" };
+const figure = (f) => (num(f.value) ? `${f.value > 0 && f.unit === "R" ? "+" : f.value < 0 ? "−" : ""}${Math.abs(f.value).toLocaleString("en-IN")}${f.unit}` : "—");
+const moved = (w) => (!w ? "—" : w.better === null ? "Same" : w.better ? "Better" : "Worse");
+
+/** The evening review (server/improver.js): what needs work first, what changed, and what is nearly old enough to judge. */
+function Review({ v }) {
+  const top = v.list.filter((f) => !f.of);
+  const work = top.filter((f) => ["broken", "falling", "losing"].includes(f.state));
+  const near = top.filter((f) => f.state === "waiting" && f.need && f.need.want > 0).sort((a, b) => b.need.have / b.need.want - a.need.have / a.need.want);
+  return (
+    <section className="fs-box" aria-labelledby="rec-review">
+      <header className="fs-box__head">
+        <h2 id="rec-review">What needs work</h2>
+        <span className="fs-pill">{work.length} of {top.length}</span>
+      </header>
+      {work.length > 0 && (
+        <Table
+          label="What needs work"
+          head={["", "State", "Now", "Since", "5 sessions"]}
+          rows={work.slice(0, 10).map((f) => (
+            <tr key={f.id}>
+              <th scope="row" data-tip={f.text}>{f.name}</th>
+              <td className="is-down">{WORD[f.state]}</td>
+              <td>{figure(f)}</td>
+              <td className="rec-nb">{day(f.since)}</td>
+              <td className={f.went5 && f.went5.better !== null ? (f.went5.better ? "is-up" : "is-down") : ""}>{moved(f.went5)}</td>
+            </tr>
+          ))}
+        />
+      )}
+      <ul>
+        {v.changes.slice(0, 5).map((c) => (
+          <li key={`${c.date}${c.id}`}>
+            {day(c.date)}: <b>{c.name}</b> {c.from ? `went from “${WORD[c.from].toLowerCase()}” to “${WORD[c.to].toLowerCase()}”` : `is new: ${WORD[c.to].toLowerCase()}`}.
+          </li>
+        ))}
+        {near.length > 0 && (
+          <li>
+            Too early to judge: {near.length}. Nearest: {near.slice(0, 3).map((f) => `${f.name} (${f.need.have.toLocaleString("en-IN")} of ${f.need.want.toLocaleString("en-IN")} ${f.need.what})`).join("; ")}.
+          </li>
+        )}
+      </ul>
+      <p className="fs-note">Made by itself once an evening from every record on this desk ({day(v.at)}). Each improvement run starts from this list.</p>
+    </section>
+  );
+}
+
 export default function Accuracy() {
   const { data, error } = useRead("/api/admin/bench?part=accuracy", { every: 30 * 60000, topics: ["daypicks"] });
   const auto = useRead("/api/admin/automation", { every: 30 * 60000, topics: ["automation"] }).data;
@@ -112,6 +159,7 @@ export default function Accuracy() {
       <p className={a && a.falling.length ? "is-down" : ""}>
         {a ? (a.falling.length ? `Falling: ${a.falling.join(", ")}. The last 20 sessions are below the ones before by more than chance.` : `Nothing is falling by more than chance. Measured ${day(data.at)}.`) : "Not measured yet: it is made with the next evening's learning."}
       </p>
+      {data.review && data.review.list.length > 0 && <Review v={data.review} />}
       {a && a.engines.length > 0 && <Calls a={a} />}
       {a && a.forecasts.length > 0 && <Forecasts a={a} />}
       <section className="fs-box" aria-labelledby="rec-sys">

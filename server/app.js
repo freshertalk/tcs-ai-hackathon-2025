@@ -151,6 +151,7 @@ const { policyDays } = require("./market/policydays");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
+const { Improver } = require("./improver"); // 2 Jan 2027: once an evening, what needs work, from every record there is
 const { NewsBook } = require("./newsbook"); // 2 Jan 2027: what each kind of news was followed by
 const { CATEGORIES } = require("./social/tags");
 const { NewInfo } = require("./newinfo"); // 2 Jan 2027: deliveries, futures and options of every session, and whether they are worth anything
@@ -2653,7 +2654,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => {
     if (req.query.part === "trust") return { trust: trustNow() };
     const view = bench.view();
-    if (req.query.part === "accuracy") return { at: view.at || null, accuracy: view.accuracy || null, models: champions.list() }; // the page "System health and accuracy"
+    if (req.query.part === "accuracy") return { at: view.at || null, accuracy: view.accuracy || null, models: champions.list(), review: improver.view() }; // the page "System health and accuracy"
     return { bench: view };
   }));
   app.post("/api/admin/bench/run", requireSuper, limiter(4, 60 * 60 * 1000), benchWrap(async () => {
@@ -3550,6 +3551,16 @@ function createApp(/** @type {Opts} */ opts = {}) {
     now: opts.now,
     log: opts.log || console,
   });
+  // ── The evening review (2 Jan 2027): what needs work, read from the whole report; `report` is set where the report is made
+  const improver = new Improver({
+    docs: store.docs,
+    report: async () => ({}),
+    session: () => (robot.history ? robot.history.status().fullTo : null),
+    mark: () => require("./build-mark").buildMark().slice(0, 8),
+    busy: () => supervisor.pending("evening-review"),
+    now: opts.now,
+    log: opts.log || console,
+  });
   // ── What came after the news (2 Jan 2027): one row a story, its outcome from the stored bars. Measured only
   const newsBook = new NewsBook({
     docs: store.docs,
@@ -4058,6 +4069,17 @@ function createApp(/** @type {Opts} */ opts = {}) {
           run: async () => dailyCheck.evening(),
         },
         {
+          // added 2 Jan 2027: every record read together, once the evening's work is done (improver.js)
+          id: "evening-review",
+          name: "Evening review: what needs work",
+          what: "Once an evening, after the learning, it reads every record, duty, health check and error there is, says what loses, falls or fails and what is still too young to judge, and keeps how each figure went with the version of the code that ran. It changes no model, call or order",
+          quietOnly: true,
+          light: true,
+          maxMs: 5 * 60000,
+          due: () => improver.due(),
+          run: () => improver.run(),
+        },
+        {
           // added 28 Dec 2026: the set-ups that must prove themselves
           id: "setup-factory",
           name: "Set-up factory: prove, drop, search",
@@ -4427,6 +4449,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
         const v = newsBook.view();
         const all = v.table[0];
         return needs(all && all.enough ? "on" : "learning", all ? `${all.n.toLocaleString("en-IN")} stories over ${all.sessions} sessions${all.enough ? ` · the day was ${all.timesDay} times the usual (middle value)` : `; the first figures after ${v.needs.rows} stories over ${v.needs.sessions} sessions`}` : "the first rows are written in the evening");
+      }),
+      sys("review", "Evening review", "Reads every record once an evening and says what loses, falls or fails, what is too young to judge, and whether the last change helped. It changes nothing by itself", () => {
+        const v = improver.view();
+        const n = (/** @type {string[]} */ states) => v.list.filter((f) => !f.of && states.includes(f.state)).length;
+        return needs(v.at ? "on" : "learning", v.at ? `${v.list.length} figures read · ${n(["broken", "falling", "losing"])} need work · ${n(["waiting"])} too young to judge` : "the first review comes this evening");
       }),
       sys("factory", "Set-up factory", "Searches every combination of ideas, levels, times, stops and ways out on the stored history, then makes the best ones prove themselves on paper on new sessions; what does not pay is dropped. Only a proven one is announced — it never sends an order", () => {
         const v = factory.view();
@@ -4829,34 +4856,31 @@ function createApp(/** @type {Opts} */ opts = {}) {
     res.status(p.ready ? 200 : 503).json({ ...p, build, site: marks.siteMark() });
   });
   // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
-  const opsReportNow = opsReport.keptReport((now, how) =>
-    opsReport.buildReport(
-      {
-        health: () => buildHealth(healthParts(), { ...how, owner: false }),
-        process: () => metrics.snapshot(),
-        forecaster: () => horizon.board(),
-        bestForecast: () => bestcast.status(),
-        liveUpdate: () => nowcast.status(),
-        opening: () => openForecast.board().learning,
-        setups: /** @type {Parameters<typeof opsReport.buildReport>[0]["setups"]} */ (/** @type {unknown} */ (() => (factory ? factory.view() : null))),
-        setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, news: () => newsBook.view(), newInfo: () => newInfo.view(), tape: () => recorder.study(), results: () => filings.resultsRecord() }),
-        deepHistory: () => deepHistory.status(),
-        longHistory: () => longHistory.status(),
-        jobs: () => supervisor.status(),
-        // which records fill the memory: the market's own only, by name, count and size (30 Dec 2026)
-        records: () => (typeof /** @type {Sized} */ (store.docs).sizes === "function" ? /** @type {Required<Sized>} */ (/** @type {unknown} */ (store.docs)).sizes().filter((/** @type {{ name: string }} */ x) => !/kundali|loan|expense|journal|own_|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
-        // the news hub's own sources (the ones it ships with, never one the owner typed): do their feeds answer, and how fast is a headline here
-        news: () => {
-          const h = social.health();
-          return { ...h, sources: h.sources.filter((/** @type {{ known: boolean }} */ x) => x.known).map((/** @type {any} */ { id, known, ...x }) => x) };
-        },
-        deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
-        errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
-      },
-      now
-    )
-  );
+  const reportParts = (/** @type {{ secure: boolean, host: string }} */ how) => ({
+    health: () => buildHealth(healthParts(), { ...how, owner: false }),
+    process: () => metrics.snapshot(),
+    forecaster: () => horizon.board(),
+    bestForecast: () => bestcast.status(),
+    liveUpdate: () => nowcast.status(),
+    opening: () => openForecast.board().learning,
+    setups: /** @type {Parameters<typeof opsReport.buildReport>[0]["setups"]} */ (/** @type {unknown} */ (() => (factory ? factory.view() : null))),
+    setupLean: () => setup.record(),
+    advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, news: () => newsBook.view(), newInfo: () => newInfo.view(), tape: () => recorder.study(), results: () => filings.resultsRecord() }),
+    deepHistory: () => deepHistory.status(),
+    longHistory: () => longHistory.status(),
+    jobs: () => supervisor.status(),
+    // which records fill the memory: the market's own only, by name, count and size (30 Dec 2026)
+    records: () => (typeof /** @type {Sized} */ (store.docs).sizes === "function" ? /** @type {Required<Sized>} */ (/** @type {unknown} */ (store.docs)).sizes().filter((/** @type {{ name: string }} */ x) => !/kundali|loan|expense|journal|own_|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
+    // the news hub's own sources (the ones it ships with, never one the owner typed): do their feeds answer, and how fast is a headline here
+    news: () => {
+      const h = social.health();
+      return { ...h, sources: h.sources.filter((/** @type {{ known: boolean }} */ x) => x.known).map((/** @type {any} */ { id, known, ...x }) => x) };
+    },
+    deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
+    errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
+  });
+  const opsReportNow = opsReport.keptReport((now, how) => opsReport.buildReport({ ...reportParts(how), improve: () => improver.view() }, now));
+  improver.report = () => opsReport.buildReport(reportParts({ secure: true, host: "" }), opts.now ? opts.now() : Date.now()); // the same report, read by the server itself
   app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {
     const ok = opsReport.checkKey(dataDir, req.get("authorization"));
     if (ok === "none") return res.status(404).json({ error: "not_found" });

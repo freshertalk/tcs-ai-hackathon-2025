@@ -63,3 +63,6 @@
 .adm .rec-health select {
   max-width: 100%;
 }
+.adm .rec-health .rec-nb {
+  white-space: nowrap;
+}
