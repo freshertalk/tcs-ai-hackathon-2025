@@ -119,7 +119,13 @@ async function visit({ browser, day, jar, size: [name, width, height], theme }) 
   await layout("an answer");
   await snap("answer");
   const hi = await ask("बाज़ार कैसा है?");
-  check(/[\u0900-\u097f]/.test((await hi.innerText()) || ""), `${tag}: a question in Hindi was not answered in Hindi`);
+  // the words are written out letter by letter, a moment after the answer stands
+  let hindi = (await hi.innerText()) || "";
+  for (let i = 0; i < 20 && !/[\u0900-\u097f]/.test(hindi); i += 1) {
+    await p.waitForTimeout(150);
+    hindi = (await hi.innerText()) || "";
+  }
+  check(/[\u0900-\u097f]/.test(hindi), `${tag}: a question in Hindi was not answered in Hindi`);
   await ask("What can you do?");
   await shown(".tai-can button", "the list of what can be asked");
   await layout("the help answer");
