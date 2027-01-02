@@ -84,7 +84,7 @@ const TO_YOU = [
   ["DAY REPORT", "the day report is ready"],
   ["TEST MESSAGE", "this is a test message"],
 ];
-/** The name to speak to somebody by, from the name of their account: "VINAY K. Tiwari" → "Vinay". Initials and titles are passed over. */
+/** The name to speak to somebody by, from the name of their account: "ASHA K. Rao" → "Asha". Initials and titles are passed over. */
 function firstName(/** @type {unknown} */ full) {
   const words = String(full || "").normalize("NFC").split(/[^\p{L}\p{M}'’-]+/u).filter((w) => [...w].length > 1 && !/^(mr|mrs|ms|miss|dr|shri|smt|sri|prof|ca|er|adv)$/i.test(w));
   const w = (words[0] || "").slice(0, 24);
