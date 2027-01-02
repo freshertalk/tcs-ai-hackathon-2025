@@ -82,21 +82,23 @@ export function moveOver(bars, minutes, price) {
 }
 
 /**
- * How far the price may go from here, one row a horizon, shortest first.
- *   near  the 5- and 15-minute forecast's bands (70 in 100)
- *   far   the lines for the next hour and the rest of the day (server/market/aheadrange.js): 70 and 90 in 100
- * @returns [{ id, label, low, high, low90, high90 }]
+ * How far the price may go from now, one row a period (server/market/sure.js): [{ id, label, low, high, low70, high70 }]. It stays inside
+ * low–high for the whole period on 95 of 100 occasions, and inside low70–high70 on 7 of 10.
  */
-export function ranges(near, far) {
-  const out = [];
-  for (const h of near || []) if (isNum(h.low) && isNum(h.high)) out.push({ id: h.key, label: `Next ${h.key} minutes`, low: h.low, high: h.high });
-  const add = (id, label, x) => x && x.up && x.down && out.push({ id, label, low: x.down[0], high: x.up[0], low90: x.down[1], high90: x.up[1] });
-  if (far) {
-    add("h60", far.h60 && far.h60.minutes < 60 ? "To the close" : "Next hour", far.h60);
-    add("rest", "To the close", far.rest);
-  }
-  return out;
+export function ranges(far) {
+  const stay = (far && far.stay) || {};
+  const rows = [["m5", "Next 5 minutes"], ["m15", "Next 15 minutes"], ["h60", stay.h60 && stay.h60.minutes < 60 ? "To the close" : "Next hour"], ["rest", "To the close"]];
+  return rows.filter(([id]) => stay[id] && isNum(stay[id].low) && isNum(stay[id].high)).map(([id, label]) => ({ id, label, ...stay[id] }));
 }
+
+const SAYS = {
+  close: (r) => `Ends the day ${r.side} yesterday’s close`,
+  open: (r) => `Ends the day ${r.side} today’s open`,
+  low: () => "The day’s low is already made",
+  high: () => "The day’s high is already made",
+};
+/** What the day has already settled, surest first: [{ id, label, level, pct, sure }]. */
+export const surest = (sure) => ((sure && sure.rows) || []).filter((r) => SAYS[r.id] && isNum(r.pct)).map((r) => ({ ...r, label: SAYS[r.id](r) })).sort((a, b) => b.pct - a.pct);
 
 /** "3 h 25 min" */
 export const spell = (min) => (!isNum(min) || min < 0 ? "" : min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h${Math.round(min % 60) ? ` ${Math.round(min % 60)} min` : ""}`);

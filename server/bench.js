@@ -36,6 +36,7 @@ const RF = require("./market/rangefc");
 const RACE = require("./market/race"); // 29 Dec 2026: target or stop first, and the grade that learns
 const GL = require("./market/gradelearn");
 const CP = require("./market/callproof"); // 29 Dec 2026: what the Desk's own live call is worth
+const SURE = require("./market/sure"); // 2 Jan 2027: what is said at 95 in 100, checked nightly
 const WALL = require("./market/wall"); // 28 Dec 2026: the 99% range, checked nightly
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
@@ -281,6 +282,7 @@ class Bench {
     const levAcc = LM.newAcc(); // the level map: every kind of level beside its mirror price
     /** @type {{ symbol: string, days: Day[] }[]} */ const ranges = []; // the day's high and low: one row per session for each stock, with its realized variance
     /** @type {Map<string, { rel: number[], x: number[][], sides: number[] }>} */ const wallAcc = new Map();
+    /** @type {import("./market/sure").Acc} */ const sureAcc = new Map();
     /** @type {Map<string, { n: number, w: number[], l: number[] }>} */ const raceAcc = new Map();
     // the live call, replayed on the sessions not counted yet: twenty on the first evening, then up to eight until sixty are in
     const before = (this.docs ? this.docs.read(DOC, null) : null) || {};
@@ -307,6 +309,8 @@ class Bench {
         LM.benchStock(levAcc, symbol, null, { sessions: ses });
         ranges.push({ symbol, days: RF.seriesOf(ses) });
         WALL.tally(wallAcc, ses);
+        await pause();
+        SURE.tally(sureAcc, ses);
         if (this.lab) {
           await pause();
           RACE.tally(raceAcc, ses, wild);
@@ -356,6 +360,7 @@ class Bench {
     const range = RF.bench(/** @type {Parameters<typeof RF.bench>[0]} */ (/** @type {unknown} */ (ranges)));
     await pause();
     const wall = WALL.score(wallAcc);
+    const sure = SURE.score(sureAcc);
     if (this.lab && rows.length) {
       try {
         /** @type {Job} */ (this.job).current = "what the grade's checks were worth";
@@ -430,7 +435,7 @@ class Bench {
     /** @type {Job} */ (this.job).current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])), { groups: groupsOf(turnover) });
-    const rec = { at: new Date(this.now()).toISOString(), trigger: /** @type {Job} */ (this.job).trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: /** @type {Job} */ (this.job).trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, sure, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;
@@ -670,7 +675,7 @@ module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood, g
 /** @typedef {{ id: string, label: string, from: string, daily: string, daily2: string, skill: number, skill2: number }} TriedRow */
 /** @typedef {{ d2?: Year, t2?: Shape2, d1?: Year, t1?: Shape2 }} Best */
 /** @typedef {{ id: string, label: string, result: string, skill: number }} TriedRow2 */
-/** @typedef {{ available: boolean, running: boolean, job: Job | null, rules?: Rules, reason?: string, at?: string, trigger?: string, universe?: string, membership?: string, caution?: string, stocks?: number, calls?: ReadCalls, version?: number, sessions?: number, from?: string | null, to?: string | null, cut?: string | null, rows?: ReadRow2[], versus?: ReadVersu[], daily?: ReadDaily, daily2?: ReadDaily2, dailyPick?: ReadDailyPick, levels?: ReadLevels, range?: ReadRange, wall?: ReadWall, trend?: ReadTrend, trendPick?: ReadTrendPick, forecasts?: ReadForecasts, learned?: ViewOut }} ViewResult */
+/** @typedef {{ available: boolean, running: boolean, job: Job | null, rules?: Rules, reason?: string, at?: string, trigger?: string, universe?: string, membership?: string, caution?: string, stocks?: number, calls?: ReadCalls, version?: number, sessions?: number, from?: string | null, to?: string | null, cut?: string | null, rows?: ReadRow2[], versus?: ReadVersu[], daily?: ReadDaily, daily2?: ReadDaily2, dailyPick?: ReadDailyPick, levels?: ReadLevels, range?: ReadRange, sure?: ReturnType<typeof import("./market/sure").score>, wall?: ReadWall, trend?: ReadTrend, trendPick?: ReadTrendPick, forecasts?: ReadForecasts, learned?: ViewOut }} ViewResult */
 /** @typedef {{ at: string, trigger: string, pass: number, total: number, done: number, current: string, error: string, finishedAt: string | null }} Job */
 /** @typedef {{ version: number, fill: string, slipPct: number, notional: number, exit: string, costs: string, split: number, falseR: number, pass: Pass, seeds: number }} Rules */
 /** @typedef {{ trades: number, sessions: number, t: number, overCoin: number }} Pass */

@@ -95,7 +95,7 @@ async function dossier(/** @type {string} */ symbol, /** @type {Deps} */ deps) {
     /** @type {View} */ const day = verdict.day || {};
     /** @type {View} */ const mv = day.movement || {};
     out.session = {
-      liveCall: day.available ? { state: day.state, headline: day.headline, score: day.score, plan: day.plan, triggers: day.triggers, vwap: mv.vwap, vsVwapPct: mv.vsVwapPct, rsi5: mv.rsi5, last15Pct: mv.m15Pct, last30Pct: mv.m30Pct, rangeUsedPct: mv.rangeUsedPct, volumePace: mv.volumePace } : null,
+      liveCall: day.available ? { state: day.state, headline: day.headline, score: day.score, plan: day.plan, triggers: day.triggers, vwap: mv.vwap, vsVwapPct: mv.vsVwapPct, rsi5: mv.rsi5, last15Pct: mv.m15Pct, last30Pct: mv.m30Pct, rangeUsedPct: mv.rangeUsedPct, volumePace: mv.volumePace, settled: day.sure ? day.sure.rows : null } : null,
       verdict: { stance: verdict.stance, conviction: verdict.conviction, summary: verdict.summary, frames: (verdict.frames || []).map((/** @type {View} */ f) => ({ frame: f.frame || f.name, trend: f.label || f.trend })), intraday: verdict.intraday && { preferred: verdict.intraday.preferred, long: verdict.intraday.long && { entry: verdict.intraday.long.entry, stop: verdict.intraday.long.stop, targets: verdict.intraday.long.targets }, short: verdict.intraday.short && { entry: verdict.intraday.short.entry, stop: verdict.intraday.short.stop, targets: verdict.intraday.short.targets } }, circuit: verdict.circuit, warnings: verdict.warnings },
     };
   } else miss("the live intraday call", verdict);

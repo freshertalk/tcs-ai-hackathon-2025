@@ -24,6 +24,7 @@ function benchOf(/** @type {import("./bench").ViewResult} */ b) {
     cut: b.cut,
     engines: b.rows.map((r) => ({ id: r.id, name: r.name, verdict: r.verdict, sessions: r.sessions, ...part(r), stopPct: r.stopPct, targetPct: r.targetPct, latest: part(r.latest), coinR: r.coin ? r.coin.avgR : null, strict: r.strict ? r.strict.pass : null })),
     calls: b.calls ? b.calls.trust : null,
+    sure: b.sure ? { days: b.sure.days, said: b.sure.sure, stay: b.sure.stay, model: b.sure.model } : null, // what was said at 95 in 100, and how often it held
     levels: b.levels && b.levels.rows ? b.levels.rows.map((/** @type {import("./types/records").Stored} */ r) => ({ id: r.id, tests: r.tests, holdPct: r.holdPct, mirrorPct: r.mirrorPct, t: r.t, verdict: r.verdict })) : null,
     forecasts: b.forecasts && b.forecasts.rows ? b.forecasts.rows.map((/** @type {import("./types/records").Stored} */ { what, ...r }) => r) : null,
   };

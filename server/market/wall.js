@@ -235,7 +235,7 @@ function score(/** @type {Map<string, { rel: number[], x: number[][], sides: num
   return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), touch, model: { touch, wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
-module.exports = { NEED, fitTouch, touchScale, VERSION, CHECKS, TOUCH, paceAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };
+module.exports = { NEED, readAt, fitTouch, touchScale, VERSION, CHECKS, TOUCH, paceAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar */

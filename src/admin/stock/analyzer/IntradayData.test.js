@@ -1,7 +1,7 @@
 // The Desk's intraday data: the arithmetic on 5-minute bars, and what the panel shows with and without a session.
 import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { moveOver, profile, ranges, spell, steps } from "./dayData";
+import { moveOver, profile, ranges, spell, steps, surest } from "./dayData";
 import IntradayData from "./IntradayData";
 
 jest.mock("./OrderBook", () => () => <div>the book</div>);
@@ -54,16 +54,17 @@ test("a move over a stretch is said only once the session is that old", () => {
   expect(moveOver([], 5, 105)).toBeNull();
 });
 
-const line = (minutes, down, up) => ({ minutes, pct: [1, 2], down, up });
-test("the ranges: the forecast's bands, then the hour and the day; the last hour is called what it is", () => {
-  const near = [{ key: "5", low: 104, high: 106 }, { key: "15", low: null, high: null }];
-  expect(ranges(near, { h60: line(60, [103, 101], [107, 109]), rest: line(200, [100, 97], [110, 113]) }).map((r) => [r.label, r.low, r.high, r.low90, r.high90])).toEqual([
-    ["Next 5 minutes", 104, 106, undefined, undefined],
-    ["Next hour", 103, 107, 101, 109],
-    ["To the close", 100, 110, 97, 113],
-  ]);
-  expect(ranges([], { h60: line(35, [103, 101], [107, 109]), rest: null }).map((r) => r.label)).toEqual(["To the close"]);
-  expect(ranges(null, null)).toEqual([]);
+const keep = (minutes, low, high, low70, high70) => ({ minutes, pct: 1, pct70: 0.5, low, high, low70, high70 });
+test("the ranges: one row a period; the last hour is called what it is", () => {
+  const stay = { m5: keep(5, 104, 106, 104.5, 105.5), m15: keep(15, 103, 107, 104, 106), h60: keep(60, 101, 109, 103, 107), rest: keep(200, 97, 113, 101, 109) };
+  expect(ranges({ stay }).map((r) => [r.label, r.low, r.high, r.low70])).toEqual([["Next 5 minutes", 104, 106, 104.5], ["Next 15 minutes", 103, 107, 104], ["Next hour", 101, 109, 103], ["To the close", 97, 113, 101]]);
+  expect(ranges({ stay: { h60: keep(35, 101, 109, 103, 107), rest: null } }).map((r) => r.label)).toEqual(["To the close"]);
+  expect([ranges(null), ranges({ h60: {} })]).toEqual([[], []]);
+});
+
+test("what the day has settled: surest first, in words, nothing unknown", () => {
+  expect(surest({ rows: [{ id: "high", side: "below", level: 105, pct: 20, sure: false }, { id: "close", side: "above", level: 99, pct: 97, sure: true }, { id: "x", pct: 99 }] }).map((r) => [r.label, r.pct])).toEqual([["Ends the day above yesterday’s close", 97], ["The day’s high is already made", 20]]);
+  expect(surest(null)).toEqual([]);
 });
 
 test("time left, in words", () => {
@@ -75,6 +76,7 @@ const verdict = {
   tape: { date: "2027-01-04", today: true, step: 5, bars: BARS },
   day: {
     available: true,
+    sure: { held: { side: 98.1, extreme: 98.2, sessions: 282 }, rows: [{ id: "close", side: "above", level: 99, pct: 97, sure: true }, { id: "high", side: "below", level: 105.5, pct: 20, sure: false }] },
     session: { open: true, label: "Opening rush", elapsedPct: 9, minutesToCutoff: 205, minutesToSquareOff: 245 },
     movement: { m15Pct: 2.9, m30Pct: 3.9, volumePace: 1.24, volume: 2750 },
     fast: { available: true, trend: "up", structure: "no clear structure", m1Pct: 0.1, m5Pct: -0.96, volumeSurge: 0.5 },
@@ -84,7 +86,7 @@ const verdict = {
 const cast = {
   available: true,
   horizons: [{ key: "5", low: 104, high: 106 }],
-  ahead: { h60: line(60, [103, 101], [107, 109]), rest: null, pace: { day: 1.3, recent: 1.1 } },
+  ahead: { stay: { h60: keep(60, 103, 107, 104, 106), rest: null }, pace: { day: 1.3, recent: 1.1 } },
 };
 
 test("in the session: the clock, the move, the ranges, the tape, the book, the volume and the quarter hours", () => {
@@ -98,6 +100,9 @@ test("in the session: the clock, the move, the ranges, the tape, the book, the v
   expect(box.textContent).toMatch(/Volume so far1\.2×the usual by now/);
   expect(box.textContent).toMatch(/NIFTYRising tide/);
   expect(screen.getByText("the book")).toBeTruthy();
+  // what the day has settled, and that it is no call
+  expect(box.textContent).toMatch(/Ends the day above yesterday’s close.*✓ 97%/);
+  expect(box.textContent).toMatch(/high is already made.*20%.*no reason by itself to buy or sell.*98 times in 100 on 282 sessions/);
   expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(4);
   // the chart is a press away: this stock in Kite, and the desk's own page
   expect(screen.getByRole("link", { name: /Kite chart/ }).getAttribute("href")).toBe("https://kite.zerodha.com/markets/ext/chart/web/ciq/NSE/M%26M/519937");

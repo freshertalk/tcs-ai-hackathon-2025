@@ -3189,16 +3189,19 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /** @type {{ raceTable?: Function }} */ (daypicks).raceTable = () => gradeLab.table();
   /** @type {{ raceTable?: Function }} */ (market).raceTable = () => gradeLab.table();
   // how the chance of reaching a level is corrected, from last night's check of the server's own bars (market/wall.js fitTouch)
-  /** @type {{ at: number, scale: number, trust: undefined }} */ let touch = { at: -Infinity, scale: 1, trust: undefined };
+  /** @type {{ at: number, scale: number, trust: undefined, sure: { sure: number, stay: Partial<Record<import("./market/sure").Stay, number>> } | null }} */ let touch = { at: -Infinity, scale: 1, trust: undefined, sure: null };
   const lastNight = () => {
     const now = (opts.now || Date.now)();
     if (now - touch.at > 10 * 60000 || now < touch.at) {
       const d = bench.view();
-      touch = { at: now, scale: touchScale(d.available && d.wall && d.wall.model), trust: d.available && d.calls ? d.calls.trust : undefined };
+      touch = { at: now, scale: touchScale(d.available && d.wall && d.wall.model), trust: d.available && d.calls ? d.calls.trust : undefined, sure: (d.available && d.sure && d.sure.model) || null };
     }
     return touch;
   };
   /** @type {{ touchScale?: Function }} */ (market).touchScale = () => lastNight().scale;
+  // what is said at 95 in 100 is stretched until last night's check would have held it (market/sure.js)
+  /** @type {{ sureScale?: Function }} */ (market).sureScale = () => (lastNight().sure || { sure: 1 }).sure;
+  horizon.stayScale = () => (lastNight().sure || { stay: null }).stay;
   /** @type {{ callTrust?: Function }} */ (market).callTrust = () => lastNight().trust; // the live call's own record
   tradeCore.newsOf = (/** @type {string} */ symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {

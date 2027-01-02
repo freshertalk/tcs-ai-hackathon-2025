@@ -1230,7 +1230,7 @@
   border-radius: var(--rd-2);
   background: var(--accent);
 }
-.idt__bar i.is-90 {
+.idt__bar i.is-wide {
   opacity: 0.25;
 }
 
@@ -1361,4 +1361,30 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* what the day has settled: a tick and the green only from 95 up */
+.idt__sure {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-mid);
+}
+.idt__sure li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  color: var(--ink-2);
+}
+.idt__sure small {
+  color: var(--ink-3);
+}
+.idt__sure b {
+  flex: none;
+  font-weight: 600;
+}
+.idt__sure li.is-sure b {
+  color: var(--up);
 }

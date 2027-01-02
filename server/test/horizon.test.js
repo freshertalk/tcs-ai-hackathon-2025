@@ -206,6 +206,9 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   assert.ok(ahead && ahead.h60.up[0] > view.anchor.price && ahead.h60.down[0] < view.anchor.price && ahead.h60.up[1] > ahead.h60.up[0] && ahead.h60.down[1] < ahead.h60.down[0], "the 9-in-10 lines lie outside the 7-in-10 lines");
   assert.ok(ahead.h60.minutes >= 5 && ahead.h60.minutes <= 60 && (!ahead.rest || ahead.rest.up[0] >= ahead.h60.up[0]));
   assert.deepEqual(ahead.held, require("../market/aheadrange").HELD);
+  // the range it keeps inside 95 times in 100, around the same price (market/sure.js)
+  const { m5, m15, h60 } = ahead.stay;
+  assert.ok(m5.low < view.anchor.price && m5.high > view.anchor.price && m5.pct < m15.pct && m15.pct <= h60.pct, JSON.stringify(ahead.stay));
   assert.ok(surely(view.levels).some((l) => l.name === "VWAP") && surely(view.levels).every((l) => l.p15 === undefined || (l.p15 >= 0 && l.p15 <= 1)));
   assert.ok(surely(view.why).length > 0 && surely(view.why).every((x) => x.text));
   assert.ok(surely(view.learning).trained && surely(surely(view.learning).examples) > 20000);

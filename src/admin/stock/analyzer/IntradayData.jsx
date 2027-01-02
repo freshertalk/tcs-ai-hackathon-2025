@@ -14,7 +14,7 @@
 import React, { useMemo, useState } from "react";
 import { adminPath } from "../../paths";
 import { compact, day, inr, isNum, num, pct, tone } from "./format";
-import { moveOver, profile, ranges, spell, steps } from "./dayData";
+import { moveOver, profile, ranges, spell, steps, surest } from "./dayData";
 import OrderBook from "./OrderBook";
 
 const enc = encodeURIComponent;
@@ -52,26 +52,47 @@ function Moves({ items }) {
   );
 }
 
-/** Every horizon on one scale, the price now in the middle: dark is 7 in 10, light is 9 in 10. */
+/** Every horizon on one scale, the price now in the middle: dark is 7 in 10, light is 95 in 100. */
 function Ranges({ rows, price }) {
-  const far = Math.max(...rows.map((r) => Math.max((r.high90 || r.high) - price, price - (r.low90 || r.low)))) || 1;
+  const far = Math.max(...rows.map((r) => Math.max(r.high - price, price - r.low))) || 1;
   const at = (v) => Math.max(0, Math.min(100, 50 + ((v - price) / far) * 50));
   const box = (lo, hi) => ({ left: `${at(lo).toFixed(1)}%`, width: `${(at(hi) - at(lo)).toFixed(1)}%` });
   return (
     <ul className="idt__ranges">
       {rows.map((r) => (
-        <li key={r.id} data-tip={isNum(r.low90) ? `On 9 of 10 occasions it stays between ${inr(r.low90)} and ${inr(r.high90)}.` : undefined}>
+        <li key={r.id} data-tip={`On 7 of 10 occasions it stays between ${inr(r.low70)} and ${inr(r.high70)}.`}>
           <span className="idt__rk">{r.label}</span>
           <b>{num(r.low)}</b>
           <span className="idt__bar" aria-hidden="true">
-            {isNum(r.low90) ? <i className="is-90" style={box(r.low90, r.high90)} /> : null}
-            <i style={box(r.low, r.high)} />
+            <i className="is-wide" style={box(r.low, r.high)} />
+            <i style={box(r.low70, r.high70)} />
           </span>
           <b>{num(r.high)}</b>
           <em>±{(((r.high - r.low) / 2 / price) * 100).toFixed(2)}%</em>
         </li>
       ))}
     </ul>
+  );
+}
+
+function Surest({ rows, held }) {
+  return (
+    <>
+      <ul className="idt__sure">
+        {rows.map((r) => (
+          <li key={r.id} className={r.sure ? "is-sure" : undefined}>
+            <span>
+              {r.label} <small>{inr(r.level)}</small>
+            </span>
+            <b>{r.sure ? "✓ " : ""}{r.pct}%</b>
+          </li>
+        ))}
+      </ul>
+      <p className="idt__note">
+        Where the day ends, not where the price goes next: no reason by itself to buy or sell.
+        {held ? ` Said at 95% or more, it came true ${Math.round(Math.min(held.side, held.extreme))} times in 100 on ${held.sessions} sessions it had not seen.` : ""}
+      </p>
+    </>
   );
 }
 
@@ -191,7 +212,8 @@ export default function IntradayData({ symbol, v, cast, quote, price, book = nul
   const rows = useMemo(() => steps(bars), [bars]);
   const vol = useMemo(() => profile(bars), [bars]);
   const far = (cast && cast.available && cast.ahead) || null;
-  const next = ranges(cast && cast.available ? cast.horizons : [], far);
+  const next = ranges(far);
+  const settled = surest(d && d.sure);
   const pace = far && far.pace ? far.pace : null;
   const first = bars ? bars[0] : null;
 
@@ -274,9 +296,9 @@ export default function IntradayData({ symbol, v, cast, quote, price, book = nul
           <div className="idt__grid">
             <div className="idt__col">
               {next.length ? (
-                <Part title="How far it may go" note="stays inside 7 times in 10">
+                <Part title="How far it may go" note="stays inside 95 times in 100">
                   <Ranges rows={next} price={price} />
-                  <p className="idt__note">A range, not a direction. {far ? "The lighter bar is 9 in 10." : ""}</p>
+                  <p className="idt__note">A range, not a direction. The dark bar is 7 in 10.</p>
                 </Part>
               ) : (
                 facts.length > 0 && market
@@ -288,6 +310,11 @@ export default function IntradayData({ symbol, v, cast, quote, price, book = nul
               ) : null}
             </div>
             <div className="idt__col">
+              {settled.length ? (
+                <Part title="What the day has settled" note="chance">
+                  <Surest rows={settled} held={d.sure.held} />
+                </Part>
+              ) : null}
               {next.length > 0 && facts.length > 0 ? market : null}
               {book ? (
                 <section className="idt__part" aria-label="Order book">

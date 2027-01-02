@@ -26,6 +26,7 @@ const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
 const N = require("./market/nowcast"); // the live-price update between bar closes (8 Dec 2026)
 const AH = require("./market/aheadrange"); // the next 60 minutes and the rest of the day (1 Jan 2027)
+const SURE = require("./market/sure"); // the range it keeps within 95 times in 100 (2 Jan 2027)
 const { sessions, msOf } = require("./robot/history");
 const { levelled } = require("./robot/rescale");
 
@@ -235,6 +236,8 @@ class Horizon {
     this._dailyAt = "";
     this._tryAt = 0;
     this._stats = new WeakMap(); // a list of sessions → what each one leaves behind (worked out once)
+    /** @type {Map<string, { today: string, pace: number }>} */ this._eves = new Map(); // how fast each stock's last session ran
+    /** @type {(() => Partial<Record<import("./market/sure").Stay, number>> | null) | null} */ this.stayScale = null; // last night's check of the 95% range (app.js)
     /** @type {Map<string, { date: string, ctx: Ctx2 | null }>} */ this._prior = new Map(); // symbol → { date, ctx }: what the sessions before today say (for the live forecast)
     this._tally = null; // the check's totals over every stock, kept until the record changes
     /** @type {Map<string, { at: number, r: ComputeOut }>} */ this._last = new Map(); // symbol → { at, r }: the last reading of a stock, lent to the early calls for fifteen seconds
@@ -1207,6 +1210,35 @@ class Horizon {
     return { fc: /** @type {Fc} */ (/** @type {unknown} */ (fc)), rows, bars: done, ctx, evidence, tilt, bias, bias1, prevClose, now, flow, flowTilt: tilts ? tilts[H.HORIZONS.indexOf(3)] || 0 : 0, flowTilt1: tilts ? tilts[H.HORIZONS.indexOf(1)] || 0 : 0, marketMissing, late };
   }
 
+  /** How far the price may go: the lines of market/aheadrange.js, and the range it keeps within 95 times in 100 (market/sure.js). */
+  _ahead(/** @type {string} */ symbol, /** @type {ComputeResult} */ r) {
+    const fc = /** @type {Fc} */ (r.fc);
+    const { price, slot } = fc.anchor;
+    const ahead = AH.aheadOf({ price, sigmaPct: fc.sigma, slot, pace: fc.pace });
+    if (!ahead) return null;
+    const usual = r.ctx && r.ctx.vol ? r.ctx.vol[slot] : null;
+    const bar = (r.bars || [])[(r.bars || []).length - 1];
+    const stay = SURE.stayOf({ price, sigmaPct: fc.sigma, slot, pace: fc.pace, volume: slot > 0 && bar ? SURE.volumeOf(bar.v, usual) : 0, eve: this._eve(symbol, fc.sigma), scale: this.stayScale ? this.stayScale() : null });
+    return { ...ahead, stay };
+  }
+
+  /** How fast the stock's last session ran (market/pace.js), 0 = usual; worked out once a day. */
+  _eve(/** @type {string} */ symbol, /** @type {number} */ sigmaPct) {
+    const today = istDate(this.now());
+    const hit = this._eves.get(symbol);
+    if (hit && hit.today === today) return hit.pace;
+    let pace = 0;
+    try {
+      const last = this._days(symbol).filter(([d]) => d < today).slice(-1)[0];
+      if (last) pace = SURE.paceOf(H.cleanBars(last[1]), sigmaPct / 100);
+    } catch (_) {
+      pace = 0; // as on a usual day
+    }
+    if (this._eves.size > 400) this._eves.clear();
+    this._eves.set(symbol, { today, pace });
+    return pace;
+  }
+
   _flowFor(/** @type {string} */ symbol, /** @type {number} */ endMs) {
     try {
       const f = typeof this.flow === "function" ? this.flow() : this.flow;
@@ -1274,7 +1306,7 @@ class Horizon {
           asOf: iso(now),
           anchor: { at: iso(r.fc.anchor.end), price: r.fc.anchor.price },
           sigmaPct: r.fc.sigma,
-          ahead: AH.aheadOf({ price: r.fc.anchor.price, sigmaPct: r.fc.sigma, slot: r.fc.anchor.slot, pace: r.fc.pace }),
+          ahead: this._ahead(symbol, r),
           headline: head ? { minutesAhead: head.minutesAhead, at: iso(head.at), h: head.h, price: head.price, pct: head.pct, low: head.low, high: head.high, pUp: head.pUp, sdPct: head.sd, call, reach: head.reach ? { minutes: head.reach.minutes, up: head.reach.up, down: head.reach.down } : null, grade, cost: costOf(head.pct) } : null,
           headline5: head5 ? { minutesAhead: Math.max(1, Math.round((head5.at - now) / 60000)), at: iso(head5.at), h: head5.h, price: head5.price, pct: head5.pct, low: head5.low, high: head5.high, pUp: head5.pUp, sdPct: head5.sd, call: call5, grade: grade5, cost: costOf(head5.pct) } : null,
           horizons: Object.values(r.fc.horizons).map((x) => ({ minutes: x.minutes, at: iso(/** @type {number} */ (x.at)), price: x.price, pct: x.pct, low: x.low, high: x.high, pUp: x.pUp })),
