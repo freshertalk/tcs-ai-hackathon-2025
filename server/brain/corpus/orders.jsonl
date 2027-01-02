@@ -1,0 +1,336 @@
+{"id": "o001", "text": "buy 100 sbin", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 100}}}
+{"id": "o002", "text": "Buy 25 shares of Reliance at market", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "RELIANCE", "side": "BUY", "qty": 25, "type": "MARKET"}}}
+{"id": "o003", "text": "get me fourty asian paints @ 2490", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "ASIANPAINT", "side": "BUY", "qty": 40, "type": "LIMIT", "price": 2490}}}
+{"id": "o004", "text": "by 50 hdfc bnk", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "HDFCBANK", "side": "BUY", "qty": 50}}}
+{"id": "o006", "text": "short sell 75 axis bank at cmp", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "AXISBANK", "side": "SELL", "qty": 75, "type": "MARKET"}}}
+{"id": "o008", "text": "buy 200 itc at 402 sl 398 tgt 410", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "ITC", "side": "BUY", "qty": 200, "type": "LIMIT", "price": 402, "stop": 398, "target": 410}}}
+{"id": "o009", "text": "15 qty L&T buy, limit 3880", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "LT", "side": "BUY", "qty": 15, "type": "LIMIT", "price": 3880}}}
+{"id": "o010", "text": "buy tata steel worth 50000", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "TATASTEEL", "side": "BUY", "value": 50000}}}
+{"id": "o012", "text": "buy rs 20k of zomato at current price", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "ETERNAL", "side": "BUY", "value": 20000, "type": "MARKET"}}}
+{"id": "o013", "text": "place a buy for 60 cipla with trigger 1510", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "CIPLA", "side": "BUY", "qty": 60, "type": "SL", "trigger": 1510}}}
+{"id": "o014", "text": "SL buy entry 100 BEL trigger 415 limit 416", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "BEL", "side": "BUY", "qty": 100, "type": "SL", "trigger": 415, "price": 416}}}
+{"id": "o015", "text": "shrt 20 dr reddy, trigger 1235", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "DRREDDY", "side": "SELL", "qty": 20, "type": "SL", "trigger": 1235}}}
+{"id": "o016", "text": "twenty five sun pharma, buy at market", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "SUNPHARMA", "side": "BUY", "qty": 25, "type": "MARKET"}}}
+{"id": "o017", "text": "can't wait, buy two hundred wipro", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "WIPRO", "side": "BUY", "qty": 200}}}
+{"id": "o018", "text": "buy 10 TCS and 20 Infosys", "lang": "en", "want": {"actions": [{"action": "order.place", "input": {"symbol": "TCS", "side": "BUY", "qty": 10}}, {"action": "order.place", "input": {"symbol": "INFY", "side": "BUY", "qty": 20}}]}}
+{"id": "o019", "text": "buy 50 ntpc at 334 and short 40 ongc at 246", "lang": "en", "want": {"actions": [{"action": "order.place", "input": {"symbol": "NTPC", "side": "BUY", "qty": 50, "type": "LIMIT", "price": 334}}, {"action": "order.place", "input": {"symbol": "ONGC", "side": "SELL", "qty": 40, "type": "LIMIT", "price": 246}}]}}
+{"id": "o020", "text": "short three hundred vedanta sl 508", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "VEDL", "side": "SELL", "qty": 300, "stop": 508}}}
+{"id": "o022", "text": "byu 30 shres of bajaj finanace", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "BAJFINANCE", "side": "BUY", "qty": 30}}}
+{"id": "o023", "text": "2k shares of vodafone idea, buy", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "IDEA", "side": "BUY", "qty": 2000}}}
+{"id": "o024", "text": "go long 80 pidilite", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "PIDILITIND", "side": "BUY", "qty": 80}}}
+{"id": "o025", "text": "buy 50 more coal india", "lang": "en", "ctx": {"pos": {"COALINDIA": 50}}, "want": {"action": "order.place", "input": {"symbol": "COALINDIA", "side": "BUY", "qty": 50}}}
+{"id": "o027", "text": "buy 12 hero motocorp with stoploss 5420", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "HEROMOTOCO", "side": "BUY", "qty": 12, "stop": 5420}}}
+{"id": "o029", "text": "buy 500 suzlon for a target of 58", "lang": "en", "want": {"action": "order.place", "input": {"symbol": "SUZLON", "side": "BUY", "qty": 500, "target": 58}}}
+{"id": "o031", "text": "50", "lang": "en", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "SBIN", "side": "BUY"}}}, "want": {"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 50}}}
+{"id": "o032", "text": "30 shares please", "lang": "en", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "TATAPOWER", "side": "SELL"}}}, "want": {"action": "order.place", "input": {"symbol": "TATAPOWER", "side": "SELL", "qty": 30}}}
+{"id": "o033", "text": "buy reliance", "lang": "en", "want": {"ask": "quantity"}}
+{"id": "o034", "text": "buy 20 hdfc", "lang": "en", "want": {"ask": "symbol"}}
+{"id": "o037", "text": "if sbin crosses 820, buy 50", "lang": "en", "want": {"ask": "what"}}
+{"id": "o038", "text": "buy 1 lot nifty 24500 ce", "lang": "en", "want": {"decline": "fno"}}
+{"id": "o039", "text": "dont buy sbin now", "lang": "en", "want": {"none": true}}
+{"id": "o042", "text": "ITC 150 buy", "lang": "en", "ctx": {"last": {"ITC": 400}}, "want": {"action": "order.place", "input": {"symbol": "ITC", "side": "BUY", "qty": 150}}}
+{"id": "o043", "text": "Fwd msg: \"BUY SUZLON NOW, sure shot tip\"", "lang": "en", "want": {"open": true}}
+{"id": "o044", "text": "reliance ke 50 share le lo", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "RELIANCE", "side": "BUY", "qty": 50}}}
+{"id": "o045", "text": "infy tees share lelo mkt pe", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "INFY", "side": "BUY", "qty": 30, "type": "MARKET"}}}
+{"id": "o046", "text": "itc ke do sau share khareed lo 401 pe", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "ITC", "side": "BUY", "qty": 200, "type": "LIMIT", "price": 401}}}
+{"id": "o047", "text": "airtel 20 qty uthao cmp pe", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "BHARTIARTL", "side": "BUY", "qty": 20, "type": "MARKET"}}}
+{"id": "o048", "text": "nestle short karo 15 share", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "NESTLEIND", "side": "SELL", "qty": 15}}}
+{"id": "o049", "text": "10k ka zomato lo", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "ETERNAL", "side": "BUY", "value": 10000}}}
+{"id": "o050", "text": "50 hazaar ki tata power kharido", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "TATAPOWER", "side": "BUY", "value": 50000}}}
+{"id": "o051", "text": "dhai sau pnb le lo", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "PNB", "side": "BUY", "qty": 250}}}
+{"id": "o052", "text": "vodafone idea ke 5 hazaar share utha lo", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "IDEA", "side": "BUY", "qty": 5000}}}
+{"id": "o054", "text": "hdfc bank 40 share lo, stop 950 target 985", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "HDFCBANK", "side": "BUY", "qty": 40, "stop": 950, "target": 985}}}
+{"id": "o056", "text": "wipro me 100 share short maro sl 249", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "WIPRO", "side": "SELL", "qty": 100, "stop": 249}}}
+{"id": "o057", "text": "trigger 1215 lagake 50 axis bank kharido", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "AXISBANK", "side": "BUY", "qty": 50, "type": "SL", "trigger": 1215}}}
+{"id": "o059", "text": "jsw steel 60 share short karna hai, trigger 1135 rakho", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "JSWSTEEL", "side": "SELL", "qty": 60, "type": "SL", "trigger": 1135}}}
+{"id": "o060", "text": "20 sbin aur 10 infy kharido", "lang": "hinglish", "want": {"actions": [{"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 20}}, {"action": "order.place", "input": {"symbol": "INFY", "side": "BUY", "qty": 10}}]}}
+{"id": "o061", "text": "bel ke 50 share lo aur hal ke 10 share short karo", "lang": "hinglish", "want": {"actions": [{"action": "order.place", "input": {"symbol": "BEL", "side": "BUY", "qty": 50}}, {"action": "order.place", "input": {"symbol": "HAL", "side": "SELL", "qty": 10}}]}}
+{"id": "o062", "text": "relaince 25 shre kharidlo", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "RELIANCE", "side": "BUY", "qty": 25}}}
+{"id": "o063", "text": "dedh sau gail le lo bhai", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "GAIL", "side": "BUY", "qty": 150}}}
+{"id": "o065", "text": "sava lakh ka bajaj finance kharido", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "BAJFINANCE", "side": "BUY", "value": 125000}}}
+{"id": "o066", "text": "iske 50 share le lo", "lang": "hinglish", "ctx": {"talk": "SBIN"}, "want": {"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 50}}}
+{"id": "o067", "text": "ye wala 40 share kharido", "lang": "hinglish", "want": {"ask": "symbol"}}
+{"id": "o068", "text": "tata ke 100 share lo", "lang": "hinglish", "want": {"ask": "symbol"}}
+{"id": "o070", "text": "sbi le lo 805", "lang": "hinglish", "ctx": {"last": {"SBIN": 812}}, "want": {"ask": "quantity"}}
+{"id": "o071", "text": "sun pharma kharid lo yaar", "lang": "hinglish", "want": {"ask": "quantity"}}
+{"id": "o073", "text": "coal india ke 80 share", "lang": "hinglish", "want": {"ask": "side"}}
+{"id": "o075", "text": "itc mat kharido abhi", "lang": "hinglish", "want": {"none": true}}
+{"id": "o076", "text": "sau share", "lang": "hinglish", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "NTPC", "side": "BUY", "type": "LIMIT", "price": 333}}}, "want": {"action": "order.place", "input": {"symbol": "NTPC", "side": "BUY", "qty": 100, "type": "LIMIT", "price": 333}}}
+{"id": "o077", "text": "naya short hai", "lang": "hinglish", "ctx": {"asked": {"about": "purpose", "action": "order.place", "input": {"symbol": "INFY", "side": "SELL", "qty": 10}}}, "want": {"action": "order.place", "input": {"symbol": "INFY", "side": "SELL", "qty": 10}}}
+{"id": "o078", "text": "infosys", "lang": "hinglish", "ctx": {"asked": {"about": "symbol", "action": "order.place", "input": {"side": "BUY", "qty": 20}}}, "want": {"action": "order.place", "input": {"symbol": "INFY", "side": "BUY", "qty": 20}}}
+{"id": "o079", "text": "sbin ke 50 share delivery me lo", "lang": "hinglish", "want": {"decline": "delivery"}}
+{"id": "o080", "text": "dlf 40k ka buy maro", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "DLF", "side": "BUY", "value": 40000}}}
+{"id": "o081", "text": "hul ke 12 share short karo 2410 pe", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "HINDUNILVR", "side": "SELL", "qty": 12, "type": "LIMIT", "price": 2410}}}
+{"id": "o083", "text": "pachas powergrid lo 279 ke bhav me", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "POWERGRID", "side": "BUY", "qty": 50, "type": "LIMIT", "price": 279}}}
+{"id": "o084", "text": "suzlon ke 1000 share market me utha lo sl 53.5", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "SUZLON", "side": "BUY", "qty": 1000, "type": "MARKET", "stop": 53.5}}}
+{"id": "o085", "text": "irctc pachees share kharido", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "IRCTC", "side": "BUY", "qty": 25}}}
+{"id": "o087", "text": "yes bank ke 2k share lelo 21.5 pe", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "YESBANK", "side": "BUY", "qty": 2000, "type": "LIMIT", "price": 21.5}}}
+{"id": "o088", "text": "rvnl 100 lo", "lang": "hinglish", "ctx": {"last": {"RVNL": 320}}, "want": {"action": "order.place", "input": {"symbol": "RVNL", "side": "BUY", "qty": 100}}}
+{"id": "o089", "text": "रिलायंस के 20 शेयर खरीदो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "RELIANCE", "side": "BUY", "qty": 20}}}
+{"id": "o090", "text": "एसबीआई के पचास शेयर ले लो मार्केट भाव पर", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 50, "type": "MARKET"}}}
+{"id": "o091", "text": "इन्फोसिस के 30 शेयर 1490 पर खरीदो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "INFY", "side": "BUY", "qty": 30, "type": "LIMIT", "price": 1490}}}
+{"id": "o092", "text": "टीसीएस 10 शेयर शॉर्ट करो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "TCS", "side": "SELL", "qty": 10}}}
+{"id": "o093", "text": "एचडीएफसी बैंक के 25 शेयर लो, स्टॉप 945, टारगेट 980", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "HDFCBANK", "side": "BUY", "qty": 25, "stop": 945, "target": 980}}}
+{"id": "o094", "text": "दस हज़ार का आईटीसी खरीद लो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "ITC", "side": "BUY", "value": 10000}}}
+{"id": "o095", "text": "टाटा स्टील के दो सौ शेयर ले लो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "TATASTEEL", "side": "BUY", "qty": 200}}}
+{"id": "o096", "text": "50 हज़ार की मारुति ले लो मार्केट पे", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "MARUTI", "side": "BUY", "value": 50000, "type": "MARKET"}}}
+{"id": "o097", "text": "एयरटेल के 15 शेयर खरीदो लिमिट 1990", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "BHARTIARTL", "side": "BUY", "qty": 15, "type": "LIMIT", "price": 1990}}}
+{"id": "o100", "text": "कोल इंडिया के ढाई सौ शेयर उठा लो 388 के भाव पे", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "COALINDIA", "side": "BUY", "qty": 250, "type": "LIMIT", "price": 388}}}
+{"id": "o101", "text": "पीएनबी 500 शेयर शॉर्ट करो मार्केट पर", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "PNB", "side": "SELL", "qty": 500, "type": "MARKET"}}}
+{"id": "o103", "text": "ज़ोमैटो के 100 शेयर लो और पेटीएम के 20 शेयर शॉर्ट करो", "lang": "hi", "want": {"actions": [{"action": "order.place", "input": {"symbol": "ETERNAL", "side": "BUY", "qty": 100}}, {"action": "order.place", "input": {"symbol": "PAYTM", "side": "SELL", "qty": 20}}]}}
+{"id": "o104", "text": "1 लाख का एक्सिस बैंक ले लो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "AXISBANK", "side": "BUY", "value": 100000}}}
+{"id": "o106", "text": "सुजलॉन हजार शेयर खरीदो 54 पर", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "SUZLON", "side": "BUY", "qty": 1000, "type": "LIMIT", "price": 54}}}
+{"id": "o107", "text": "ओएनजीसी के सौ शेयर लो टारगेट 252", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "ONGC", "side": "BUY", "qty": 100, "target": 252}}}
+{"id": "o108", "text": "इसके 40 शेयर खरीद लो", "lang": "hi", "ctx": {"talk": "HINDALCO"}, "want": {"action": "order.place", "input": {"symbol": "HINDALCO", "side": "BUY", "qty": 40}}}
+{"id": "o109", "text": "अडानी पोर्ट्स तीस शेयर ले लो, स्टॉप 1430 रखना", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "ADANIPORTS", "side": "BUY", "qty": 30, "stop": 1430}}}
+{"id": "o110", "text": "जेएसडब्ल्यू स्टील ले लो", "lang": "hi", "want": {"ask": "quantity"}}
+{"id": "o111", "text": "50 शेयर खरीद लो अभी", "lang": "hi", "want": {"ask": "symbol"}}
+{"id": "o112", "text": "बजाज के 10 शेयर खरीदो", "lang": "hi", "want": {"ask": "symbol"}}
+{"id": "o113", "text": "सिप्ला के 15 शेयर बेच दो", "lang": "hi", "want": {"ask": "purpose"}}
+{"id": "o114", "text": "हिंडाल्को के 70 शेयर", "lang": "hi", "want": {"ask": "side"}}
+{"id": "o115", "text": "अगर टीसीएस 3200 पार करे तो 10 शेयर खरीदना", "lang": "hi", "want": {"ask": "what"}}
+{"id": "o116", "text": "डीएलएफ मत खरीदो", "lang": "hi", "want": {"none": true}}
+{"id": "o117", "text": "सोना खरीदो 10 ग्राम", "lang": "hi", "want": {"decline": "commodity"}}
+{"id": "o118", "text": "दो सौ", "lang": "hi", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "IRFC", "side": "BUY"}}}, "want": {"action": "order.place", "input": {"symbol": "IRFC", "side": "BUY", "qty": 200}}}
+{"id": "o119", "text": "बीईएल के अस्सी शेयर खरीद", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "BEL", "side": "BUY", "qty": 80}}}
+{"id": "o120", "text": "हिंदुस्तान यूनिलीवर 8 शेयर शॉर्ट, 2420 पर, स्टॉप 2450, टारगेट 2360", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "HINDUNILVR", "side": "SELL", "qty": 8, "type": "LIMIT", "price": 2420, "stop": 2450, "target": 2360}}}
+{"id": "o121", "text": "केनरा बैंक के 250 शेयर मार्केट रेट पर ले लो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "CANBK", "side": "BUY", "qty": 250, "type": "MARKET"}}}
+{"id": "o122", "text": "सन फारमा 35 शेयर खरिदो 1640 पे", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "SUNPHARMA", "side": "BUY", "qty": 35, "type": "LIMIT", "price": 1640}}}
+{"id": "o123", "text": "वोडाफोन आइडिया के तीन हज़ार शेयर खरीदो", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "IDEA", "side": "BUY", "qty": 3000}}}
+{"id": "o125", "text": "इंडिगो के 5 शेयर शॉर्ट कर दो, ट्रिगर 5600", "lang": "hi", "want": {"action": "order.place", "input": {"symbol": "INDIGO", "side": "SELL", "qty": 5, "type": "SL", "trigger": 5600}}}
+{"id": "o126", "text": "SBIN के 40 शेयर खरीदो 808 पे", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "SBIN", "side": "BUY", "qty": 40, "type": "LIMIT", "price": 808}}}
+{"id": "o127", "text": "ICICI Bank के पच्चीस शेयर ले लो cmp पर", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "ICICIBANK", "side": "BUY", "qty": 25, "type": "MARKET"}}}
+{"id": "o128", "text": "TCS में 12 शेयर short करो SL 3160", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "TCS", "side": "SELL", "qty": 12, "stop": 3160}}}
+{"id": "o129", "text": "Reliance 30k का खरीद लो", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "RELIANCE", "side": "BUY", "value": 30000}}}
+{"id": "o130", "text": "HAL के 6 शेयर buy करो target 4800", "lang": "hinglish", "want": {"action": "order.place", "input": {"symbol": "HAL", "side": "BUY", "qty": 6, "target": 4800}}}
+{"id": "o131", "text": "exit all", "lang": "en", "ctx": {"pos": {"SBIN": 50, "INFY": -20}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o133", "text": "close my sbin position", "lang": "en", "ctx": {"pos": {"SBIN": 50, "ITC": 100}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "SBIN"}}}
+{"id": "o134", "text": "sell half of my infy", "lang": "en", "ctx": {"pos": {"INFY": 40}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "INFY", "percent": 50}}}
+{"id": "o135", "text": "book 30% in reliance", "lang": "en", "ctx": {"pos": {"RELIANCE": 100}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "RELIANCE", "percent": 30}}}
+{"id": "o136", "text": "exit all the losers", "lang": "en", "ctx": {"pos": {"SBIN": 50, "WIPRO": 100}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o137", "text": "close the winning trades", "lang": "en", "ctx": {"pos": {"TITAN": 10, "ITC": 200}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o138", "text": "covr grasim short", "lang": "en", "ctx": {"pos": {"GRASIM": -20}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "GRASIM"}}}
+{"id": "o139", "text": "sell eicher motors", "lang": "en", "ctx": {"pos": {"EICHERMOT": 8, "DLF": -30}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "EICHERMOT"}}}
+{"id": "o140", "text": "sell 20 axis bank", "lang": "en", "ctx": {"pos": {"AXISBANK": 60}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "AXISBANK", "qty": 20}}}
+{"id": "o141", "text": "sell 40 itc at 405", "lang": "en", "ctx": {"pos": {"ITC": 100}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ITC", "qty": 40, "price": 405}}}
+{"id": "o142", "text": "get me out of hdfc", "lang": "en", "ctx": {"pos": {"HDFCBANK": 30, "SBIN": 20}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HDFCBANK"}}}
+{"id": "o143", "text": "exit it", "lang": "en", "ctx": {"pos": {"HAL": 10, "BEL": 80}, "talk": "HAL"}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HAL"}}}
+{"id": "o144", "text": "exit titan at 3750", "lang": "en", "ctx": {"pos": {"TITAN": 15}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "TITAN", "price": 3750}}}
+{"id": "o145", "text": "cover half my wipro", "lang": "en", "ctx": {"pos": {"WIPRO": -200}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "WIPRO", "percent": 50}}}
+{"id": "o147", "text": "cut every losing position", "lang": "en", "ctx": {"pos": {"PNB": 500, "GAIL": 200}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o150", "text": "sell 25 percent of ntpc", "lang": "en", "ctx": {"pos": {"NTPC": 200}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "NTPC", "percent": 25}}}
+{"id": "o151", "text": "dump dmart", "lang": "en", "ctx": {"pos": {"DMART": 15}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "DMART"}}}
+{"id": "o153", "text": "cover 15 ongc", "lang": "en", "ctx": {"pos": {"ONGC": -40}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ONGC", "qty": 15}}}
+{"id": "o154", "text": "book profits on all my winners", "lang": "en", "ctx": {"pos": {"SAIL": 300, "NMDC": 400}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o155", "text": "exit cipla and lupin", "lang": "en", "ctx": {"pos": {"CIPLA": 20, "LUPIN": 15, "SBIN": 30}}, "want": {"actions": [{"action": "order.exit", "input": {"scope": "symbol", "symbol": "CIPLA"}}, {"action": "order.exit", "input": {"scope": "symbol", "symbol": "LUPIN"}}]}}
+{"id": "o156", "text": "don't sell sbin yet", "lang": "en", "ctx": {"pos": {"SBIN": 50}}, "want": {"none": true}}
+{"id": "o157", "text": "close hindalco at 812 limit", "lang": "en", "ctx": {"pos": {"HINDALCO": 70}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HINDALCO", "price": 812}}}
+{"id": "o158", "text": "get rid of that one", "lang": "en", "ctx": {"pos": {"IOC": 200, "BPCL": 100}}, "want": {"ask": "symbol"}}
+{"id": "o159", "text": "sab position kaat do", "lang": "hinglish", "ctx": {"pos": {"SBIN": 50, "TCS": -10}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o160", "text": "sab bech do", "lang": "hinglish", "ctx": {"pos": {"RELIANCE": 20, "ITC": 150}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o161", "text": "indian oil nikal do", "lang": "hinglish", "ctx": {"pos": {"IOC": 60}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "IOC"}}}
+{"id": "o162", "text": "infy adha bech do", "lang": "hinglish", "ctx": {"pos": {"INFY": 50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "INFY", "percent": 50}}}
+{"id": "o163", "text": "loss wale sab nikalo", "lang": "hinglish", "ctx": {"pos": {"INFY": 50, "DLF": 40}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o164", "text": "profit wali positions band karo", "lang": "hinglish", "ctx": {"pos": {"TITAN": 10, "HAL": 5}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o165", "text": "tcs cover kar lo", "lang": "hinglish", "ctx": {"pos": {"TCS": -25}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "TCS"}}}
+{"id": "o167", "text": "tata wala nikal do", "lang": "hinglish", "ctx": {"pos": {"TATASTEEL": 100, "SBIN": 20}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "TATASTEEL"}}}
+{"id": "o168", "text": "isko band karo abhi", "lang": "hinglish", "ctx": {"pos": {"VEDL": 60, "TRENT": 5}, "talk": "VEDL"}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "VEDL"}}}
+{"id": "o169", "text": "sari posisan squareoff kardo", "lang": "hinglish", "ctx": {"pos": {"LT": 5, "WIPRO": -100}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o170", "text": "itc ka 40% nikal do", "lang": "hinglish", "ctx": {"pos": {"ITC": 200}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ITC", "percent": 40}}}
+{"id": "o172", "text": "maruti me profit book karlo", "lang": "hinglish", "ctx": {"pos": {"MARUTI": 8}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "MARUTI"}}}
+{"id": "o173", "text": "zomato ke pachas share nikalo", "lang": "hinglish", "ctx": {"pos": {"ETERNAL": 150}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ETERNAL", "qty": 50}}}
+{"id": "o175", "text": "axis bank se bahar niklo", "lang": "hinglish", "ctx": {"pos": {"AXISBANK": 45, "NTPC": 50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "AXISBANK"}}}
+{"id": "o176", "text": "wipro ka short cover karo 240 pe", "lang": "hinglish", "ctx": {"pos": {"WIPRO": -120}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "WIPRO", "price": 240}}}
+{"id": "o177", "text": "har position ka aadha nikal do", "lang": "hinglish", "ctx": {"pos": {"SBIN": 100, "GAIL": 200}}, "want": {"action": "order.exit", "input": {"scope": "all", "percent": 50}}}
+{"id": "o179", "text": "adani pawar exit maro yaar", "lang": "hinglish", "ctx": {"pos": {"ADANIPOWER": 90}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ADANIPOWER"}}}
+{"id": "o180", "text": "sbin mat becho abhi", "lang": "hinglish", "ctx": {"pos": {"SBIN": 50}}, "want": {"none": true}}
+{"id": "o182", "text": "dlf ke 20 share cover kar", "lang": "hinglish", "ctx": {"pos": {"DLF": -50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "DLF", "qty": 20}}}
+{"id": "o183", "text": "pnb aur canara bank dono bech do", "lang": "hinglish", "ctx": {"pos": {"PNB": 400, "CANBK": 200}}, "want": {"actions": [{"action": "order.exit", "input": {"scope": "symbol", "symbol": "PNB"}}, {"action": "order.exit", "input": {"scope": "symbol", "symbol": "CANBK"}}]}}
+{"id": "o184", "text": "jitne munafe me hai sab book karo", "lang": "hinglish", "ctx": {"pos": {"BEL": 100, "HAL": 10}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o185", "text": "exti kardo tata power", "lang": "hinglish", "ctx": {"pos": {"TATAPOWER": 75}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "TATAPOWER"}}}
+{"id": "o187", "text": "vedanta bees percent bech do", "lang": "hinglish", "ctx": {"pos": {"VEDL": 100}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "VEDL", "percent": 20}}}
+{"id": "o188", "text": "सब बेच दो", "lang": "hi", "ctx": {"pos": {"INFY": 20, "ITC": 100}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o189", "text": "सारी पोजीशन बंद करो", "lang": "hi", "ctx": {"pos": {"SBIN": 30, "TCS": -15}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "o194", "text": "घाटे वाले सब काट दो", "lang": "hi", "ctx": {"pos": {"SAIL": 200, "DLF": 30}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o195", "text": "मुनाफे वाली पोजीशन बंद कर दो", "lang": "hi", "ctx": {"pos": {"BEL": 100, "LT": 5}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o196", "text": "आईटीसी के 20 शेयर बेच दो", "lang": "hi", "ctx": {"pos": {"ITC": 80}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "ITC", "qty": 20}}}
+{"id": "o197", "text": "मारुति में मुनाफा बुक करो", "lang": "hi", "ctx": {"pos": {"MARUTI": 6}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "MARUTI"}}}
+{"id": "o199", "text": "एचडीएफसी निकाल दो", "lang": "hi", "ctx": {"pos": {"HDFCBANK": 35, "WIPRO": 50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HDFCBANK"}}}
+{"id": "o200", "text": "ट्रेंट 4250 पर बेच दो", "lang": "hi", "ctx": {"pos": {"TRENT": 12}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "TRENT", "price": 4250}}}
+{"id": "o201", "text": "विप्रो का 30 प्रतिशत बेचो", "lang": "hi", "ctx": {"pos": {"WIPRO": 200}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "WIPRO", "percent": 30}}}
+{"id": "o202", "text": "एयरटेल का पच्चीस परसेंट निकालो", "lang": "hi", "ctx": {"pos": {"BHARTIARTL": 40}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "BHARTIARTL", "percent": 25}}}
+{"id": "o203", "text": "नुकसान वाली सभी पोजीशन से निकलो", "lang": "hi", "ctx": {"pos": {"PNB": 300, "ADANIPOWER": 200}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o204", "text": "हर पोजीशन का आधा बंद करो", "lang": "hi", "ctx": {"pos": {"NTPC": 100, "GAIL": 100}}, "want": {"action": "order.exit", "input": {"scope": "all", "percent": 50}}}
+{"id": "o205", "text": "एक्सिस बैंक मत बेचो", "lang": "hi", "ctx": {"pos": {"AXISBANK": 20}}, "want": {"none": true}}
+{"id": "o206", "text": "कोल इंडिया के दस शेयर कवर कर दो", "lang": "hi", "ctx": {"pos": {"COALINDIA": -30}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "COALINDIA", "qty": 10}}}
+{"id": "o208", "text": "ओएनजीसी और गेल दोनों से निकलो", "lang": "hi", "ctx": {"pos": {"ONGC": 100, "GAIL": 150}}, "want": {"actions": [{"action": "order.exit", "input": {"scope": "symbol", "symbol": "ONGC"}}, {"action": "order.exit", "input": {"scope": "symbol", "symbol": "GAIL"}}]}}
+{"id": "o210", "text": "एनटीपीसी पोजिसन काट दे", "lang": "hi", "ctx": {"pos": {"NTPC": 90}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "NTPC"}}}
+{"id": "o211", "text": "जो फायदे में हैं सब बुक कर लो", "lang": "hi", "ctx": {"pos": {"TRENT": 5, "CIPLA": 20}}, "want": {"action": "order.exit", "input": {"scope": "winning"}}}
+{"id": "o212", "text": "SBIN आधा बेच दो", "lang": "hinglish", "ctx": {"pos": {"SBIN": 80}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "SBIN", "percent": 50}}}
+{"id": "o213", "text": "सारे losers exit करो", "lang": "hinglish", "ctx": {"pos": {"IRFC": 200, "RVNL": 100}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "o215", "text": "Bajaj Finserv से exit कर दो", "lang": "hinglish", "ctx": {"pos": {"BAJAJFINSV": 15}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "BAJAJFINSV"}}}
+{"id": "o216", "text": "set sbin stop at 800", "lang": "en", "ctx": {"pos": {"SBIN": 50}}, "want": {"action": "order.stop", "input": {"symbol": "SBIN", "trigger": 800}}}
+{"id": "o217", "text": "move infy sl to 1480", "lang": "en", "ctx": {"pos": {"INFY": 30}}, "want": {"action": "order.stop", "input": {"symbol": "INFY", "trigger": 1480}}}
+{"id": "o219", "text": "put a stop on tcs at 3150", "lang": "en", "ctx": {"pos": {"TCS": -20}, "last": {"TCS": 3110}}, "want": {"action": "order.stop", "input": {"symbol": "TCS", "trigger": 3150}}}
+{"id": "o220", "text": "raise kotak bank stop to 2085", "lang": "en", "ctx": {"pos": {"KOTAKBANK": 40}}, "want": {"action": "order.stop", "input": {"symbol": "KOTAKBANK", "trigger": 2085}}}
+{"id": "o222", "text": "put a stoploss on maruti", "lang": "en", "ctx": {"pos": {"MARUTI": 5}}, "want": {"ask": "price"}}
+{"id": "o225", "text": "axis bnk sl 1185", "lang": "en", "ctx": {"pos": {"AXISBANK": 50}}, "want": {"action": "order.stop", "input": {"symbol": "AXISBANK", "trigger": 1185}}}
+{"id": "o226", "text": "bring the wipro stop down to 248", "lang": "en", "ctx": {"pos": {"WIPRO": -100}, "last": {"WIPRO": 243}}, "want": {"action": "order.stop", "input": {"symbol": "WIPRO", "trigger": 248}}}
+{"id": "o227", "text": "update stop for bharat electronics, 404 now", "lang": "en", "ctx": {"pos": {"BEL": 120}}, "want": {"action": "order.stop", "input": {"symbol": "BEL", "trigger": 404}}}
+{"id": "o228", "text": "sbin ka sl 802 karo", "lang": "hinglish", "ctx": {"pos": {"SBIN": 40}}, "want": {"action": "order.stop", "input": {"symbol": "SBIN", "trigger": 802}}}
+{"id": "o229", "text": "infy me stoploss lagao 1478 pe", "lang": "hinglish", "ctx": {"pos": {"INFY": 25}}, "want": {"action": "order.stop", "input": {"symbol": "INFY", "trigger": 1478}}}
+{"id": "o230", "text": "reliance ka stop 1390 pe shift kardo", "lang": "hinglish", "ctx": {"pos": {"RELIANCE": 30}}, "want": {"action": "order.stop", "input": {"symbol": "RELIANCE", "trigger": 1390}}}
+{"id": "o231", "text": "tcs ka stop lagao", "lang": "hinglish", "ctx": {"pos": {"TCS": 10}}, "want": {"ask": "price"}}
+{"id": "o234", "text": "tata steel ka stoploss ek sau painsath rakho", "lang": "hinglish", "ctx": {"pos": {"TATASTEEL": 300}}, "want": {"action": "order.stop", "input": {"symbol": "TATASTEEL", "trigger": 165}}}
+{"id": "o236", "text": "paytm ke lye 1235 ka stop rakh do", "lang": "hinglish", "ctx": {"pos": {"PAYTM": 20}}, "want": {"action": "order.stop", "input": {"symbol": "PAYTM", "trigger": 1235}}}
+{"id": "o237", "text": "dlf short hai, uska sl 731 kar", "lang": "hinglish", "ctx": {"pos": {"DLF": -40}, "last": {"DLF": 722}}, "want": {"action": "order.stop", "input": {"symbol": "DLF", "trigger": 731}}}
+{"id": "o238", "text": "bajaj finanace stoplos 990 krdo", "lang": "hinglish", "ctx": {"pos": {"BAJFINANCE": 60}}, "want": {"action": "order.stop", "input": {"symbol": "BAJFINANCE", "trigger": 990}}}
+{"id": "o239", "text": "ntpc ka stop badal ke 329 kar", "lang": "hinglish", "ctx": {"pos": {"NTPC": 150}}, "want": {"action": "order.stop", "input": {"symbol": "NTPC", "trigger": 329}}}
+{"id": "o240", "text": "एसबीआई का स्टॉप 801 पर लगाओ", "lang": "hi", "ctx": {"pos": {"SBIN": 25}}, "want": {"action": "order.stop", "input": {"symbol": "SBIN", "trigger": 801}}}
+{"id": "o242", "text": "रिलायंस में स्टॉप लॉस लगा दो", "lang": "hi", "ctx": {"pos": {"RELIANCE": 15}}, "want": {"ask": "price"}}
+{"id": "o243", "text": "टाइटन का स्टॉप ऊपर 3670 पर ले जाओ", "lang": "hi", "ctx": {"pos": {"TITAN": 8}, "last": {"TITAN": 3715}}, "want": {"action": "order.stop", "input": {"symbol": "TITAN", "trigger": 3670}}}
+{"id": "o245", "text": "स्टॉप 1370 पर लगा दो", "lang": "hi", "ctx": {"pos": {"ICICIBANK": 20, "RELIANCE": 20}}, "want": {"ask": "symbol"}}
+{"id": "o246", "text": "पीएनबी का स्टॉप एक सौ अठारह पर रखो", "lang": "hi", "ctx": {"pos": {"PNB": 400}}, "want": {"action": "order.stop", "input": {"symbol": "PNB", "trigger": 118}}}
+{"id": "o247", "text": "विप्रो शॉर्ट का स्टॉपलॉस 251 पर खिसकाओ", "lang": "hi", "ctx": {"pos": {"WIPRO": -80}, "last": {"WIPRO": 245}}, "want": {"action": "order.stop", "input": {"symbol": "WIPRO", "trigger": 251}}}
+{"id": "o248", "text": "एलएंडटी का स्टाप लास बदलकर 3850 कर दो", "lang": "hi", "ctx": {"pos": {"LT": 12}}, "want": {"action": "order.stop", "input": {"symbol": "LT", "trigger": 3850}}}
+{"id": "o249", "text": "TCS का SL 3060 करो", "lang": "hinglish", "ctx": {"pos": {"TCS": 15}}, "want": {"action": "order.stop", "input": {"symbol": "TCS", "trigger": 3060}}}
+{"id": "o250", "text": "HDFC Bank में 948 का stop लगाओ", "lang": "hinglish", "ctx": {"pos": {"HDFCBANK": 25}}, "want": {"action": "order.stop", "input": {"symbol": "HDFCBANK", "trigger": 948}}}
+{"id": "o251", "text": "cancel all orders", "lang": "en", "ctx": {"pending": [{"symbol": "TCS", "side": "BUY", "type": "LIMIT"}, {"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "o252", "text": "cancel my order", "lang": "en", "ctx": {"pending": [{"symbol": "TCS", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "TCS"}}}
+{"id": "o254", "text": "cancel the order", "lang": "en", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}, {"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o256", "text": "remove evry pending order", "lang": "en", "ctx": {"pending": [{"symbol": "LT", "side": "BUY", "type": "LIMIT"}, {"symbol": "NTPC", "side": "BUY", "type": "SL"}, {"symbol": "GAIL", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "o257", "text": "scrap the reliance limit order", "lang": "en", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "RELIANCE"}}}
+{"id": "o258", "text": "pls cancel it", "lang": "en", "ctx": {"pending": [{"symbol": "MARUTI", "side": "BUY", "type": "LIMIT"}, {"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}], "talk": "MARUTI"}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "MARUTI"}}}
+{"id": "o259", "text": "cancel sun pharma and itc orders", "lang": "en", "ctx": {"pending": [{"symbol": "SUNPHARMA", "side": "BUY", "type": "LIMIT"}, {"symbol": "ITC", "side": "BUY", "type": "LIMIT"}, {"symbol": "TCS", "side": "BUY", "type": "LIMIT"}]}, "want": {"actions": [{"action": "order.cancel", "input": {"scope": "symbol", "symbol": "SUNPHARMA"}}, {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "ITC"}}]}}
+{"id": "o260", "text": "don't cancel the order", "lang": "en", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"none": true}}
+{"id": "o261", "text": "sare order cancel karo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "HAL", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "o262", "text": "mera order cancel kar do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "AXISBANK", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "AXISBANK"}}}
+{"id": "o263", "text": "order hatao", "lang": "hinglish", "ctx": {"pending": [{"symbol": "TITAN", "side": "BUY", "type": "LIMIT"}, {"symbol": "DLF", "side": "SELL", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o264", "text": "sbin wala order hata do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "SBIN"}}}
+{"id": "o265", "text": "jitne pending order hai sab radd karo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "CIPLA", "side": "BUY", "type": "LIMIT"}, {"symbol": "LUPIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "o266", "text": "itc ka order cancle krdo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "ITC", "side": "BUY", "type": "LIMIT"}, {"symbol": "PNB", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "ITC"}}}
+{"id": "o267", "text": "iska order cancel kar do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "BEL", "side": "BUY", "type": "SL"}, {"symbol": "HAL", "side": "BUY", "type": "LIMIT"}], "talk": "BEL"}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "BEL"}}}
+{"id": "o268", "text": "reliance ka limit order wapas lo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}, {"symbol": "TCS", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "RELIANCE"}}}
+{"id": "o270", "text": "order cancel mat karo, rehne do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "GAIL", "side": "BUY", "type": "LIMIT"}]}, "want": {"none": true}}
+{"id": "o271", "text": "सारे ऑर्डर रद्द करो", "lang": "hi", "ctx": {"pending": [{"symbol": "TCS", "side": "BUY", "type": "LIMIT"}, {"symbol": "ONGC", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "o272", "text": "मेरा ऑर्डर कैंसल करो", "lang": "hi", "ctx": {"pending": [{"symbol": "COALINDIA", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "COALINDIA"}}}
+{"id": "o273", "text": "ऑर्डर हटा दो", "lang": "hi", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "MARUTI", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o274", "text": "टीसीएस का आर्डर रद कर दो", "lang": "hi", "ctx": {"pending": [{"symbol": "TCS", "side": "SELL", "type": "LIMIT"}, {"symbol": "LT", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "TCS"}}}
+{"id": "o275", "text": "इन्फोसिस वाला पेंडिंग ऑर्डर निकाल दो", "lang": "hi", "ctx": {"pending": [{"symbol": "INFY", "side": "BUY", "type": "SL"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "INFY"}}}
+{"id": "o277", "text": "मारुति का आर्डर कैंसिल", "lang": "hi", "ctx": {"pending": [{"symbol": "MARUTI", "side": "BUY", "type": "LIMIT"}, {"symbol": "ITC", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "MARUTI"}}}
+{"id": "o279", "text": "एनटीपीसी और ओएनजीसी के ऑर्डर रद्द करो", "lang": "hi", "ctx": {"pending": [{"symbol": "NTPC", "side": "BUY", "type": "LIMIT"}, {"symbol": "ONGC", "side": "BUY", "type": "LIMIT"}, {"symbol": "BEL", "side": "BUY", "type": "LIMIT"}]}, "want": {"actions": [{"action": "order.cancel", "input": {"scope": "symbol", "symbol": "NTPC"}}, {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "ONGC"}}]}}
+{"id": "o280", "text": "SBIN का order cancel करो", "lang": "hinglish", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "TCS", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "SBIN"}}}
+{"id": "o282", "text": "make my infy order 30 shares", "lang": "en", "ctx": {"pending": [{"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "INFY", "qty": 30}}}
+{"id": "o283", "text": "modify reliance limit to 1388", "lang": "en", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}, {"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "RELIANCE", "price": 1388}}}
+{"id": "o284", "text": "change the order price to 1190", "lang": "en", "ctx": {"pending": [{"symbol": "AXISBANK", "side": "BUY", "type": "LIMIT"}, {"symbol": "ICICIBANK", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o287", "text": "chnage its order price to 955", "lang": "en", "ctx": {"pending": [{"symbol": "HDFCBANK", "side": "BUY", "type": "LIMIT"}, {"symbol": "TCS", "side": "BUY", "type": "LIMIT"}], "talk": "HDFCBANK"}, "want": {"action": "order.modify", "input": {"symbol": "HDFCBANK", "price": 955}}}
+{"id": "o288", "text": "tcs ke order ka rate 3075 kardo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "TCS", "side": "BUY", "type": "LIMIT"}, {"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "TCS", "price": 3075}}}
+{"id": "o289", "text": "infy order ki quantity 40 karo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "INFY", "qty": 40}}}
+{"id": "o290", "text": "order ka price 1385 kar do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}, {"symbol": "ICICIBANK", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o291", "text": "sbin order me share sau kar do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "ITC", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "SBIN", "qty": 100}}}
+{"id": "o292", "text": "axis bank order ka limit badal ke 1185 karo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "AXISBANK", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "AXISBANK", "price": 1185}}}
+{"id": "o293", "text": "iske order ka bhav 396 karo", "lang": "hinglish", "ctx": {"pending": [{"symbol": "ITC", "side": "BUY", "type": "LIMIT"}, {"symbol": "NTPC", "side": "BUY", "type": "LIMIT"}], "talk": "ITC"}, "want": {"action": "order.modify", "input": {"symbol": "ITC", "price": 396}}}
+{"id": "o295", "text": "रिलायंस ऑर्डर का भाव 1392 कर दो", "lang": "hi", "ctx": {"pending": [{"symbol": "RELIANCE", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "RELIANCE", "price": 1392}}}
+{"id": "o296", "text": "टीसीएस ऑर्डर में मात्रा 20 करो", "lang": "hi", "ctx": {"pending": [{"symbol": "TCS", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "TCS", "qty": 20}}}
+{"id": "o297", "text": "ऑर्डर का दाम 810 करो", "lang": "hi", "ctx": {"pending": [{"symbol": "SBIN", "side": "BUY", "type": "LIMIT"}, {"symbol": "HINDALCO", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "o299", "text": "आईटीसी ऑर्डर के शेयर दो सौ कर दो", "lang": "hi", "ctx": {"pending": [{"symbol": "ITC", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "ITC", "qty": 200}}}
+{"id": "o300", "text": "INFY order का price 1488 करो", "lang": "hinglish", "ctx": {"pending": [{"symbol": "INFY", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "INFY", "price": 1488}}}
+{"id": "o301", "text": "turn on trading", "lang": "en", "want": {"action": "control.set", "input": {"id": "trading", "on": true}}}
+{"id": "o302", "text": "switch off trailing stops", "lang": "en", "want": {"action": "control.set", "input": {"id": "trail", "on": false}}}
+{"id": "o303", "text": "enable loss shield", "lang": "en", "want": {"action": "control.set", "input": {"id": "shield", "on": true}}}
+{"id": "o304", "text": "turn off auto square-off", "lang": "en", "want": {"action": "control.set", "input": {"id": "square-off", "on": false}}}
+{"id": "o305", "text": "snipr on", "lang": "en", "want": {"action": "control.set", "input": {"id": "sniper", "on": true}}}
+{"id": "o306", "text": "autopilot off", "lang": "en", "want": {"action": "control.set", "input": {"id": "autopilot", "on": false}}}
+{"id": "o308", "text": "disable cancel on close", "lang": "en", "want": {"action": "control.set", "input": {"id": "cancel-on-close", "on": false}}}
+{"id": "o309", "text": "exit guard on pls", "lang": "en", "want": {"action": "control.set", "input": {"id": "exit-guard", "on": true}}}
+{"id": "o310", "text": "turn off the risk guard", "lang": "en", "want": {"action": "control.set", "input": {"id": "risk", "on": false}}}
+{"id": "o311", "text": "switch the daily goal on", "lang": "en", "want": {"action": "control.set", "input": {"id": "goal", "on": true}}}
+{"id": "o312", "text": "enable one press", "lang": "en", "want": {"action": "control.set", "input": {"id": "one-press", "on": true}}}
+{"id": "o313", "text": "circuit switch off", "lang": "en", "want": {"action": "control.set", "input": {"id": "circuit", "on": false}}}
+{"id": "o314", "text": "turn off every switch", "lang": "en", "want": {"action": "control.set", "input": {"id": "all", "on": false}}}
+{"id": "o315", "text": "disbale snipper", "lang": "en", "want": {"action": "control.set", "input": {"id": "sniper", "on": false}}}
+{"id": "o317", "text": "trading band kardo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "trading", "on": false}}}
+{"id": "o318", "text": "trailing stop on karo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "trail", "on": true}}}
+{"id": "o319", "text": "schedule wala switch band karo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "schedule", "on": false}}}
+{"id": "o321", "text": "cirkit switch on kardo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "circuit", "on": true}}}
+{"id": "o322", "text": "auto squareoff chalu kar", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "square-off", "on": true}}}
+{"id": "o323", "text": "exit guard band kar do", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "exit-guard", "on": false}}}
+{"id": "o324", "text": "mujhe sniper chahiye, on kar do", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "sniper", "on": true}}}
+{"id": "o325", "text": "auto pilot chaalu kro", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "autopilot", "on": true}}}
+{"id": "o326", "text": "loss sheild band kar", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "shield", "on": false}}}
+{"id": "o327", "text": "risk guard on kar do bhai", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "risk", "on": true}}}
+{"id": "o328", "text": "daily goal band karo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "goal", "on": false}}}
+{"id": "o329", "text": "one press ko off karo", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "one-press", "on": false}}}
+{"id": "o330", "text": "sare switch band kar do", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "all", "on": false}}}
+{"id": "o331", "text": "ट्रेडिंग चालू कर दो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "trading", "on": true}}}
+{"id": "o332", "text": "ट्रेडिंग बंद करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "trading", "on": false}}}
+{"id": "o333", "text": "ट्रेलिंग स्टॉप बंद कर दो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "trail", "on": false}}}
+{"id": "o334", "text": "शेड्यूल चालू करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "schedule", "on": true}}}
+{"id": "o335", "text": "कैंसल ऑन क्लोज बंद करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "cancel-on-close", "on": false}}}
+{"id": "o338", "text": "एग्जिट गार्ड ऑन करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "exit-guard", "on": true}}}
+{"id": "o339", "text": "स्नाईपर बंद करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "sniper", "on": false}}}
+{"id": "o340", "text": "ऑटोपायलट शुरू करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "autopilot", "on": true}}}
+{"id": "o341", "text": "लास शील्ड आन कर दो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "shield", "on": true}}}
+{"id": "o342", "text": "रिस्क गार्ड बंद करो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "risk", "on": false}}}
+{"id": "o343", "text": "डेली गोल ऑन कर दो", "lang": "hi", "want": {"action": "control.set", "input": {"id": "goal", "on": true}}}
+{"id": "o345", "text": "सारे switch off कर दो", "lang": "hinglish", "want": {"action": "control.set", "input": {"id": "all", "on": false}}}
+{"id": "o346", "text": "turn off AI", "lang": "en", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o347", "text": "switch the ai back on", "lang": "en", "want": {"action": "ai.switch", "input": {"on": true}}}
+{"id": "o348", "text": "disable ai for now", "lang": "en", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o349", "text": "ai band kar do", "lang": "hinglish", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o351", "text": "AI ko of kardo bhai", "lang": "hinglish", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o352", "text": "ai wapas on kar", "lang": "hinglish", "want": {"action": "ai.switch", "input": {"on": true}}}
+{"id": "o353", "text": "एआई बंद करो", "lang": "hi", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o354", "text": "एआई फिर से चालू कर दो", "lang": "hi", "want": {"action": "ai.switch", "input": {"on": true}}}
+{"id": "o355", "text": "AI को बंद कर दो", "lang": "hinglish", "want": {"action": "ai.switch", "input": {"on": false}}}
+{"id": "o356", "text": "hit the kill switch", "lang": "en", "want": {"action": "kill", "input": {}}}
+{"id": "o358", "text": "kill switch daba do", "lang": "hinglish", "want": {"action": "kill", "input": {}}}
+{"id": "o359", "text": "killswich chala do jaldi", "lang": "hinglish", "want": {"action": "kill", "input": {}}}
+{"id": "o361", "text": "किल स्विच चालू कर दो तुरंत", "lang": "hi", "want": {"action": "kill", "input": {}}}
+{"id": "o362", "text": "tighten the trailing stop on sbin", "lang": "en", "ctx": {"pos": {"SBIN": 50}}, "want": {"action": "trail.adjust", "input": {"symbol": "SBIN", "tightness": "tighter"}}}
+{"id": "o363", "text": "loosen my trialing stops", "lang": "en", "ctx": {"pos": {"SBIN": 50, "TCS": 10}}, "want": {"action": "trail.adjust", "input": {"tightness": "looser"}}}
+{"id": "o364", "text": "set trailing back to standard", "lang": "en", "want": {"action": "trail.adjust", "input": {"tightness": "standard"}}}
+{"id": "o365", "text": "reliance ka trail tight karo", "lang": "hinglish", "ctx": {"pos": {"RELIANCE": 30}}, "want": {"action": "trail.adjust", "input": {"symbol": "RELIANCE", "tightness": "tighter"}}}
+{"id": "o366", "text": "trailing thoda dheela kar do", "lang": "hinglish", "ctx": {"pos": {"ITC": 100, "HAL": 5}}, "want": {"action": "trail.adjust", "input": {"tightness": "looser"}}}
+{"id": "o368", "text": "iska trailing aur tight kar do", "lang": "hinglish", "ctx": {"pos": {"TITAN": 10}, "talk": "TITAN"}, "want": {"action": "trail.adjust", "input": {"symbol": "TITAN", "tightness": "tighter"}}}
+{"id": "o369", "text": "सब ट्रेलिंग स्टॉप टाइट करो", "lang": "hi", "ctx": {"pos": {"INFY": 20, "LT": 10}}, "want": {"action": "trail.adjust", "input": {"tightness": "tighter"}}}
+{"id": "o370", "text": "इन्फोसिस का ट्रेल ढीला करो", "lang": "hi", "ctx": {"pos": {"INFY": 20}}, "want": {"action": "trail.adjust", "input": {"symbol": "INFY", "tightness": "looser"}}}
+{"id": "o371", "text": "TCS का trailing standard कर दो", "lang": "hinglish", "ctx": {"pos": {"TCS": 10}}, "want": {"action": "trail.adjust", "input": {"symbol": "TCS", "tightness": "standard"}}}
+{"id": "o372", "text": "set daily goal to 2%", "lang": "en", "want": {"action": "goal.set", "input": {"targetPct": 2}}}
+{"id": "o373", "text": "goal one and a half percent, stop 1 percent", "lang": "en", "want": {"action": "goal.set", "input": {"targetPct": 1.5, "stopPct": 1}}}
+{"id": "o374", "text": "set my daily goal to 5000 rupees", "lang": "en", "want": {"ask": "price"}}
+{"id": "o375", "text": "aaj ka goal 3% rakho", "lang": "hinglish", "want": {"action": "goal.set", "input": {"targetPct": 3}}}
+{"id": "o376", "text": "daily goal do percent aur stop ek percent karo", "lang": "hinglish", "want": {"action": "goal.set", "input": {"targetPct": 2, "stopPct": 1}}}
+{"id": "o378", "text": "goal ka stop 0.75% kar do", "lang": "hinglish", "want": {"action": "goal.set", "input": {"stopPct": 0.75}}}
+{"id": "o379", "text": "डेली गोल ढाई प्रतिशत करो", "lang": "hi", "want": {"action": "goal.set", "input": {"targetPct": 2.5}}}
+{"id": "o382", "text": "set daily loss limit to 5000", "lang": "en", "want": {"action": "risk.set", "input": {"dailyLoss": 5000}}}
+{"id": "o383", "text": "max eight orders a day", "lang": "en", "want": {"action": "risk.set", "input": {"maxOrders": 8}}}
+{"id": "o384", "text": "max qty per order 300", "lang": "en", "want": {"action": "limits.set", "input": {"maxQty": 300}}}
+{"id": "o385", "text": "set profit lock at 4k", "lang": "en", "want": {"action": "risk.set", "input": {"profitLock": 4000}}}
+{"id": "o386", "text": "roz ka max loss 3 hazaar rakho", "lang": "hinglish", "want": {"action": "risk.set", "input": {"dailyLoss": 3000}}}
+{"id": "o387", "text": "ek time pe max 4 position open rakhna", "lang": "hinglish", "want": {"action": "risk.set", "input": {"maxOpen": 4}}}
+{"id": "o388", "text": "ek order ki max value 50k karo", "lang": "hinglish", "want": {"action": "limits.set", "input": {"maxValue": 50000}}}
+{"id": "o389", "text": "profit lock 6000 pe kardo", "lang": "hinglish", "want": {"action": "risk.set", "input": {"profitLock": 6000}}}
+{"id": "o392", "text": "एक ऑर्डर में अधिकतम 250 शेयर रखो", "lang": "hi", "want": {"action": "limits.set", "input": {"maxQty": 250}}}
+{"id": "o394", "text": "alert me when sbin is above 825", "lang": "en", "want": {"action": "alert.add", "input": {"symbol": "SBIN", "price": 825, "dir": "above"}}}
+{"id": "o395", "text": "reliance alert at 1410", "lang": "en", "want": {"action": "alert.add", "input": {"symbol": "RELIANCE", "price": 1410}}}
+{"id": "o397", "text": "set an alrt on tcs at 3150", "lang": "en", "want": {"action": "alert.add", "input": {"symbol": "TCS", "price": 3150}}}
+{"id": "o398", "text": "remove the itc alert", "lang": "en", "want": {"action": "alert.remove", "input": {"symbol": "ITC"}}}
+{"id": "o401", "text": "put an alert on hdfc bank below 940", "lang": "en", "want": {"action": "alert.add", "input": {"symbol": "HDFCBANK", "price": 940, "dir": "below"}}}
+{"id": "o402", "text": "i dont need the maruti alert anymore, delete it", "lang": "en", "want": {"action": "alert.remove", "input": {"symbol": "MARUTI"}}}
+{"id": "o404", "text": "zomato 310 ke upar jaye to alert dena", "lang": "hinglish", "want": {"action": "alert.add", "input": {"symbol": "ETERNAL", "price": 310, "dir": "above"}}}
+{"id": "o405", "text": "wipro 238 se neeche aaye to alert bhejo", "lang": "hinglish", "want": {"action": "alert.add", "input": {"symbol": "WIPRO", "price": 238, "dir": "below"}}}
+{"id": "o406", "text": "isme 1500 ka alert lagao", "lang": "hinglish", "ctx": {"talk": "HCLTECH"}, "want": {"action": "alert.add", "input": {"symbol": "HCLTECH", "price": 1500}}}
+{"id": "o407", "text": "sab alert hata do", "lang": "hinglish", "want": {"action": "alert.remove", "input": {}}}
+{"id": "o408", "text": "asian paints ka alert nikal do", "lang": "hinglish", "want": {"action": "alert.remove", "input": {"symbol": "ASIANPAINT"}}}
+{"id": "o409", "text": "tata power ka alert set karo chaar sau pe", "lang": "hinglish", "want": {"action": "alert.add", "input": {"symbol": "TATAPOWER", "price": 400}}}
+{"id": "o410", "text": "hdfc pe 950 ka alert lagao", "lang": "hinglish", "want": {"ask": "symbol"}}
+{"id": "o411", "text": "airtel ka alert lagao", "lang": "hinglish", "want": {"ask": "price"}}
+{"id": "o412", "text": "एसबीआई 820 पर अलर्ट लगाओ", "lang": "hi", "want": {"action": "alert.add", "input": {"symbol": "SBIN", "price": 820}}}
+{"id": "o413", "text": "रिलायंस 1380 के नीचे जाए तो अलर्ट करना", "lang": "hi", "want": {"action": "alert.add", "input": {"symbol": "RELIANCE", "price": 1380, "dir": "below"}}}
+{"id": "o415", "text": "सारे अलर्ट हटाओ", "lang": "hi", "want": {"action": "alert.remove", "input": {}}}
+{"id": "o416", "text": "इन्फोसिस का अलर्ट हटा दो", "lang": "hi", "want": {"action": "alert.remove", "input": {"symbol": "INFY"}}}
+{"id": "o417", "text": "पीएनबी का अलर्ट एक सौ पच्चीस पर लगा दो", "lang": "hi", "want": {"action": "alert.add", "input": {"symbol": "PNB", "price": 125}}}
+{"id": "o418", "text": "डिविस लैब का अलर्ट 6400 पर सेट करो", "lang": "hi", "want": {"action": "alert.add", "input": {"symbol": "DIVISLAB", "price": 6400}}}
+{"id": "o419", "text": "टीसीएस वाला अलर्ट डिलीट करो", "lang": "hi", "want": {"action": "alert.remove", "input": {"symbol": "TCS"}}}
+{"id": "o420", "text": "ITC पर 410 का alert लगाओ", "lang": "hinglish", "want": {"action": "alert.add", "input": {"symbol": "ITC", "price": 410}}}

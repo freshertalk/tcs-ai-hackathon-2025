@@ -1,0 +1,336 @@
+{"id": "q001", "text": "sbin price", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "SBIN"}}}
+{"id": "q002", "text": "wats the rate of hdfc bank rn", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "HDFCBANK"}}}
+{"id": "q003", "text": "titan", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "TITAN"}}}
+{"id": "q004", "text": "How much is Maruti trading at?", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "MARUTI"}}}
+{"id": "q006", "text": "what's the day's high and low of Tata Steel", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "TATASTEEL"}}}
+{"id": "q007", "text": "how much volume has Yes Bank done today", "lang": "en", "want": {"action": "stock.quote", "input": {"symbol": "YESBANK"}}}
+{"id": "q010", "text": "what is it trading at now", "lang": "en", "ctx": {"talk": "LT"}, "want": {"action": "stock.quote", "input": {"symbol": "LT"}}}
+{"id": "q011", "text": "reliance ka bhav batao", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "RELIANCE"}}}
+{"id": "q012", "text": "itc kitne pe chl rha h", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "ITC"}}}
+{"id": "q013", "text": "suzlon", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "SUZLON"}}}
+{"id": "q014", "text": "paytm abhi kitne ka hai", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "PAYTM"}}}
+{"id": "q016", "text": "aaj dmart ne high kitna banaya", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "DMART"}}}
+{"id": "q017", "text": "irctc ka share kitne rupaye ka chal raha", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "IRCTC"}}}
+{"id": "q019", "text": "iska bhav kya hai abhi", "lang": "hinglish", "ctx": {"talk": "COALINDIA"}, "want": {"action": "stock.quote", "input": {"symbol": "COALINDIA"}}}
+{"id": "q020", "text": "adani ports aaj kitna upar hai", "lang": "hinglish", "want": {"action": "stock.quote", "input": {"symbol": "ADANIPORTS"}}}
+{"id": "q021", "text": "एसबीआई का भाव क्या है", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "SBIN"}}}
+{"id": "q022", "text": "टीसीएस अभी कितने पर चल रहा है", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "TCS"}}}
+{"id": "q023", "text": "मारुति", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "MARUTI"}}}
+{"id": "q024", "text": "भारती एयरटेल का रेट बताओ जल्दी, कितना हे", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "BHARTIARTL"}}}
+{"id": "q025", "text": "NTPC का दाम कितना है अभी", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "NTPC"}}}
+{"id": "q026", "text": "आज सन फार्मा का हाई और लो कितना रहा", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "SUNPHARMA"}}}
+{"id": "q029", "text": "टाटा पावर आज कितना गिरा है", "lang": "hi", "want": {"action": "stock.quote", "input": {"symbol": "TATAPOWER"}}}
+{"id": "q031", "text": "axis bnk levels plz", "lang": "en", "want": {"action": "stock.levels", "input": {"symbol": "AXISBANK"}}}
+{"id": "q032", "text": "where is the nearest support in Reliance", "lang": "en", "want": {"action": "stock.levels", "input": {"symbol": "RELIANCE"}}}
+{"id": "q033", "text": "hal pivot pts today", "lang": "en", "want": {"action": "stock.levels", "input": {"symbol": "HAL"}}}
+{"id": "q034", "text": "what's the VWAP of BEL right now", "lang": "en", "want": {"action": "stock.levels", "input": {"symbol": "BEL"}}}
+{"id": "q035", "text": "important levels to watch in Trent today", "lang": "en", "want": {"action": "stock.levels", "input": {"symbol": "TRENT"}}}
+{"id": "q039", "text": "vedanta ke aaj ke levels batao", "lang": "hinglish", "want": {"action": "stock.levels", "input": {"symbol": "VEDL"}}}
+{"id": "q040", "text": "bajaj finance vwap ke upar hai ya neeche", "lang": "hinglish", "want": {"action": "stock.levels", "input": {"symbol": "BAJFINANCE"}}}
+{"id": "q043", "text": "sail ka sabse majboot support kaunsa hai", "lang": "hinglish", "want": {"action": "stock.levels", "input": {"symbol": "SAIL"}}}
+{"id": "q044", "text": "एचडीएफसी बैंक का सपोर्ट और रेजिस्टेंस बताओ", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "HDFCBANK"}}}
+{"id": "q045", "text": "टाटा स्टील के ज़रूरी लेवल क्या हैं आज", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "TATASTEEL"}}}
+{"id": "q046", "text": "आईटीसी में रेजिस्टेंस कहां है", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "ITC"}}}
+{"id": "q047", "text": "BPCL का सपोट कहा है", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "BPCL"}}}
+{"id": "q048", "text": "इंफोसिस का पिवट पॉइंट कितना है", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "INFY"}}}
+{"id": "q049", "text": "ADANIENT का VWAP कितना चल रहा है", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "ADANIENT"}}}
+{"id": "q050", "text": "टाइटन में नीचे का सपोर्ट किस भाव पर है", "lang": "hi", "want": {"action": "stock.levels", "input": {"symbol": "TITAN"}}}
+{"id": "q051", "text": "where will reliance go today", "lang": "en", "want": {"action": "stock.forecast", "input": {"symbol": "RELIANCE"}}}
+{"id": "q053", "text": "will Infosys go up or down from here", "lang": "en", "want": {"action": "stock.forecast", "input": {"symbol": "INFY"}}}
+{"id": "q054", "text": "what's the forecast for Adani Enterprises", "lang": "en", "want": {"action": "stock.forecast", "input": {"symbol": "ADANIENT"}}}
+{"id": "q055", "text": "how far can suzlon run 2day", "lang": "en", "want": {"action": "stock.forecast", "input": {"symbol": "SUZLON"}}}
+{"id": "q056", "text": "TCS prediction for the rest of the day", "lang": "en", "want": {"action": "stock.forecast", "input": {"symbol": "TCS"}}}
+{"id": "q058", "text": "zomato aaj kahan tak jayega", "lang": "hinglish", "want": {"action": "stock.forecast", "input": {"symbol": "ETERNAL"}}}
+{"id": "q060", "text": "hdfcbank ka aj ka trgt kya h", "lang": "hinglish", "want": {"action": "stock.forecast", "input": {"symbol": "HDFCBANK"}}}
+{"id": "q061", "text": "kya yes bank aur girega aaj", "lang": "hinglish", "want": {"action": "stock.forecast", "input": {"symbol": "YESBANK"}}}
+{"id": "q062", "text": "paytm udega ya gregaa", "lang": "hinglish", "want": {"action": "stock.forecast", "input": {"symbol": "PAYTM"}}}
+{"id": "q063", "text": "ye aaj kitna upar tak ja sakta hai", "lang": "hinglish", "ctx": {"talk": "BEL"}, "want": {"action": "stock.forecast", "input": {"symbol": "BEL"}}}
+{"id": "q064", "text": "lupin closing tak kis bhav pe pahunch sakta hai", "lang": "hinglish", "want": {"action": "stock.forecast", "input": {"symbol": "LUPIN"}}}
+{"id": "q065", "text": "एक्सिस बैंक आज कहां तक जा सकता है", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "AXISBANK"}}}
+{"id": "q066", "text": "रिलायंस का आज का टारगेट क्या है", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "RELIANCE"}}}
+{"id": "q067", "text": "सुजलॉन ऊपर जाएगा या नीचे", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "SUZLON"}}}
+{"id": "q068", "text": "आयटीसी का आज का टार्गेट बताओ", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "ITC"}}}
+{"id": "q069", "text": "क्या एनटीपीसी आज और चढ़ेगा", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "NTPC"}}}
+{"id": "q070", "text": "BEL का अनुमान बताओ, आज कहां जाएगा", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "BEL"}}}
+{"id": "q071", "text": "वेदांता शाम तक किस भाव तक पहुंचेगा", "lang": "hi", "want": {"action": "stock.forecast", "input": {"symbol": "VEDL"}}}
+{"id": "q073", "text": "trade pln for hcl tech w entry sl tgt", "lang": "en", "want": {"action": "stock.plan", "input": {"symbol": "HCLTECH"}}}
+{"id": "q074", "text": "where do I enter Titan and where should the stop go", "lang": "en", "want": {"action": "stock.plan", "input": {"symbol": "TITAN"}}}
+{"id": "q075", "text": "intraday trade plan for Indigo", "lang": "en", "want": {"action": "stock.plan", "input": {"symbol": "INDIGO"}}}
+{"id": "q076", "text": "sbin ka entry sl target batao", "lang": "hinglish", "want": {"action": "stock.plan", "input": {"symbol": "SBIN"}}}
+{"id": "q077", "text": "tata steel me entri kaha aur sl kaha", "lang": "hinglish", "want": {"action": "stock.plan", "input": {"symbol": "TATASTEEL"}}}
+{"id": "q078", "text": "cipla ka trade plan bana do", "lang": "hinglish", "want": {"action": "stock.plan", "input": {"symbol": "CIPLA"}}}
+{"id": "q079", "text": "jsw steel me kis bhav pe ghusna hai aur stoploss kitna rakhna hai", "lang": "hinglish", "want": {"action": "stock.plan", "input": {"symbol": "JSWSTEEL"}}}
+{"id": "q080", "text": "iska entry sl tgt do na", "lang": "hinglish", "ctx": {"talk": "DLF"}, "want": {"action": "stock.plan", "input": {"symbol": "DLF"}}}
+{"id": "q081", "text": "आईसीआईसीआई बैंक के लिए एंट्री, स्टॉपलॉस और टारगेट बताओ", "lang": "hi", "want": {"action": "stock.plan", "input": {"symbol": "ICICIBANK"}}}
+{"id": "q082", "text": "एलएंडटी का ट्रेड प्लान बनाओ", "lang": "hi", "want": {"action": "stock.plan", "input": {"symbol": "LT"}}}
+{"id": "q083", "text": "एचएएल मे एंट्री कहा और एसएल कितना", "lang": "hi", "want": {"action": "stock.plan", "input": {"symbol": "HAL"}}}
+{"id": "q085", "text": "should I buy reliance now", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "RELIANCE"}}}
+{"id": "q087", "text": "is it a good time to get into Bharti Airtel?", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "BHARTIARTL"}}}
+{"id": "q088", "text": "Paytm buy or sell?", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "PAYTM"}}}
+{"id": "q089", "text": "hold or exit Wipro", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "WIPRO"}}}
+{"id": "q090", "text": "vedl worth buyin today?", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "VEDL"}}}
+{"id": "q091", "text": "would you short Adani Enterprises here", "lang": "en", "want": {"action": "stock.advice", "input": {"symbol": "ADANIENT"}}}
+{"id": "q092", "text": "should I get out of it or stay", "lang": "en", "ctx": {"talk": "TRENT"}, "want": {"action": "stock.advice", "input": {"symbol": "TRENT"}}}
+{"id": "q093", "text": "sbin lena chahiye kya", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "SBIN"}}}
+{"id": "q094", "text": "tcs kharidu ya ruku", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "TCS"}}}
+{"id": "q095", "text": "zomato bech du kya ya rakhu", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "ETERNAL"}}}
+{"id": "q096", "text": "itc me abhi ghusna theek rahega kya", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "ITC"}}}
+{"id": "q097", "text": "vodafone idea lelu kya bhai", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "IDEA"}}}
+{"id": "q098", "text": "isko hold karu ya nikal jau", "lang": "hinglish", "ctx": {"talk": "HINDUNILVR"}, "want": {"action": "stock.advice", "input": {"symbol": "HINDUNILVR"}}}
+{"id": "q099", "text": "maruti short karna sahi rahega kya", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "MARUTI"}}}
+{"id": "q100", "text": "pnb m paisa lagau ky", "lang": "hinglish", "want": {"action": "stock.advice", "input": {"symbol": "PNB"}}}
+{"id": "q101", "text": "क्या मुझे एसबीआई खरीदना चाहिए", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "SBIN"}}}
+{"id": "q102", "text": "Tata Power लूं या छोड़ दूं", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "TATAPOWER"}}}
+{"id": "q103", "text": "रिलायंस बेच दूं क्या", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "RELIANCE"}}}
+{"id": "q104", "text": "यस बैंक लेना चाहिये के नही", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "YESBANK"}}}
+{"id": "q105", "text": "ओएनजीसी को होल्ड करूं या निकल जाऊं", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "ONGC"}}}
+{"id": "q106", "text": "INFY अभी खरीदना सही रहेगा क्या", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "INFY"}}}
+{"id": "q107", "text": "क्या बजाज फाइनेंस में अभी घुसना ठीक है", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "BAJFINANCE"}}}
+{"id": "q108", "text": "इसमें खरीदारी करनी चाहिए या नहीं", "lang": "hi", "ctx": {"talk": "GAIL"}, "want": {"action": "stock.advice", "input": {"symbol": "GAIL"}}}
+{"id": "q109", "text": "नेस्ले इंडिया में रुकूं या बाहर आ जाऊं", "lang": "hi", "want": {"action": "stock.advice", "input": {"symbol": "NESTLEIND"}}}
+{"id": "q110", "text": "any news on britannia", "lang": "en", "want": {"action": "stock.news", "input": {"symbol": "BRITANNIA"}}}
+{"id": "q111", "text": "y is every1 talking abt paytm, show its news", "lang": "en", "want": {"action": "stock.news", "input": {"symbol": "PAYTM"}}}
+{"id": "q112", "text": "latest headlines for Sun Pharma", "lang": "en", "want": {"action": "stock.news", "input": {"symbol": "SUNPHARMA"}}}
+{"id": "q113", "text": "what's the news about Hindustan Unilever", "lang": "en", "want": {"action": "stock.news", "input": {"symbol": "HINDUNILVR"}}}
+{"id": "q114", "text": "reliance ki koi khabar hai kya", "lang": "hinglish", "want": {"action": "stock.news", "input": {"symbol": "RELIANCE"}}}
+{"id": "q115", "text": "suzlon pe kya nwes aayi h", "lang": "hinglish", "want": {"action": "stock.news", "input": {"symbol": "SUZLON"}}}
+{"id": "q116", "text": "indigo ki taza khabar dikhao", "lang": "hinglish", "want": {"action": "stock.news", "input": {"symbol": "INDIGO"}}}
+{"id": "q117", "text": "iske baare me koi news aayi kya aaj", "lang": "hinglish", "ctx": {"talk": "HAL"}, "want": {"action": "stock.news", "input": {"symbol": "HAL"}}}
+{"id": "q118", "text": "टीसीएस की कोई ताज़ा खबर", "lang": "hi", "want": {"action": "stock.news", "input": {"symbol": "TCS"}}}
+{"id": "q119", "text": "एचडीएफसी बैंक की न्यूज़ दिखाओ", "lang": "hi", "want": {"action": "stock.news", "input": {"symbol": "HDFCBANK"}}}
+{"id": "q120", "text": "जोमैटो के बारे मे क्या खबर हे", "lang": "hi", "want": {"action": "stock.news", "input": {"symbol": "ETERNAL"}}}
+{"id": "q121", "text": "IRCTC पर आज क्या खबर आई है", "lang": "hi", "want": {"action": "stock.news", "input": {"symbol": "IRCTC"}}}
+{"id": "q122", "text": "अडानी एंटरप्राइजेज से जुड़ी खबरें बताओ", "lang": "hi", "want": {"action": "stock.news", "input": {"symbol": "ADANIENT"}}}
+{"id": "q123", "text": "show my positions", "lang": "en", "want": {"action": "account.positions", "input": {}}}
+{"id": "q124", "text": "wat all am i holding intraday rn, show open postions", "lang": "en", "want": {"action": "account.positions", "input": {}}}
+{"id": "q127", "text": "am I long or short in anything at the moment", "lang": "en", "want": {"action": "account.positions", "input": {}}}
+{"id": "q129", "text": "mera kya kya khula hai", "lang": "hinglish", "want": {"action": "account.positions", "input": {}}}
+{"id": "q130", "text": "meri positions dikhao", "lang": "hinglish", "want": {"action": "account.positions", "input": {}}}
+{"id": "q132", "text": "infosys me meri position kya hai", "lang": "hinglish", "want": {"action": "account.positions", "input": {"symbol": "INFY"}}}
+{"id": "q133", "text": "kaun kaun se sauday abhi khule pade hain", "lang": "hinglish", "want": {"action": "account.positions", "input": {}}}
+{"id": "q134", "text": "kitni position chal rahi hai meri is waqt", "lang": "hinglish", "want": {"action": "account.positions", "input": {}}}
+{"id": "q135", "text": "मेरी पोजीशन दिखाओ", "lang": "hi", "want": {"action": "account.positions", "input": {}}}
+{"id": "q137", "text": "मेरी ओपन पोजिसन क्या क्या हे", "lang": "hi", "want": {"action": "account.positions", "input": {}}}
+{"id": "q138", "text": "टाटा स्टील में मेरी पोजीशन कितनी है", "lang": "hi", "want": {"action": "account.positions", "input": {"symbol": "TATASTEEL"}}}
+{"id": "q139", "text": "मेरा क्या क्या खुला हुआ है अभी", "lang": "hi", "want": {"action": "account.positions", "input": {}}}
+{"id": "q140", "text": "what's my pnl today", "lang": "en", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q141", "text": "am i in proft or loss 2day", "lang": "en", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q142", "text": "how much have I made so far today", "lang": "en", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q143", "text": "how am I doing today, up or down in rupees", "lang": "en", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q144", "text": "todays p&l pls", "lang": "en", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q146", "text": "aj ka pnl kitna h", "lang": "hinglish", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q147", "text": "main aaj faayde me hu ya nuksan me", "lang": "hinglish", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q148", "text": "kitna loss ho gaya aaj", "lang": "hinglish", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q149", "text": "aaj ka hisaab batao kitna plus kitna minus", "lang": "hinglish", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q150", "text": "aaj ka mtm kya chl rha", "lang": "hinglish", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q152", "text": "आज का मेरा घाटा कितना है", "lang": "hi", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q153", "text": "मेरा आज का प्रॉफिट लॉस बताओ", "lang": "hi", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q154", "text": "आज कितना कमाया मेने", "lang": "hi", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q155", "text": "मैं आज फायदे में हूं या नुकसान में", "lang": "hi", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q156", "text": "आज का P&L कितना है", "lang": "hi", "want": {"action": "account.pnl", "input": {}}}
+{"id": "q159", "text": "list all my orders from today", "lang": "en", "want": {"action": "account.orders", "input": {"which": "all"}}}
+{"id": "q160", "text": "which of my orders haven't executed yet", "lang": "en", "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "q161", "text": "mere kaunse order abhi pending hain", "lang": "hinglish", "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "q162", "text": "aaj ke saare orders dikhao", "lang": "hinglish", "want": {"action": "account.orders", "input": {"which": "all"}}}
+{"id": "q163", "text": "konsa order abi tk nai laga", "lang": "hinglish", "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "q164", "text": "aaj maine jitne bhi order dale sab dikhao, pure wale bhi aur cancel wale bhi", "lang": "hinglish", "want": {"action": "account.orders", "input": {"which": "all"}}}
+{"id": "q165", "text": "मेरे pending ऑर्डर दिखाओ", "lang": "hi", "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "q166", "text": "आज के सारे ऑर्डर की लिस्ट दो", "lang": "hi", "want": {"action": "account.orders", "input": {"which": "all"}}}
+{"id": "q172", "text": "mere account me kitna paisa bacha hai", "lang": "hinglish", "want": {"action": "account.funds", "input": {}}}
+{"id": "q173", "text": "margin kitna h mere pas", "lang": "hinglish", "want": {"action": "account.funds", "input": {}}}
+{"id": "q174", "text": "trade ke liye kitna fund available hai", "lang": "hinglish", "want": {"action": "account.funds", "input": {}}}
+{"id": "q175", "text": "मेरे खाते में कितना पैसा है", "lang": "hi", "want": {"action": "account.funds", "input": {}}}
+{"id": "q176", "text": "कितना margin बचा है", "lang": "hi", "want": {"action": "account.funds", "input": {}}}
+{"id": "q177", "text": "बेलेंस बताओ मेरा", "lang": "hi", "want": {"action": "account.funds", "input": {}}}
+{"id": "q178", "text": "ट्रेड करने के लिए मेरे पास कितने पैसे बचे हैं", "lang": "hi", "want": {"action": "account.funds", "input": {}}}
+{"id": "q179", "text": "how is the market today", "lang": "en", "want": {"action": "market.overview", "input": {}}}
+{"id": "q181", "text": "where is nifty right now", "lang": "en", "want": {"action": "market.overview", "input": {}}}
+{"id": "q183", "text": "aaj bazaar ka kya haal hai", "lang": "hinglish", "want": {"action": "market.overview", "input": {}}}
+{"id": "q184", "text": "mkt kaisa h aaj", "lang": "hinglish", "want": {"action": "market.overview", "input": {}}}
+{"id": "q185", "text": "nifty kitne pe chal raha hai", "lang": "hinglish", "want": {"action": "market.overview", "input": {}}}
+{"id": "q186", "text": "aaj market hara hai ya laal", "lang": "hinglish", "want": {"action": "market.overview", "input": {}}}
+{"id": "q187", "text": "आज बाज़ार कैसा है", "lang": "hi", "want": {"action": "market.overview", "input": {}}}
+{"id": "q188", "text": "nifty अभी कितने पर है", "lang": "hi", "want": {"action": "market.overview", "input": {}}}
+{"id": "q189", "text": "मार्केट का हाल बताओ कैसा चल रा है", "lang": "hi", "want": {"action": "market.overview", "input": {}}}
+{"id": "q190", "text": "आज मार्केट ऊपर है या नीचे", "lang": "hi", "want": {"action": "market.overview", "input": {}}}
+{"id": "q191", "text": "is the market open right now", "lang": "en", "want": {"action": "market.status", "input": {}}}
+{"id": "q192", "text": "how mch time left b4 close", "lang": "en", "want": {"action": "market.status", "input": {}}}
+{"id": "q193", "text": "has trading started yet today", "lang": "en", "want": {"action": "market.status", "input": {}}}
+{"id": "q194", "text": "market khula hai kya abhi", "lang": "hinglish", "want": {"action": "market.status", "input": {}}}
+{"id": "q195", "text": "bazaar band hone me kitna time bacha hai", "lang": "hinglish", "want": {"action": "market.status", "input": {}}}
+{"id": "q197", "text": "aaj ka session khatam hone me kitni der hai", "lang": "hinglish", "want": {"action": "market.status", "input": {}}}
+{"id": "q198", "text": "क्या बाज़ार अभी खुला है", "lang": "hi", "want": {"action": "market.status", "input": {}}}
+{"id": "q199", "text": "मार्केट बंद होने में कितना समय बाकी है", "lang": "hi", "want": {"action": "market.status", "input": {}}}
+{"id": "q200", "text": "मार्किट बंद हो गया क्या", "lang": "hi", "want": {"action": "market.status", "input": {}}}
+{"id": "q201", "text": "top gainers today", "lang": "en", "want": {"action": "market.movers", "input": {"dir": "up"}}}
+{"id": "q202", "text": "todays biggst losers", "lang": "en", "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "q204", "text": "what is falling the hardest right now", "lang": "en", "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "q208", "text": "top gainr kon h aaj", "lang": "hinglish", "want": {"action": "market.movers", "input": {"dir": "up"}}}
+{"id": "q209", "text": "aaj kis kis share ki sabse buri pitai hui", "lang": "hinglish", "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "q211", "text": "सबसे ज्यादा गिरने वाले शेयर दिखाओ", "lang": "hi", "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "q212", "text": "टॉप गेनर कोन है आज", "lang": "hi", "want": {"action": "market.movers", "input": {"dir": "up"}}}
+{"id": "q213", "text": "आज के टॉप लूजर बताओ", "lang": "hi", "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "q214", "text": "open the screener page", "lang": "en", "want": {"action": "screen.open", "input": {"screen": "screener"}}}
+{"id": "q215", "text": "go to jornal screen", "lang": "en", "want": {"action": "screen.open", "input": {"screen": "journal"}}}
+{"id": "q218", "text": "open the research screen for Titan", "lang": "en", "want": {"action": "screen.open", "input": {"screen": "research", "symbol": "TITAN"}}}
+{"id": "q221", "text": "news scren pe le chlo", "lang": "hinglish", "want": {"action": "screen.open", "input": {"screen": "news"}}}
+{"id": "q222", "text": "calendar screen khol do", "lang": "hinglish", "want": {"action": "screen.open", "input": {"screen": "calendar"}}}
+{"id": "q223", "text": "expenses wali screen pe jao", "lang": "hinglish", "want": {"action": "screen.open", "input": {"screen": "expenses"}}}
+{"id": "q224", "text": "research page pe sbin kholo", "lang": "hinglish", "want": {"action": "screen.open", "input": {"screen": "research", "symbol": "SBIN"}}}
+{"id": "q225", "text": "पोजीशन वाली स्क्रीन खोलो", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "positions"}}}
+{"id": "q226", "text": "कुंडली पेज पर ले चलो", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "kundali"}}}
+{"id": "q227", "text": "लोन वाला पेज खोलो", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "loans"}}}
+{"id": "q228", "text": "डेस्क स्क्रीन खोल दो ज़रा जल्दि", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "desk"}}}
+{"id": "q229", "text": "सेटअप स्क्रीन पर जाओ", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "setup"}}}
+{"id": "q230", "text": "AI वाली स्क्रीन खोलो", "lang": "hi", "want": {"action": "screen.open", "input": {"screen": "ai"}}}
+{"id": "q233", "text": "vix kitna hai aaj", "lang": "hinglish", "want": {"action": "market.vix", "input": {}}}
+{"id": "q234", "text": "india vix bada ya ghta", "lang": "hinglish", "want": {"action": "market.vix", "input": {}}}
+{"id": "q235", "text": "इंडिया विक्स कितना चल रहा है", "lang": "hi", "want": {"action": "market.vix", "input": {}}}
+{"id": "q236", "text": "which sectors are doing well today", "lang": "en", "want": {"action": "market.sectors", "input": {}}}
+{"id": "q237", "text": "sectr wise performnce", "lang": "en", "want": {"action": "market.sectors", "input": {}}}
+{"id": "q238", "text": "aaj kaunsa sector sabse mazboot hai", "lang": "hinglish", "want": {"action": "market.sectors", "input": {}}}
+{"id": "q239", "text": "आज कौन सा सेक्टर चल रहा है", "lang": "hi", "want": {"action": "market.sectors", "input": {}}}
+{"id": "q241", "text": "how are the global markets doing", "lang": "en", "want": {"action": "market.global", "input": {}}}
+{"id": "q242", "text": "us market kal raat kaisa band hua", "lang": "hinglish", "want": {"action": "market.global", "input": {}}}
+{"id": "q243", "text": "dow nasdaq ka kya hal h", "lang": "hinglish", "want": {"action": "market.global", "input": {}}}
+{"id": "q244", "text": "दुनिया के बाज़ार कैसे चल रहे हैं", "lang": "hi", "want": {"action": "market.global", "input": {}}}
+{"id": "q245", "text": "अमेरिका और एशिया के बाज़ारों का क्या हाल है", "lang": "hi", "want": {"action": "market.global", "input": {}}}
+{"id": "q246", "text": "when is the next market holiday", "lang": "en", "want": {"action": "market.holiday", "input": {}}}
+{"id": "q247", "text": "nxt trading day?", "lang": "en", "want": {"action": "market.holiday", "input": {}}}
+{"id": "q248", "text": "agli chhutti kab hai market ki", "lang": "hinglish", "want": {"action": "market.holiday", "input": {}}}
+{"id": "q249", "text": "bazar ki nxt holiday kb h", "lang": "hinglish", "want": {"action": "market.holiday", "input": {}}}
+{"id": "q250", "text": "शेयर बाज़ार की अगली छुट्टी कब है", "lang": "hi", "want": {"action": "market.holiday", "input": {}}}
+{"id": "q251", "text": "when is the nifty expiry", "lang": "en", "want": {"action": "market.expiry", "input": {}}}
+{"id": "q252", "text": "this wks expiry date?", "lang": "en", "want": {"action": "market.expiry", "input": {}}}
+{"id": "q254", "text": "एक्सपायरी कब है", "lang": "hi", "want": {"action": "market.expiry", "input": {}}}
+{"id": "q255", "text": "अगली एक्सपायरी किस दिन पड़ रही है", "lang": "hi", "want": {"action": "market.expiry", "input": {}}}
+{"id": "q256", "text": "show me the nifty option chain", "lang": "en", "want": {"action": "market.options", "input": {"symbol": "NIFTY"}}}
+{"id": "q259", "text": "निफ्टी का मैक्स पेन कितना है", "lang": "hi", "want": {"action": "market.options", "input": {"symbol": "NIFTY"}}}
+{"id": "q261", "text": "delivery percentage of ITC", "lang": "en", "want": {"action": "stock.delivery", "input": {"symbol": "ITC"}}}
+{"id": "q262", "text": "sbin delivry % data", "lang": "en", "want": {"action": "stock.delivery", "input": {"symbol": "SBIN"}}}
+{"id": "q263", "text": "tata power me delivery kitne percent hui", "lang": "hinglish", "want": {"action": "stock.delivery", "input": {"symbol": "TATAPOWER"}}}
+{"id": "q264", "text": "coal india ka dlvry data dikhao", "lang": "hinglish", "want": {"action": "stock.delivery", "input": {"symbol": "COALINDIA"}}}
+{"id": "q265", "text": "एचडीएफसी बैंक में डिलीवरी प्रतिशत कितना रहा", "lang": "hi", "want": {"action": "stock.delivery", "input": {"symbol": "HDFCBANK"}}}
+{"id": "q266", "text": "compare tcs and infosys", "lang": "en", "want": {"action": "stock.compare", "input": {"symbols": ["TCS", "INFY"]}}}
+{"id": "q267", "text": "sbin vs pnb whch is btr", "lang": "en", "want": {"action": "stock.compare", "input": {"symbols": ["SBIN", "PNB"]}}}
+{"id": "q268", "text": "hdfc bank aur icici bank me kaun zyada mazboot hai", "lang": "hinglish", "want": {"action": "stock.compare", "input": {"symbols": ["HDFCBANK", "ICICIBANK"]}}}
+{"id": "q270", "text": "विप्रो, एचसीएल टेक और टेक महिंद्रा में कौन बेहतर है", "lang": "hi", "want": {"action": "stock.compare", "input": {"symbols": ["WIPRO", "HCLTECH", "TECHM"]}}}
+{"id": "q271", "text": "show my holdings", "lang": "en", "want": {"action": "account.holdings", "input": {}}}
+{"id": "q272", "text": "mere demat me kaun kaun se share pade hain", "lang": "hinglish", "want": {"action": "account.holdings", "input": {}}}
+{"id": "q273", "text": "meri holdngs dikha", "lang": "hinglish", "want": {"action": "account.holdings", "input": {}}}
+{"id": "q274", "text": "मेरी होल्डिंग्स दिखाओ", "lang": "hi", "want": {"action": "account.holdings", "input": {}}}
+{"id": "q275", "text": "मेरे डीमैट में कौन से शेयर रखे हैं", "lang": "hi", "want": {"action": "account.holdings", "input": {}}}
+{"id": "q277", "text": "todays executd trades list", "lang": "en", "want": {"action": "account.trades", "input": {}}}
+{"id": "q278", "text": "aaj maine kitne trade kiye", "lang": "hinglish", "want": {"action": "account.trades", "input": {}}}
+{"id": "q279", "text": "aj ke mere sare trd dikhao", "lang": "hinglish", "want": {"action": "account.trades", "input": {}}}
+{"id": "q282", "text": "tot charges n taxes 2day", "lang": "en", "want": {"action": "account.charges", "input": {}}}
+{"id": "q285", "text": "ब्रोकरेज ओर टैक्स कितना कटा आज", "lang": "hi", "want": {"action": "account.charges", "input": {}}}
+{"id": "q286", "text": "are stop losses in place on all my positions", "lang": "en", "want": {"action": "account.protection", "input": {}}}
+{"id": "q287", "text": "meri sab position pe stoploss laga hai na", "lang": "hinglish", "want": {"action": "account.protection", "input": {}}}
+{"id": "q288", "text": "kisi position ka sl missing to nhi h", "lang": "hinglish", "want": {"action": "account.protection", "input": {}}}
+{"id": "q289", "text": "क्या मेरी सारी पोजीशन पर स्टॉपलॉस लगा है", "lang": "hi", "want": {"action": "account.protection", "input": {}}}
+{"id": "q290", "text": "कोई पोजीशन बिना स्टॉपलॉस के तो नहीं है", "lang": "hi", "want": {"action": "account.protection", "input": {}}}
+{"id": "q291", "text": "what are my risk limits", "lang": "en", "want": {"action": "risk.show", "input": {}}}
+{"id": "q293", "text": "meri risk limits kya set hain", "lang": "hinglish", "want": {"action": "risk.show", "input": {}}}
+{"id": "q295", "text": "मेरी रिस्क लिमिट क्या क्या हैं", "lang": "hi", "want": {"action": "risk.show", "input": {}}}
+{"id": "q296", "text": "which switches are on right now", "lang": "en", "want": {"action": "controls.show", "input": {}}}
+{"id": "q297", "text": "show all controls, wats on n wats off", "lang": "en", "want": {"action": "controls.show", "input": {}}}
+{"id": "q298", "text": "kaun kaun se switch on hain abhi", "lang": "hinglish", "want": {"action": "controls.show", "input": {}}}
+{"id": "q299", "text": "कौन से स्विच चालू हैं और कौन से बंद", "lang": "hi", "want": {"action": "controls.show", "input": {}}}
+{"id": "q300", "text": "सारे कंट्रोल की इस्थिति दिखाओ", "lang": "hi", "want": {"action": "controls.show", "input": {}}}
+{"id": "q301", "text": "how close am I to my daily goal", "lang": "en", "want": {"action": "goal.show", "input": {}}}
+{"id": "q302", "text": "aaj ka goal kitna poora hua", "lang": "hinglish", "want": {"action": "goal.show", "input": {}}}
+{"id": "q303", "text": "mera daily goal kya set h", "lang": "hinglish", "want": {"action": "goal.show", "input": {}}}
+{"id": "q304", "text": "मेरा आज का गोल क्या है", "lang": "hi", "want": {"action": "goal.show", "input": {}}}
+{"id": "q305", "text": "दिन का लक्ष्य कितना पूरा हुआ", "lang": "hi", "want": {"action": "goal.show", "input": {}}}
+{"id": "q306", "text": "show me the stocks of the day", "lang": "en", "want": {"action": "picks.day", "input": {}}}
+{"id": "q307", "text": "wat shud i trade today", "lang": "en", "want": {"action": "picks.day", "input": {}}}
+{"id": "q308", "text": "aaj kis share me trade karu", "lang": "hinglish", "want": {"action": "picks.day", "input": {}}}
+{"id": "q309", "text": "stocks of the day btao", "lang": "hinglish", "want": {"action": "picks.day", "input": {}}}
+{"id": "q312", "text": "8am ten stocks plz", "lang": "en", "want": {"action": "picks.ten", "input": {}}}
+{"id": "q313", "text": "subah 8 baje wale das stock dikhao", "lang": "hinglish", "want": {"action": "picks.ten", "input": {}}}
+{"id": "q315", "text": "8 बजे वाले दस स्टोक कोनसे हैं", "lang": "hi", "want": {"action": "picks.ten", "input": {}}}
+{"id": "q317", "text": "top 10 stocks ki list do", "lang": "hinglish", "want": {"action": "picks.top", "input": {}}}
+{"id": "q318", "text": "top ten wali lst dikhao", "lang": "hinglish", "want": {"action": "picks.top", "input": {}}}
+{"id": "q319", "text": "टॉप 10 की लिस्ट दिखाओ ना", "lang": "hi", "want": {"action": "picks.top", "input": {}}}
+{"id": "q320", "text": "Top 10 शेयर कौन से हैं", "lang": "hi", "want": {"action": "picks.top", "input": {}}}
+{"id": "q321", "text": "any live calls right now", "lang": "en", "want": {"action": "scanner.calls", "input": {}}}
+{"id": "q322", "text": "scaner calls?", "lang": "en", "want": {"action": "scanner.calls", "input": {}}}
+{"id": "q323", "text": "abhi kaunsi live call chal rahi hai", "lang": "hinglish", "want": {"action": "scanner.calls", "input": {}}}
+{"id": "q324", "text": "scanner ne koi cal di kya abi", "lang": "hinglish", "want": {"action": "scanner.calls", "input": {}}}
+{"id": "q325", "text": "अभी की लाइव कॉल दिखाओ", "lang": "hi", "want": {"action": "scanner.calls", "input": {}}}
+{"id": "q326", "text": "show today's trade setup", "lang": "en", "want": {"action": "setup.market", "input": {}}}
+{"id": "q327", "text": "trade setp for the mkt", "lang": "en", "want": {"action": "setup.market", "input": {}}}
+{"id": "q328", "text": "aaj ka trade setup kya hai", "lang": "hinglish", "want": {"action": "setup.market", "input": {}}}
+{"id": "q330", "text": "मार्केट का ट्रेड सेटप बताओ", "lang": "hi", "want": {"action": "setup.market", "input": {}}}
+{"id": "q332", "text": "52 week high ke paas wale share dikhao", "lang": "hinglish", "want": {"action": "screener.run", "input": {"filter": "near_high"}}}
+{"id": "q334", "text": "ज्यादा आरएसआई वाले शेयर दिखाओ", "lang": "hi", "want": {"action": "screener.run", "input": {"filter": "rsi_high"}}}
+{"id": "q335", "text": "52 हफ्ते के निचले स्तर के पास कौन से शेयर हैं", "lang": "hi", "want": {"action": "screener.run", "input": {"filter": "near_low"}}}
+{"id": "q336", "text": "what's the latest market news", "lang": "en", "want": {"action": "news.latest", "input": {}}}
+{"id": "q339", "text": "mkt ki nws kya h aaj", "lang": "hinglish", "want": {"action": "news.latest", "input": {}}}
+{"id": "q341", "text": "any news on the stocks I have positions in", "lang": "en", "want": {"action": "news.positions", "input": {}}}
+{"id": "q342", "text": "news abt my open positons", "lang": "en", "want": {"action": "news.positions", "input": {}}}
+{"id": "q343", "text": "meri positions wale shares ki koi khabar hai kya", "lang": "hinglish", "want": {"action": "news.positions", "input": {}}}
+{"id": "q344", "text": "मेरी पोजीशन वाले शेयरों की खबर दिखाओ", "lang": "hi", "want": {"action": "news.positions", "input": {}}}
+{"id": "q345", "text": "जिन शेयरो में मेरी पोजीशन खुली है उनकी न्यूज बताओ", "lang": "hi", "want": {"action": "news.positions", "input": {}}}
+{"id": "q346", "text": "show news for my watchlist stocks", "lang": "en", "want": {"action": "news.watchlist", "input": {}}}
+{"id": "q347", "text": "meri watchlist ke shares ki news do", "lang": "hinglish", "want": {"action": "news.watchlist", "input": {}}}
+{"id": "q349", "text": "मेरी वॉचलिस्ट के शेयरों की खबरें दिखाओ", "lang": "hi", "want": {"action": "news.watchlist", "input": {}}}
+{"id": "q350", "text": "वॉचलिस्ट वाले स्टॉक्स पर कोई न्यूज़ है क्या", "lang": "hi", "want": {"action": "news.watchlist", "input": {}}}
+{"id": "q351", "text": "show the latest exchange filings", "lang": "en", "want": {"action": "news.announcements", "input": {}}}
+{"id": "q353", "text": "aaj exchange pe kaunsi announcement aayi", "lang": "hinglish", "want": {"action": "news.announcements", "input": {}}}
+{"id": "q354", "text": "companyo ki nse filing dikhao", "lang": "hinglish", "want": {"action": "news.announcements", "input": {}}}
+{"id": "q355", "text": "एक्सचेंज पर आज कौन सी घोषणाएं आई हैं", "lang": "hi", "want": {"action": "news.announcements", "input": {}}}
+{"id": "q356", "text": "which companies report results this week", "lang": "en", "want": {"action": "news.results", "input": {}}}
+{"id": "q357", "text": "reslts calender pls", "lang": "en", "want": {"action": "news.results", "input": {}}}
+{"id": "q358", "text": "aaj kis kis company ka result aane wala hai", "lang": "hinglish", "want": {"action": "news.results", "input": {}}}
+{"id": "q359", "text": "इस हफ्ते किन कंपनियों के नतीजे आने वाले हैं", "lang": "hi", "want": {"action": "news.results", "input": {}}}
+{"id": "q360", "text": "रिजल्ट केलेंडर दिखाओ", "lang": "hi", "want": {"action": "news.results", "input": {}}}
+{"id": "q361", "text": "give me today's summary report", "lang": "en", "want": {"action": "report.day", "input": {}}}
+{"id": "q362", "text": "aaj ke din ka summary do", "lang": "hinglish", "want": {"action": "report.day", "input": {}}}
+{"id": "q363", "text": "aj ki day reprt bna do", "lang": "hinglish", "want": {"action": "report.day", "input": {}}}
+{"id": "q364", "text": "आज की पूरी रिपोर्ट दो", "lang": "hi", "want": {"action": "report.day", "input": {}}}
+{"id": "q365", "text": "आज के दिन का सारांश बताओ", "lang": "hi", "want": {"action": "report.day", "input": {}}}
+{"id": "q367", "text": "ystrdays results of my trades", "lang": "en", "want": {"action": "report.journal", "input": {"period": "yesterday"}}}
+{"id": "q368", "text": "is hafte maine kitna kamaya", "lang": "hinglish", "want": {"action": "report.journal", "input": {"period": "week"}}}
+{"id": "q372", "text": "desk acuracy %?", "lang": "en", "want": {"action": "report.accuracy", "input": {}}}
+{"id": "q373", "text": "tumhari kitni calls sahi nikli hain", "lang": "hinglish", "want": {"action": "report.accuracy", "input": {}}}
+{"id": "q374", "text": "डेस्क की कॉल कितनी बार सही निकलती हैं", "lang": "hi", "want": {"action": "report.accuracy", "input": {}}}
+{"id": "q375", "text": "तुम्हारी एक्यूरेसी कितनी हे", "lang": "hi", "want": {"action": "report.accuracy", "input": {}}}
+{"id": "q376", "text": "is zerodha connected", "lang": "en", "want": {"action": "system.health", "input": {}}}
+{"id": "q377", "text": "data feed sahi chal raha hai kya", "lang": "hinglish", "want": {"action": "system.health", "input": {}}}
+{"id": "q378", "text": "servr thik h na", "lang": "hinglish", "want": {"action": "system.health", "input": {}}}
+{"id": "q379", "text": "ज़ेरोधा जुड़ा हुआ है क्या", "lang": "hi", "want": {"action": "system.health", "input": {}}}
+{"id": "q382", "text": "ai usge so far", "lang": "en", "want": {"action": "ai.usage", "input": {}}}
+{"id": "q383", "text": "ai ka kharcha kitna hua aaj", "lang": "hinglish", "want": {"action": "ai.usage", "input": {}}}
+{"id": "q384", "text": "aj ai kitna use hua or kitne dollar lge", "lang": "hinglish", "want": {"action": "ai.usage", "input": {}}}
+{"id": "q385", "text": "एआई पर आज कितना खर्च हुआ", "lang": "hi", "want": {"action": "ai.usage", "input": {}}}
+{"id": "q386", "text": "what can you do", "lang": "en", "want": {"action": "help", "input": {}}}
+{"id": "q387", "text": "hlp", "lang": "en", "want": {"action": "help", "input": {}}}
+{"id": "q389", "text": "मदद चाहिए, तुम क्या क्या कर सकते हो", "lang": "hi", "want": {"action": "help", "input": {}}}
+{"id": "q390", "text": "हेल्प करो, केसे इस्तेमाल करु तुम्हे", "lang": "hi", "want": {"action": "help", "input": {}}}
+{"id": "q391", "text": "start a new chat", "lang": "en", "want": {"action": "chat.new", "input": {}}}
+{"id": "q392", "text": "nayi chat shuru karo", "lang": "hinglish", "want": {"action": "chat.new", "input": {}}}
+{"id": "q393", "text": "nya chat kholo", "lang": "hinglish", "want": {"action": "chat.new", "input": {}}}
+{"id": "q394", "text": "नई चैट शुरू करो", "lang": "hi", "want": {"action": "chat.new", "input": {}}}
+{"id": "q395", "text": "नई बातचीत चालू करो", "lang": "hi", "want": {"action": "chat.new", "input": {}}}
+{"id": "q396", "text": "search my chats for vwap", "lang": "en", "want": {"action": "chat.search", "input": {"q": "vwap"}}}
+{"id": "q397", "text": "serch old chats for titan", "lang": "en", "want": {"action": "chat.search", "input": {"q": "titan"}}}
+{"id": "q398", "text": "purani chat me stoploss dhundo", "lang": "hinglish", "want": {"action": "chat.search", "input": {"q": "stoploss"}}}
+{"id": "q399", "text": "chat me brokerage srch kro", "lang": "hinglish", "want": {"action": "chat.search", "input": {"q": "brokerage"}}}
+{"id": "q400", "text": "पुरानी चैट में मार्जिन खोजो", "lang": "hi", "want": {"action": "chat.search", "input": {"q": "मार्जिन"}}}
+{"id": "q403", "text": "ye chat export kar do", "lang": "hinglish", "want": {"action": "chat.export", "input": {}}}
+{"id": "q404", "text": "यह चैट एक्सपोर्ट करो", "lang": "hi", "want": {"action": "chat.export", "input": {}}}
+{"id": "q405", "text": "इस चेट को डाउनलोड कर दो", "lang": "hi", "want": {"action": "chat.export", "input": {}}}
+{"id": "q408", "text": "is qstn ko save krdo", "lang": "hinglish", "want": {"action": "prompt.save", "input": {}}}
+{"id": "q409", "text": "यह सवाल सेव कर लो", "lang": "hi", "want": {"action": "prompt.save", "input": {}}}
+{"id": "q410", "text": "इस सवाल को सहेज कर रख लो", "lang": "hi", "want": {"action": "prompt.save", "input": {}}}
+{"id": "q411", "text": "every day at 9:20 am ask: how is the market", "lang": "en", "want": {"action": "schedule.add", "input": {"time": "09:20", "ask": "how is the market"}}}
+{"id": "q412", "text": "evryday 3:00 pm ask: what is my pnl", "lang": "en", "want": {"action": "schedule.add", "input": {"time": "15:00", "ask": "what is my pnl"}}}
+{"id": "q413", "text": "roz subah 9:10 baje pucho: nifty kaisa hai", "lang": "hinglish", "want": {"action": "schedule.add", "input": {"time": "09:10", "ask": "nifty kaisa hai"}}}
+{"id": "q414", "text": "dly dopahar 2:30 bje ye pucho: meri positions dikhao", "lang": "hinglish", "want": {"action": "schedule.add", "input": {"time": "14:30", "ask": "meri positions dikhao"}}}
+{"id": "q415", "text": "रोज़ सुबह 8:45 बजे पूछो: आज की खबर क्या है", "lang": "hi", "want": {"action": "schedule.add", "input": {"time": "08:45", "ask": "आज की खबर क्या है"}}}
+{"id": "q416", "text": "show my scheduled questions", "lang": "en", "want": {"action": "schedule.list", "input": {}}}
+{"id": "q417", "text": "wat qs have i schedled", "lang": "en", "want": {"action": "schedule.list", "input": {}}}
+{"id": "q418", "text": "maine kaun kaun se sawaal schedule kiye hain", "lang": "hinglish", "want": {"action": "schedule.list", "input": {}}}
+{"id": "q419", "text": "मेरे शेड्यूल किए हुए सवाल दिखाओ", "lang": "hi", "want": {"action": "schedule.list", "input": {}}}
