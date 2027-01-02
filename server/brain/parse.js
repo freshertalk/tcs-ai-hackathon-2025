@@ -13,11 +13,16 @@ const stocks = require("./stocks");
 const wkey = (/** @type {string} */ w) => squash(isDev(w) ? roman(w) : w);
 const pkey = (/** @type {string} */ p) => tokens(p).map((t) => t.k).join(" ");
 let LONGEST = 1;
+/** Every word of a phrase of two or more: a slip in one of them ("auto sqare off") is mended against these. @type {Map<string, string[]>} */ const INSIDE = new Map();
 const put = (/** @type {string} */ tag, /** @type {string} */ phrase) => {
   const k = pkey(phrase);
   if (!k) return;
   (PHRASE.get(k) || /** @type {Set<string>} */ (PHRASE.set(k, new Set()).get(k))).add(tag);
   LONGEST = Math.max(LONGEST, k.split(" ").length);
+  if (k.includes(" ")) for (const w of k.split(" ")) if (w.length >= 5) {
+    const l = INSIDE.get(w[0]) || /** @type {string[]} */ (INSIDE.set(w[0], []).get(w[0]));
+    if (!l.includes(w)) l.push(w);
+  }
 };
 for (const [tag, list] of Object.entries(WORDS)) for (const p of list.split(",")) put(tag, p);
 for (const [id, list] of Object.entries(INDEX)) for (const p of list.split(",")) put(`IX:${id}`, p);
@@ -27,8 +32,16 @@ for (const k of PHRASE.keys()) if (!k.includes(" ") && k.length >= 4 && !PHRASE.
 // words typed without their vowels: "srch", "qstn", "hlp", "trd". A skeleton that fits words of different meanings is left out
 /** @type {Map<string, string>} */ const BONES = new Map();
 const bones = (/** @type {string} */ w) => w.replace(/[aeiou]/g, "").replace(/(.)\1+/g, "$1");
-for (const k of ["search", "question", "help", "trade", "trades", "usage", "price", "order", "orders", "position", "positions", "profit", "chart", "market", "watchlist", "level", "levels", "support", "target", "percent", "quantity", "cancel", "square", "remove", "delete", "modify", "limit", "report", "history", "screen", "forecast", "trigger", "trailing", "pending", "yesterday", "yesterdays", "holding", "holdings", "balance", "margin", "sector", "alert", "alerts", "option"].map(wkey)) if (PHRASE.has(k) || k === wkey("question")) BONES.set(bones(k), k);
+for (const k of ["guard", "search", "question", "help", "trade", "trades", "usage", "price", "order", "orders", "position", "positions", "profit", "chart", "market", "watchlist", "level", "levels", "support", "target", "percent", "quantity", "cancel", "square", "remove", "delete", "modify", "limit", "report", "history", "screen", "forecast", "trigger", "trailing", "pending", "yesterday", "yesterdays", "holding", "holdings", "balance", "margin", "sector", "alert", "alerts", "option"].map(wkey)) if (PHRASE.has(k) || k === wkey("question")) BONES.set(bones(k), k);
 put("PROMPTW", "question");
+
+/** An unknown word brought to the nearest word of a known phrase. */
+function mend(/** @type {string} */ k) {
+  if (PHRASE.has(k) || (INSIDE.get(k[0]) || []).includes(k)) return k;
+  if (k.length >= 3 && !/[aeiou]/.test(k) && BONES.get(k)) return BONES.get(k) || k;
+  if (k.length < 5) return k;
+  return (INSIDE.get(k[0]) || []).find((w) => far(k, w, 1) <= 1) || k;
+}
 
 /** The message as words. @returns {Tok[]} */
 function tokens(/** @type {string} */ text) {
@@ -44,6 +57,7 @@ function tokens(/** @type {string} */ text) {
     .replace(/@/g, " at ")
     .replace(/(\d)\/-/g, "$1 ")
     .replace(/’/g, "'")
+    .replace(/([a-z])'s\b/gi, "$1")
     .replace(/(\d)(?=(?:share|shr|qty|rs|ka\b|ke\b|ki\b|pe\b|par\b|sh\b|rupee|percent|शेयर|का|के|की|पर|पे|रुप))/gi, "$1 ")
     .replace(/(\d)(?=(?:am|pm|baje)\b)/gi, "$1 ")
     .replace(/\b(sl|tgt|qty|target|stop|at)(?=\d)/gi, "$1 ");
@@ -70,6 +84,7 @@ const ALSO = new Set(["idea", "oil", "coal", "gold", "sail", "rec", "can", "max"
  */
 function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
   /** @type {Item[]} */ const out = [];
+  const fixed = toks.map((x) => (x.p ? x.k : mend(x.k)));
   const shout = toks.filter((t) => /^[A-Z&-]{2,}$/.test(t.raw)).length > toks.filter((t) => !t.p).length * 0.6;
   for (let i = 0; i < toks.length; ) {
     const t = toks[i];
@@ -84,7 +99,7 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
     for (let n = Math.min(LONGEST, toks.length - i); n >= 1; n -= 1) {
       const span = toks.slice(i, i + n);
       if (span.some((x) => x.p)) continue;
-      const hit = PHRASE.get(span.map((x) => x.k).join(" "));
+      const hit = PHRASE.get(span.map((x) => x.k).join(" ")) || (n > 1 ? PHRASE.get(fixed.slice(i, i + n).join(" ")) : undefined);
       if (hit) {
         pl = n;
         tags = hit;
@@ -97,7 +112,8 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
     }
     let sl = 0;
     /** @type {string[]} */ let list = [];
-    for (let n = Math.min(4, toks.length - i); n >= 1; n -= 1) {
+    const isNow = t.w === "ab" || t.w === "अब"; // "now", never ABB
+    for (let n = Math.min(4, toks.length - i); n >= 1 && !isNow; n -= 1) {
       const span = toks.slice(i, i + n);
       if (span.some((x) => x.p || /^\d/.test(x.raw))) continue;
       const hit = stocks.exact(index, span.map((x) => x.w));
@@ -130,7 +146,9 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
       }
     }
     const num = numberAt(toks.map((x) => x.w), i, isUnit);
-    if (num && num.used >= Math.max(pl, sl) && !(pl && num.words && num.used === 1 && pl === 1 && !/^(sau|सौ)$/.test(t.w) && tags.size && !tags.has("X") && ![...tags].every((x) => x === "ADD"))) {
+    const give = /^(do|दो)$/.test(t.w) && num && num.used === 1 && out.length && out[out.length - 1].t === "w" && ["BUY", "SELL", "SHORT", "EXIT", "MAKE", "PUT"].some((x) => out[out.length - 1].tags.has(x)) && !(toks[i + 1] && isUnit(toks[i + 1].w));
+    const pronoun = t.w === "one" && i > 0 && (!toks[i + 1] || toks[i + 1].p); // "the bank one, …"
+    if (num && !pronoun && !give && num.used >= Math.max(pl, sl) && !(pl && num.words && num.used === 1 && pl === 1 && !/^(sau|सौ)$/.test(t.w) && tags.size && !tags.has("X") && ![...tags].every((x) => x === "ADD"))) {
       out.push({ t: "n", w: toks.slice(i, i + num.used).map((x) => x.w).join(" "), v: num.value, tags: EMPTY, n: num.used });
       i += num.used;
       continue;
@@ -183,9 +201,14 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
   // "100 sbin lo", "ek share le": "take" is "buy" when a size is said and no other order word is; "by 50 sbin" is "buy"
   const sized = kept.some((x) => x.t === "n");
   if (sized || kept.some((x) => x.tags.has("SHAREU"))) for (const [i, x] of kept.entries()) {
-    const by = x.w === "by" && kept[i + 1] && kept[i + 1].t === "n" && i === 0;
-    if (by || (x.tags.has("LO") && !x.tags.has("BUY") && !(kept[i - 1] && ["CANCEL", "EXIT", "CHANGE", "STOP", "CHARGES"].some((t) => kept[i - 1].tags.has(t))) && kept.some((y) => y.t === "s" || y.t === "n"))) kept[i] = { ...x, tags: new Set([...x.tags, "BUY"]) };
+    const nextN = kept[i + 1] && kept[i + 1].t === "n";
+    const by = x.w === "by" && nextN && kept.slice(0, i).every((y) => y.tags.has("X") || y.t === "u" || y.tags.has("MINE")) && kept.some((y) => y.t === "s") || x.w === "bid" && nextN;
+    const letter = /^[bs]$/.test(x.w) && kept.some((y) => y.t === "s") && (nextN || kept[i - 1] && kept[i - 1].t === "n"); // "hdfcbank b 20 mkt"
+    if (letter && x.w === "s") kept[i] = { ...x, tags: new Set(["SELL"]) };
+    else if (by || letter || (x.tags.has("LO") && !x.tags.has("BUY") && !(kept[i - 1] && ["CANCEL", "EXIT", "CHANGE", "STOP", "CHARGES"].some((t) => kept[i - 1].tags.has(t))) && kept.some((y) => y.t === "s" || y.t === "n"))) kept[i] = { ...x, tags: new Set([...x.tags, "BUY"]) };
   }
+  // a guessed misspelling never turns a plain "buy" into a sale
+  if (kept.some((x) => x.tags.has("BUY") && !x.near)) for (const [i, x] of kept.entries()) if (x.near && (x.tags.has("SELL") || x.tags.has("SHORT"))) kept[i] = { ...x, t: "u", tags: EMPTY };
   return kept;
 }
 /** @type {Set<string>} */ const EMPTY = new Set();
@@ -255,6 +278,7 @@ function roles(/** @type {Item[]} */ its, /** @type {Ctx} */ ctx, /** @type {Msg
   const lastRole = its.reduce((z, x, i) => (ROLE.some((t) => x.tags.has(t)) ? i : z), -1);
   const leads = its.some((x, i) => x.t === "n" && i > lastRole && !(its[i + 1] && its[i + 1].tags.has("SHAREU")));
   its.forEach((x, i) => {
+    if (x.tags.has("HALF") && (is(i + 1, "PERCENT") || at(i + 1).w === "a" && is(i + 2, "PERCENT"))) r.pct = 0.5; // "half a percent"
     if (x.t !== "n") return;
     const v = Number(x.v);
     const next = at(i + 1);
@@ -280,6 +304,7 @@ function roles(/** @type {Item[]} */ its, /** @type {Ctx} */ ctx, /** @type {Msg
     }
     const before = ROLE.find((t) => is(b, t));
     const after = ROLE.find((t) => is(a, t));
+    if (at(i - 1).w === "bid") return void (r.price = r.price ?? v); // "bid 415 for 200 itc"
     /** @type {string | undefined} */ const role = leads ? (before && !(after && is(nextp, "OFV") && !is(b, "TRIGGER") && at(b - 1).t === "n") ? before : is(nextp, "OFV") ? after : undefined) : after || before;
     if (role && !is(b, "QTYW")) {
       if (role === "STOP") r.stop = r.stop ?? v;
@@ -379,7 +404,7 @@ function place(/** @type {Msg} */ m, /** @type {string | undefined} */ side, /**
   } else if (r.price !== undefined && !m.has("MKT")) {
     i.type = "LIMIT";
     i.price = r.price;
-  } else if (m.has("MKT")) i.type = "MARKET";
+  } else if (m.has("MKT") || /\bcmp\b/i.test(m.text)) i.type = "MARKET";
   else if (m.only("LIMIT", "MAXW") && m.has("LIMIT")) i.type = "LIMIT";
   if (r.stop !== undefined) i.stop = r.stop;
   if (r.target !== undefined) i.target = r.target;
@@ -397,14 +422,18 @@ function exitRule(/** @type {Msg} */ m) {
   else if (m.has("QUARTER")) size.percent = 25;
   else if (r.qty !== undefined) size.qty = r.qty;
   if (size.percent === 100) delete size.percent;
+  const partly = m.has("TRIM") && !Object.keys(size).length;
   if (r.price !== undefined && !m.has("MKT")) size.price = r.price;
   else if (r.target !== undefined) size.price = r.target;
   const held = Object.keys(m.ctx.pos || {});
   const s = m.stock({ held: true });
+  if (partly) return ask(s.symbol ? "quantity" : "symbol", "order.exit", { scope: "symbol", ...(s.symbol ? { symbol: s.symbol } : {}) }, s.list);
   if (s.symbol) return act("order.exit", { scope: "symbol", symbol: s.symbol, ...size });
   if (s.list) return ask("symbol", "order.exit", { scope: "symbol", ...size }, s.list);
   if (m.has("LOSING") || (m.has("PNL") && /loss|ghat|nuks|घाट|नुक/i.test(m.text) && m.has("ALL", "POSITION") && !m.has("IT"))) return act("order.exit", { scope: "losing", ...size });
   if (m.has("WINNING")) return act("order.exit", { scope: "winning", ...size });
+  const many = m.has("BOTH") ? 2 : m.has("TRIO") ? 3 : 0;
+  if (many) return many === held.length ? act("order.exit", { scope: "all", ...size }) : ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
   if (m.has("IT")) return ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
   if (m.has("ALL") || /positions|trades|पोज[ीि]श[नं]स|पोजीशन्स/i.test(m.text)) return act("order.exit", { scope: "all", ...size });
   if (m.ctx.talk && held.includes(m.ctx.talk)) return act("order.exit", { scope: "symbol", symbol: m.ctx.talk, ...size });
@@ -415,12 +444,15 @@ function exitRule(/** @type {Msg} */ m) {
 
 const PRICEY = ["PRICE", "LEVEL", "FORECAST", "PLAN", "NEWS", "DELIVERYP", "ACCURACY"];
 
+/** "never more than 8 orders", "चार से ज़्यादा … मत": a limit, said with a "no". */
+const capped = (/** @type {Msg} */ m) => m.has("CAP") || (m.has("NOT") && /more than|above|se (zyada|jyada|zada|upar)|से (ज़्यादा|ज्यादा|ऊपर|अधिक)/i.test(m.text));
+
 /** The message's own order words, when it is a question and not an order. */
 function asking(/** @type {Msg} */ m) {
   if (m.has("SHOULD", "FIRST")) return true;
   if (!m.has("Q") && !m.q) return false;
   // "sbin becho?" is still a question; "kya" beside an order verb too
-  return m.q || m.its.some((x, i) => x.tags.has("Q") && !(i > 0 && /^(koi|any)$/.test(x.w)));
+  return m.q || m.its.some((x, i) => x.tags.has("Q") && !(i > 0 && /^(koi|any|is|are)$/.test(x.w) && !/^(what|how|who|which|when|where|why)/.test(m.its[i - 1].w)));
 }
 
 /** @type {[string, (m: Msg) => Result | null][]} */
@@ -433,6 +465,7 @@ const RULES = [
   }],
   ["refusal", (m) => {
     if (!m.has("NOT") || (m.has("OR") && m.has("FIRST", "SHOULD"))) return null;
+    if (capped(m) && m.numbers.length && !m.stocks.length) return null; // "never let me lose more than 3000 in a day" sets a limit
     if (m.has("NOTIFY", "ALERT") && m.has("NOT") && !m.stocks.length && !m.has("ORDER", "BUY", "SELL")) return null;
     if (m.q && m.has("WHY", "Q")) return null;
     if (m.has("ALERT", "WATCHLIST") && m.its.some((x) => x.tags.has("REMOVE"))) return null; // "don't need the alert, delete it"
@@ -498,7 +531,7 @@ const RULES = [
   ["alert", alertRule],
   ["watchlist", (m) => {
     if (!m.has("WATCHLIST") || m.has("NEWS") || (m.has("OPENUP") && !m.stocks.length && !m.has("ADD"))) return null;
-    const rem = m.has("REMOVE");
+    const rem = m.has("REMOVE") || (m.has("OFF") && !m.has("ADD"));
     const add = m.has("ADD", "PUT");
     if (m.stocks.length || m.has("IT") || rem || add) {
       if (rem && !(m.only("ADD", "REMOVE"))) return withStock(m, "watchlist.remove", {});
@@ -513,7 +546,7 @@ const RULES = [
     if (!m.has("IF") || !(m.has("BUY", "SELL", "SHORT", "EXIT")) || m.its.every((x) => !x.tags.has("IF") || /^(tab|तब)$/.test(x.w))) return null;
     return ask("what");
   }],
-  ["picksAsk", (m) => (!m.stocks.length && !m.has("IT") && m.has("PICKS") && !m.has("SCREENER", "HOLDINGS", "NEARHIGH", "NEARLOW", "VOLUMEH", "OVERSOLD", "OVERBOUGHT", "SECTOR", "TEN", "TOPTEN", "SCANNER", "SETUPM", "RSI", "POSITION") && m.r.qty === undefined ? act("picks.day") : null)],
+  ["picksAsk", (m) => (!m.stocks.length && !m.has("IT") && m.has("PICKS") && !m.has("SCREENER", "HOLDINGS", "NEARHIGH", "NEARLOW", "VOLUMEH", "OVERSOLD", "OVERBOUGHT", "SECTOR", "GAINERS", "LOSERS", "TEN", "TOPTEN", "SCANNER", "SETUPM", "RSI", "POSITION") && m.r.qty === undefined ? act("picks.day") : null)],
   ["compare", (m) => {
     const two = [...new Set(m.stocks.flatMap((s) => (s.list || []).length === 1 ? s.list || [] : []))];
     return two.length >= 2 && (m.has("COMPARE") || (m.has("Q") && !m.has("BUY", "SELL", "SHORT", "EXIT", "ORDER", "POSITION")) || (m.has("OR") && (m.q || m.has("Q", "SHOULD", "BEST")))) ? act("stock.compare", { symbols: two }) : null;
@@ -525,7 +558,7 @@ const RULES = [
     if (!(asking(m) || (hold && !m.has("BUY")))) return null;
     if (m.has("PROTECT", "HOLDINGS", "CHARGES", "FUNDS", "ACCURACY", "AI", "MARKET") && !m.has("SHOULD", "FIRST")) return null;
     if (m.has("ORDER", "EXECUTED") && !m.has("SHOULD", "FIRST")) return null;
-    if (m.stocks.length && m.has("WHEREQ") && m.has("BUY", "PLAN", "STOP") || m.has("PLAN") && m.stocks.length && !m.has("FIRST", "SHOULD")) return null;
+    if (m.stocks.length && (m.has("WHEREQ") || /\b(kaha|kahan|where)\b|कहां|कहाँ/i.test(m.text)) && m.has("BUY", "PLAN", "STOP") || m.has("PLAN") && m.stocks.length && !m.has("FIRST", "SHOULD")) return null;
     if (m.has("GOAL") && !m.stocks.length) return null;
     if (m.has("TIME", "OPENONES") && !m.stocks.length) return null;
     if (m.has("TARGET", "STOP") && !m.has("BUY", "SELL", "EXIT")) return m.stocks.length || m.has("IT") ? withStock(m, "stock.plan", {}) : null;
@@ -584,11 +617,12 @@ const RULES = [
     return trigger === undefined ? ask("price", "order.stop", { symbol: sym }) : act("order.stop", { symbol: sym, trigger });
   }],
   ["exit", (m) => {
-    const out = m.its.some((x) => x.tags.has("EXIT"));
+    if (!m.stocks.length && m.has("NEARHIGH", "NEARLOW", "RSI", "OVERSOLD", "OVERBOUGHT", "SCREENER", "VOLUMEH", "ACCURACY", "TEN")) return null; // "… wale share nikalo": show them
+    const out = m.has("EXIT", "TRIM");
     const shut = m.has("OFF") && (m.stocks.length || m.has("POSITION", "IT", "LOSING", "WINNING") || m.has("TRADEW") && m.has("ALL", "MINE")) && !m.has("TRADINGW", "MARKET");
     if (!out && !shut) return null;
     if (m.has("MARKET") && !m.stocks.length && !m.has("POSITION", "ALL") || asking(m) || m.has("YESTERDAY", "WEEK", "MONTH") || m.index && !m.stocks.length) return null;
-    if (m.has("BUY") && !m.has("SHORT", "POSITION") || m.has("TIME") || m.its.every((x) => !x.tags.has("EXIT") || x.tags.has("SHORT")) && !shut) return null;
+    if (m.has("BUY") && !m.has("SHORT", "POSITION", "TRIM") && !/buy ?back/i.test(m.text) || m.has("TIME") || !m.has("TRIM") && m.its.every((x) => !x.tags.has("EXIT") || x.tags.has("SHORT")) && !shut) return null;
     if (m.its.every((x) => !x.tags.has("EXIT") || x.tags.has("CLOSED")) && !shut && !m.has("POSITION", "MAKE", "ALL", "LOSING", "WINNING", "HALF") && !m.stocks.length) return null;
     return exitRule(m);
   }],
@@ -683,7 +717,8 @@ function prefRule(/** @type {Msg} */ m) {
 
 /** The day's goal, the day's limits, the limits of one order. @returns {Result | null} */
 function limitRule(/** @type {Msg} */ m) {
-  if (m.stocks.length || m.q || asking(m) && m.has("SHOULD", "FIRST")) return null;
+  if (m.stocks.length || m.q || asking(m) && m.has("SHOULD", "FIRST") && !m.has("CAP")) return null;
+  const cap = m.has("MAXW", "LIMITW") || capped(m);
   const r = m.r;
   const nums = m.numbers.map((n) => Number(n.v));
   const any = nums[0];
@@ -716,10 +751,15 @@ function limitRule(/** @type {Msg} */ m) {
     const rupees = m.has("RUPEE", "WORTHOF") || /value|amount|वैल्यू/i.test(m.text);
     if (shares !== rupees && !m.has("BUY", "SELL")) return act("limits.set", shares ? { maxQty: any } : { maxValue: any });
   }
+  if (nums.length === 2 && m.has("PROFITLOCK") && m.has("DAILYLOSS")) {
+    const lossFirst = m.its.findIndex((x) => x.tags.has("DAILYLOSS")) < m.its.findIndex((x) => x.tags.has("PROFITLOCK"));
+    return act("risk.set", { dailyLoss: nums[lossFirst ? 0 : 1], profitLock: nums[lossFirst ? 1 : 0] });
+  }
+  if (nums.length > 1 && !m.has("PERORDER", "BUY", "SELL", "SHORT") && m.has("PROFITLOCK", "DAILYLOSS", "MAXORDERS", "MAXOPEN")) return ask("what"); // two figures and one name: which is which is asked, not guessed
   if (m.has("PROFITLOCK")) return act("risk.set", { profitLock: any });
-  if (m.has("DAILYLOSS") || (loss && m.has("LIMITW", "MAXW") && !m.has("ORDER"))) return act("risk.set", { dailyLoss: any });
-  if (m.has("MAXORDERS") || (m.has("ORDER") && m.has("MAXW", "LIMITW") && (m.has("TODAY", "EVERYDAY") || /\bday|din\b|दिन/i.test(m.text)))) return act("risk.set", { maxOrders: any });
-  if (m.has("MAXOPEN") || (m.has("POSITION") && m.has("MAXW", "LIMITW"))) return act("risk.set", { maxOpen: any });
+  if (m.has("DAILYLOSS") || (loss && cap && !m.has("ORDER", "POSITION"))) return act("risk.set", { dailyLoss: any });
+  if (m.has("MAXORDERS") || (m.has("ORDER") && cap && (m.has("TODAY", "EVERYDAY") || /\bday|din\b|दिन/i.test(m.text)))) return act("risk.set", { maxOrders: any });
+  if (m.has("MAXOPEN") || (m.has("POSITION") && cap)) return act("risk.set", { maxOpen: any });
   return null;
 }
 
@@ -796,6 +836,7 @@ function readRule(/** @type {Msg} */ m) {
     if (m.has("LEVEL")) return w("stock.levels");
     if (m.has("SHOULD", "FIRST") && !m.has("FORECAST")) return w("stock.advice");
     if (m.has("FORECAST", "TARGET")) return w("stock.forecast");
+    if (/\bvol(ume)?\b|वॉल्यूम/i.test(m.text) && !m.has("MINE")) return w("stock.quote");
     if (m.has("POSITION") || (m.has("MINE") && m.has("PNL", "OPENONES", "SHAREU", "Q") && !m.has("PRICE"))) return w("account.positions");
     if (m.has("PNL")) return w("account.positions");
     if (m.has("SHOULD")) return w("stock.advice");
@@ -806,7 +847,8 @@ function readRule(/** @type {Msg} */ m) {
   if (m.has("MARKET", "TRADINGW") && !m.has("MINE", "HOLIDAY", "TOMORROW", "HOWIS", "POSITION", "SETUPM") && (m.has("TIME") || (m.has("MARKET") && m.has("OPENED", "CLOSED", "OPENONES")))) return act("market.status");
   // ---- lists and reports that name themselves
   if (m.has("SETUPM") || (m.has("PLAN") && m.has("MARKET"))) return act("setup.market");
-  if (m.has("TEN")) return act("picks.ten");
+  if (m.has("SECTOR") && !m.has("NEWS")) return act("market.sectors");
+  if (m.has("TEN") || (m.r.time === 8 || /\b8 ?am\b|eight|aath|आठ/i.test(m.text)) && m.numbers.some((n) => n.v === 10)) return act("picks.ten");
   if (m.has("TOPTEN") && !m.has("GAINERS", "LOSERS")) return act("picks.top");
   if (m.has("RSI", "OVERSOLD", "OVERBOUGHT", "SCREENER", "NEARHIGH", "NEARLOW", "VOLUMEH")) {
     const f = m.has("NEARHIGH") ? "near_high" : m.has("NEARLOW") ? "near_low" : m.has("VOLUMEH") ? "volume" : m.has("OVERBOUGHT") || (m.has("RSI") && m.has("ABOVE")) ? "rsi_high" : m.has("OVERSOLD") || (m.has("RSI") && m.has("BELOW")) ? "rsi_low" : m.has("GAINERS") ? "gainers" : m.has("LOSERS") ? "losers" : /volume|वॉल्यूम/i.test(m.text) ? "volume" : "";
@@ -843,6 +885,7 @@ function readRule(/** @type {Msg} */ m) {
   if (m.has("RISKW", "RISKG", "SHIELD", "DAILYLOSS", "MAXW") || (m.has("LIMITW") && m.has("MINE", "Q", "SHOW"))) return act("risk.show");
   if (m.has("HOLDINGS")) return act("account.holdings");
   if (m.has("FUNDS") && !m.index) return act("account.funds");
+  if (m.has("HEALTH") && /feed|फीड/i.test(m.text)) return act("system.health");
   if (m.has("ORDER") && m.has("PENDING")) return act("account.orders", { which: "pending" });
   if (m.has("EXECUTED") && !m.has("POSITION") && !(m.has("PNL") && !m.has("TRADEW"))) return act("account.trades");
   if (m.has("PNL")) return act("account.pnl");
@@ -871,6 +914,7 @@ function readRule(/** @type {Msg} */ m) {
     const a = m.has("PLAN") ? "stock.plan" : m.has("LEVEL") ? "stock.levels" : m.has("FORECAST") ? "stock.forecast" : "stock.quote";
     return m.ctx.talk ? act(a, { symbol: m.ctx.talk }) : ask("symbol", a);
   }
+  if (m.has("VAGUE")) return ask("what");
   const sc = m.screen;
   if (sc.length && m.its.filter((x) => x.t !== "p").length <= 3) return act("screen.open", { screen: sc[0] });
   return null;
@@ -943,6 +987,7 @@ function take(/** @type {Msg} */ m, /** @type {Input} */ input) {
 /** An action with one more thing known: whole now, or the next question. */
 function complete(/** @type {string} */ action, /** @type {Input} */ input, /** @type {Ctx} */ ctx, /** @type {{ short?: boolean }} */ opts = {}) {
   if (action === "order.place") return finishPlace(input, ctx, { short: opts.short || Boolean(input.short) });
+  if (/^order\.(exit|cancel)$/.test(action) && !input.scope) input = { scope: "symbol", ...input };
   if (/^(stock\.|watchlist\.(add|remove)|order\.(exit|stop|modify|cancel)|alert\.add)/.test(action) && !input.symbol && action !== "stock.compare" && !["all", "losing", "winning"].includes(String(input.scope))) return ask("symbol", action, input);
   if (action === "order.stop" && input.trigger === undefined) return ask("price", action, input);
   if (action === "alert.add" && input.price === undefined) return ask("price", action, input);
@@ -1012,7 +1057,9 @@ function parse(text, ctx = {}, index = FALLBACK()) {
       return bad || { actions: rs.map((r) => ({ action: /** @type {string} */ (r.action), input: r.input || {} })), rule: "several" };
     }
   }
-  return { ...single(its, ctx, words), ...(whole.stocks.some((s) => s.near) ? { read: whole.stocks.filter((s) => s.near).map((s) => ({ typed: s.w, symbol: (s.list || [])[0] })) } : {}) };
+  // words nobody read: a card that changes something says them, so that a half-read message is never confirmed unseen
+  const unread = its.filter((x) => x.t === "u" && x.w.length >= 3).map((x) => x.w);
+  return { ...single(its, ctx, words), ...(unread.length ? { unread } : {}), ...(whole.stocks.some((s) => s.near) ? { read: whole.stocks.filter((s) => s.near).map((s) => ({ typed: s.w, symbol: (s.list || [])[0] })) } : {}) };
 }
 /** @type {Index | null} */ let built = null;
 const FALLBACK = () => built || (built = stocks.build([]));
@@ -1026,4 +1073,4 @@ module.exports = { parse, tokens, items };
 /** @typedef {{ qty?: number, value?: number, price?: number, prices?: number[], stop?: number, target?: number, trigger?: number, pct?: number, usd?: number, time?: number, doubt?: boolean, bare: { v: number, i: number }[] }} Roles */
 /** @typedef {Record<string, any>} Input */
 /** @typedef {{ pos?: Record<string, number>, pending?: { symbol: string, side?: string, type?: string }[], last?: Record<string, number>, talk?: string, asked?: { about: string, action: string, input?: Input } }} Ctx */
-/** @typedef {{ action?: string, input?: Input, actions?: { action: string, input: Input }[], ask?: string, want?: { action: string, input: Input }, options?: string[], decline?: string, none?: true, open?: true, rule?: string, read?: { typed: string, symbol: string }[] }} Result */
+/** @typedef {{ action?: string, input?: Input, actions?: { action: string, input: Input }[], ask?: string, want?: { action: string, input: Input }, options?: string[], decline?: string, none?: true, open?: true, rule?: string, unread?: string[], read?: { typed: string, symbol: string }[] }} Result */

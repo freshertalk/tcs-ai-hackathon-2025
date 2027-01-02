@@ -42,6 +42,10 @@ function numberAt(w, i, isUnit) {
     return Number.isFinite(v) ? { value: round(v), used: n, words: false } : null;
   }
   if (/\d/.test(t)) return null;
+  // a dozen, "ek darjan", "do darjan"
+  const DOZEN = /^(dozen|dozens|darjan|darzan|दर्जन)$/;
+  if (DOZEN.test(t)) return { value: 12, used: 1, words: true };
+  if (w[i + 1] && DOZEN.test(w[i + 1]) && (ONES[word(t)] || /^(half|aadha|aadhe|आधा|आधे)$/.test(t))) return { value: 12 * (ONES[word(t)] || 0.5), used: 2, words: true };
   let total = 0;
   let cur = 0;
   let used = 0;
@@ -53,6 +57,18 @@ function numberAt(w, i, isUnit) {
     if (used && k === "and" && w[j + 1] === "a" && w[j + 2] === "half") {
       cur += 0.5;
       used += 3;
+      break;
+    }
+    // "nine eighty five" is 985, "two fifty" is 250
+    if (used === 1 && cur >= 1 && cur <= 20 && ENGLISH.has(w[j - 1]) && ENGLISH.has(w[j]) && ONES[k] >= 10) {
+      cur = cur * 100 + ONES[k];
+      used += 1;
+      sure = true;
+      const o = ONES[next];
+      if (ONES[k] >= 20 && ONES[k] % 10 === 0 && o >= 1 && o <= 9 && ENGLISH.has(w[j + 1])) {
+        cur += o;
+        used += 1;
+      }
       break;
     }
     if (PART[k] !== undefined && !used && !["ded"].includes(k)) {
