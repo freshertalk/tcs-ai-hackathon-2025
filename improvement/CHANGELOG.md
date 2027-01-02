@@ -22,6 +22,9 @@
   stop a price.
 - The scanner's sums by set-up were lost after 30 sessions. They are now kept for good, a file a year.
 
+- The check that failed on and off on GitHub is understood: the browser test took the line "Reading your question" for the answer, because it left out
+  a class name that does not exist. It now waits for the real answer, so it asks more than before. TradeAI itself was right.
+
 **Proved.** A new test replaces every bar after a moment by another market and asks all engines of the bench again: not one earlier call changes. No
 engine looks ahead. An engine added later is covered by itself.
 

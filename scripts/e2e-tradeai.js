@@ -78,7 +78,8 @@ async function visit({ browser, day, jar, size: [name, width, height], theme }) 
     const n = await p.locator(".tai-msg--ai").count();
     await box.fill(words);
     await box.press("Enter");
-    const ok = await p.waitForFunction((k) => document.querySelectorAll(".tai-msg--ai:not(.is-busy)").length > k && !document.querySelector(".tai-send.is-stop"), n, { timeout: 15000 }).then(() => true, () => false);
+    // "Reading your question" is a message too, but no answer: it was taken for one when the button to stop came a moment later (2 Jan 2027)
+    const ok = await p.waitForFunction((k) => document.querySelectorAll(".tai-msg--ai:not(.is-working)").length > k && !document.querySelector(".tai-send.is-stop"), n, { timeout: 15000 }).then(() => true, () => false);
     check(ok, `${tag}: no answer to "${words}"`);
     return p.locator(".tai-msg--ai").last();
   };
@@ -194,7 +195,11 @@ async function visit({ browser, day, jar, size: [name, width, height], theme }) 
   // the chat in the address opens again first: counted before it is back, its old answers were taken for the new one
   check(await p.waitForSelector(".tai-msg--ai", { timeout: 8000 }).then(() => true, () => false), `${tag}: the chat did not come back after a reload`);
   const closed = await ask("Is the market open?");
-  const said = (await closed.innerText()) || "";
+  let said = (await closed.innerText()) || "";
+  for (let i = 0; i < 20 && !/clos/i.test(said); i += 1) {
+    await p.waitForTimeout(150); // the words are written out a moment after the answer stands
+    said = (await closed.innerText()) || "";
+  }
   check(/clos/i.test(said), `${tag}: a closed market is not said: ${said.replace(/\s+/g, " ").slice(0, 120)}`);
   await layout("market closed");
   await snap("closed");
