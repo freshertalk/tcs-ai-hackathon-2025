@@ -31,6 +31,9 @@ const LM = require("./levelmap");
 const RF = require("./rangefc");
 const WALL = require("./wall");
 const TF = require("./trendfc");
+const AH = require("./aheadrange");
+const H = require("./horizon");
+const PACE = require("./pace");
 
 const { num, r2 } = require("../figures");
 const VERSION = "callcard-v1";
@@ -76,6 +79,27 @@ function worth(/** @type {{ price?: number, rr: number }[]} */ targets) {
 const side = (/** @type {number} */ pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
 const word = (/** @type {number} */ t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
 
+const USUAL_DAYS = 40; // as the forecaster's own profile
+
+/** How far the price may stand at the square-off from here, [68%, 90%] in %, from the stock's usual 5-minute move and today's pace; or null. */
+function toExit(/** @type {Bar[]} */ bars, /** @type {string} */ today, /** @type {number} */ now) {
+  /** @type {Map<string, Bar[]>} */ const days = new Map();
+  for (const b of bars.slice(-(USUAL_DAYS + 1) * H.SESSION_BARS)) {
+    const d = istDate(b.t);
+    const list = days.get(d);
+    if (list) list.push(b);
+    else days.set(d, [b]);
+  }
+  const mine = H.cleanBars(days.get(today) || []).filter((b) => !now || b.t + H.BAR <= now); // finished bars only
+  days.delete(today);
+  const usual = mine.length ? H.buildProfile([...days]) : null;
+  if (!usual) return null;
+  const read = PACE.reader(usual.sigma);
+  /** @type {import("./pace").Pace | null} */ let pace = null;
+  mine.forEach((b, i) => (pace = read(b.c / (i ? mine[i - 1].c : b.o) - 1, b.s)));
+  return AH.exitPct({ sigmaPct: usual.sigma * 100, slot: mine[mine.length - 1].s, pace });
+}
+
 /**
  * Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up.
  * @returns {IntradayResult | null}
@@ -97,7 +121,10 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
   if (last && (entry - last.stop) * (last.side === "long" ? 1 : -1) <= 0) last = null; // already through its stop: no set-up any more
   const atr = snap.atr || 0;
   const minsLeft = Math.max(0, exitMinFor(today) - istMin(bars[bars.length - 1].t));
+  // 2 January 2027: the range to the square-off is the measured one (market/aheadrange.js); the ATR's stands in for a stock too new for it
+  const far = minsLeft ? toExit(bars, today, now) : null;
   const spread = atr * Math.sqrt(Math.max(1, minsLeft / 5)) * 0.8; // 5-minute ATR ≈ 1.25 σ, so σ ≈ 0.8 ATR per bar
+  const [s68, s90] = far ? far.map((x) => (x / 100) * snap.price) : [spread, 1.645 * spread];
   const p = snap.price;
   /** @type {string[]} */ const reasons = [];
   reasons.push(`Market state: ${snap.regime === "trend" ? "trending" : snap.regime === "range" ? "ranging" : "mixed"}, ${snap.volatility} volatility.`);
@@ -106,7 +133,7 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
   if (snap.profile) reasons.push(`Yesterday's value area ${snap.profile.val}–${snap.profile.vah}, point of control ${snap.profile.poc}.`);
   const near = (snap.zones || []).filter((/** @type {SnapshotZone} */ z) => Math.abs((z.lo + z.hi) / 2 - p) <= 3 * atr);
   if (near.length) reasons.push(`Nearby ${near.map((/** @type {SnapshotZone} */ z) => `${z.kind} zone ${z.lo}–${z.hi}`).join(", ")}.`);
-  const base = { id: "intraday", h: 0, name: "Rest of today", layer: TE.VERSION, from: p, range68: minsLeft ? { low: r2(p - spread), high: r2(p + spread) } : null, range90: minsLeft ? { low: r2(p - 1.645 * spread), high: r2(p + 1.645 * spread) } : null };
+  const base = { id: "intraday", h: 0, name: "Rest of today", layer: TE.VERSION, from: p, range68: minsLeft ? { low: r2(p - s68), high: r2(p + s68) } : null, range90: minsLeft ? { low: r2(p - s90), high: r2(p + s90) } : null };
   if (!last || bars.length - 1 - last.i > 12) {
     return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No set-up.", setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
   }

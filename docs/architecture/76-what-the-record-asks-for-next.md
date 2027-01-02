@@ -73,6 +73,7 @@ The numbers are the list's own.
   bars of 396 stocks over 57 sessions, fitted on the earlier 39 and counted on the latest 18: the 7-in-10 lines held 74% (60
   minutes) and 75% (rest of the day), the 9-in-10 lines 92%; by session between 66% and 88%. A little wide in a calm month, and
   the card says how often they held. Lines, not targets and not a side. Not yet counted evening by evening on the live desk.
+  **Since 2 January 2027 they follow the day's own pace, and the counts above are replaced: see 78.**
 - **11. The stock's own volume profile.** Measured again in the form the desk keeps it (the mean volume of each 5-minute slot over
   the stock's last 20 sessions, 15,825 stock-days each read only from the 20 sessions before it): "the day's volume from the volume
   so far" missed by 0.585 (log) at 9:35 AM on the one table, 0.567 on the stock's own curve and 0.556 on the average of the two; at

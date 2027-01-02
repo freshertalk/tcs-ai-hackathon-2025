@@ -14,6 +14,7 @@
 const N = require("./market/nowcast");
 const T = require("./market/tapeflow");
 const H = require("./market/horizon");
+const { bandFactor } = require("./market/pace");
 
 const MODEL = "market/nowcast-model.json";
 const MIN_TAKEN = 60; // a session with fewer minutes read than this is passed over
@@ -137,11 +138,11 @@ class Nowcast {
       hm = null;
     }
     if (!hm || !Array.isArray(hm.resSd)) return () => null;
-    return /** @param {number} k @param {number} bucket @param {number} [slot] */ (k, bucket, slot) => {
+    return /** @param {number} k @param {number} bucket @param {number} [slot] @param {import("./market/pace").Pace} [pace] */ (k, bucket, slot, pace) => {
       const row = hm.resSd[k];
       if (!row || !num(row[bucket])) return null;
       const S = Array.isArray(hm.bandK) && num(hm.bandK[k]) ? hm.bandK[k] : num(hm.bandScale) ? hm.bandScale : 1;
-      return { sd: row[bucket] * S * H.partScale(hm.bandT, k, slot), z: hm.z70 && num(hm.z70[k]) ? hm.z70[k] : 1.04 };
+      return { sd: row[bucket] * S * H.partScale(hm.bandT, k, slot) * bandFactor(pace, bucket), z: hm.z70 && num(hm.z70[k]) ? hm.z70[k] : 1.04 };
     };
   }
 
@@ -200,7 +201,7 @@ class Nowcast {
               const o = (p - row.price) / row.price / row.sigma;
               if (!num(o) || Math.abs(o) > 12) continue;
               for (let k = 0; k < row.y.length && k < 5; k += 1) {
-                const band = sdOf(k, row.bucket, row.s);
+                const band = sdOf(k, row.bucket, row.s, row.pace);
                 N.observe(sess, k, minute + offset, { o, mu: row.p[k], y: row.y[k], sd: band ? band.sd : null, z: band ? band.z : null });
               }
             }
@@ -250,4 +251,4 @@ module.exports = { Nowcast, MODEL };
 /** @typedef {{ days: number, to?: string, leads?: boolean, reason?: string, ok?: boolean, trained?: boolean, trainedAt?: string, trainedTo?: string, sessions?: number, testSessions?: number, stocks?: number, rows?: number, busy?: boolean, error?: string, history?: { stocks: number, sessions: number, to: string }, calls?: number, on?: boolean }} LearnResult */
 /** @typedef {{ trigger: string, phase: string, total: number, done: number, rows: number, startedAt: string, finishedAt: string | null, error: string }} Job */
 /** @typedef {{ m: Shape, learned: number, done?: number, rows?: number }} Replayed what a run gives back */
-/** @typedef {{ p: number[] | null, y: number[] | null, price: number, sigma: number, t: number, bucket: number, s: number }} BarRow one finished bar as horizon.replay gives it */
+/** @typedef {{ p: number[] | null, y: number[] | null, price: number, sigma: number, t: number, bucket: number, s: number, pace?: import("./market/pace").Pace }} BarRow one finished bar as horizon.replay gives it */

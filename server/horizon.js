@@ -1274,7 +1274,7 @@ class Horizon {
           asOf: iso(now),
           anchor: { at: iso(r.fc.anchor.end), price: r.fc.anchor.price },
           sigmaPct: r.fc.sigma,
-          ahead: AH.aheadOf({ price: r.fc.anchor.price, sigmaPct: r.fc.sigma, slot: r.fc.anchor.slot }),
+          ahead: AH.aheadOf({ price: r.fc.anchor.price, sigmaPct: r.fc.sigma, slot: r.fc.anchor.slot, pace: r.fc.pace }),
           headline: head ? { minutesAhead: head.minutesAhead, at: iso(head.at), h: head.h, price: head.price, pct: head.pct, low: head.low, high: head.high, pUp: head.pUp, sdPct: head.sd, call, reach: head.reach ? { minutes: head.reach.minutes, up: head.reach.up, down: head.reach.down } : null, grade, cost: costOf(head.pct) } : null,
           headline5: head5 ? { minutesAhead: Math.max(1, Math.round((head5.at - now) / 60000)), at: iso(head5.at), h: head5.h, price: head5.price, pct: head5.pct, low: head5.low, high: head5.high, pUp: head5.pUp, sdPct: head5.sd, call: call5, grade: grade5, cost: costOf(head5.pct) } : null,
           horizons: Object.values(r.fc.horizons).map((x) => ({ minutes: x.minutes, at: iso(/** @type {number} */ (x.at)), price: x.price, pct: x.pct, low: x.low, high: x.high, pUp: x.pUp })),
@@ -2177,7 +2177,7 @@ module.exports = { Horizon, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldM
 /** @typedef {import("./market/horizon").Row} Row2 */
 /** @typedef {NonNullable<ReturnType<Horizon["model"]>>} ModelOut */
 /** @typedef {{ sigma: number, day: number, beta: number, vol: number[], prevClose: number | null, prevDayRet: number | null, trend: number, mkt: Float64Array | null, prevHigh: number | null, prevLow: number | null, noise: Float64Array | null, tod: Float64Array | null, closeSlot?: number }} Ctx */
-/** @typedef {{ anchor: Anchor, sigma: number, bucket: number, x: Shape2, horizons: Record<string, HorizonT2>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
+/** @typedef {{ anchor: Anchor, sigma: number, bucket: number, pace?: import("./market/pace").Pace, x: Shape2, horizons: Record<string, HorizonT2>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
 /** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
 /** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape2 */
 /** @typedef {{ h?: number, minutes?: number, at: string | number, pct: number, price: number, low: number, high: number, pUp?: number, sd?: number, z?: number }} HorizonT2 */

@@ -84,6 +84,7 @@ const BUCKETS = 3; // calm / usual / wide recent bars
 const MIN_ROWS = 20000; // fewer examples than this and the model is not used
 const NO_EDGE = 0.55;
 
+const PACE = require("./pace");
 const { num, r2, r4 } = require("../figures");
 /** The slot after a session's last bar of continuous trading: 75 (3:30 PM) unless the context says it ends earlier. */
 const closeOf = (/** @type {Ctx} */ ctx) => (ctx && num(ctx.closeSlot) && ctx.closeSlot >= 60 && ctx.closeSlot <= SESSION_BARS ? ctx.closeSlot : SESSION_BARS);
@@ -342,6 +343,7 @@ function dayRows(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type
   const ref = num(ctx.prevClose) && ctx.prevClose > 0 ? ctx.prevClose : o0;
   let firstHalf = null; // the move from yesterday's close to 9:45
   let mktCum = 0;
+  const paceAt = PACE.reader(sigma); // how fast the session is running (market/pace.js)
   let e9 = bars[0].c;
   let e21 = bars[0].c;
   /** @type {number[]} */ const side = []; // each close against VWAP: +1 above, −1 below
@@ -379,6 +381,7 @@ function dayRows(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type
     const r = d / prevC;
     rets.push(r);
     absRets.push(Math.abs(r));
+    const pace = paceAt(r, b.s);
     const isLast = i === n - 1;
     if (i % stride !== 0 && !(last && isLast)) continue;
     // targets first: a row with no complete target set is skipped in training
@@ -500,7 +503,7 @@ function dayRows(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type
     for (let j = i - sw + 1; j <= i; j += 1) above += side[j];
     x[40] = above / sw;
     x[41] = clip(Math.max(0, -x[12]) * x[1], 4);
-    rows.push({ s: b.s, t: b.t, price: b.c, sigma, x, y, bucket: x[12] < -0.3 ? 0 : x[12] > 0.3 ? 2 : 1, hi, lo, vwap: vw });
+    rows.push({ s: b.s, t: b.t, price: b.c, sigma, x, y, bucket: x[12] < -0.3 ? 0 : x[12] > 0.3 ? 2 : 1, pace, hi, lo, vwap: vw });
   }
   return rows;
 }
@@ -895,7 +898,7 @@ function scoreRows(/** @type {EmptyEvalOut} */ ev, /** @type {number[][]} */ W, 
           ev.hit[k] += Math.sign(p[k]) === Math.sign(y) ? 1 : 0;
         }
         if (resSd) {
-          const sd = resSd[k][row.bucket];
+          const sd = resSd[k][row.bucket] * PACE.bandFactor(row.pace, row.bucket); // as the live band: wider on a fast day, narrower on a slow one
           const z = sd > 0 ? Math.abs(e) / sd : 0;
           const g = partOf(row.s);
           if (keepZ && ev.zs[k].length < 40000) ev.zs[k].push(Math.round(z * 100) / 100);
@@ -961,7 +964,7 @@ function tempEvidence(/** @type {{ n: number, ll: number[][] } | null} */ acc, /
     for (let k = 0; k < HORIZONS.length; k += 1) {
       const y = /** @type {Float64Array} */ (row.y)[k];
       if (!num(y) || y === 0) continue;
-      const bs = (bandK && num(bandK[k]) ? bandK[k] : bandScale) * partScale(bandT, k, row.s);
+      const bs = (bandK && num(bandK[k]) ? bandK[k] : bandScale) * partScale(bandT, k, row.s) * PACE.bandFactor(row.pace, row.bucket);
       const sd = resSd[k][row.bucket] * bs;
       if (!(sd > 0)) continue;
       const ratio = p[k] / sd;
@@ -1030,7 +1033,8 @@ function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx
     const h = HORIZONS[k];
     if (h > left) continue;
     // recipe 2: each horizon's own band width (bandK) and its own calibration of the stated chance (temp); without them, as before
-    const sd = model.resSd[k][row.bucket] * (Array.isArray(model.bandK) && num(model.bandK[k]) ? model.bandK[k] : scale) * partScale(model.bandT, k, row.s);
+    // 2 January 2027: …and how fast today is running (market/pace.js)
+    const sd = model.resSd[k][row.bucket] * (Array.isArray(model.bandK) && num(model.bandK[k]) ? model.bandK[k] : scale) * partScale(model.bandT, k, row.s) * PACE.bandFactor(row.pace, row.bucket);
     const temp = Array.isArray(model.temp) && num(model.temp[k]) ? model.temp[k] : 1;
     // `tilts`: a correction of its own for each horizon (the recorded order book and open interest, when they have earned one)
     const mu = clip(p[k] + biasAt(k) + tilt + (tilts && num(tilts[k]) ? tilts[k] : 0), 2.5); // beyond 2.5σ the inputs are outside anything it has learned from
@@ -1093,6 +1097,7 @@ function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx
     anchor: { t: row.t, end: row.t + BAR, price, slot: row.s },
     sigma: r4(sg * 100),
     bucket: row.bucket,
+    pace: row.pace,
     x: Object.fromEntries(FEATURES.slice(1).map((f, i) => [f, r2(row.x[i + 1])])),
     horizons,
     reach,
@@ -1213,7 +1218,7 @@ module.exports = {
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof summariseEval>>[number]["bins"]>[number]} SummariseEvalRowBin */
 /** @typedef {{ sigma: number, day: number, beta: number, vol: number[], prevClose: number, prevDayRet: number | null, trend: number, mkt: Float64Array | null, prevHigh?: number, prevLow?: number, noise?: Float64Array, tod?: Float64Array, closeSlot?: number }} Ctx */
 /** @typedef {{ close: number, high: number, low: number, ret: Float64Array, abs: Float64Array }} PrevRow */
-/** @typedef {{ s: number, t: number, price: number, sigma: number, x: Float64Array, y: Float64Array | null, bucket: number, hi: number, lo: number, vwap: number, sym?: string, date?: string, p?: Float64Array }} Row */
+/** @typedef {{ s: number, t: number, price: number, sigma: number, x: Float64Array, y: Float64Array | null, bucket: number, pace: import("./pace").Pace, hi: number, lo: number, vwap: number, sym?: string, date?: string, p?: Float64Array }} Row */
 /** @typedef {NonNullable<ReturnType<typeof touchSteps>>[number]} TouchStep */
 /** @typedef {{ W: (number[][] | null)[], alpha: number[], stats?: ToJSONOut[], evidence?: ModelSegEvidence }} Segs */
 /** @typedef {{ resSd?: number[][] | null, z70?: number[] | null, slope?: number[] | Float64Array | null, bandScale?: number, keepZ?: boolean, every?: number, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: Record<string, number> | null, bandK?: number[] | null, bandT?: number[][] | null, temp?: number[] | null, liveP?: boolean }} ScoreRowsArgs */
