@@ -416,36 +416,23 @@
 .pc-side h3 + * {
   margin-bottom: 4px;
 }
+/* 2 January 2027: a line joined the dots and, with the list's own padding reset, ran through the dates (the owner's report): no line, and
+   the dot has a column of its own */
 .pc-key {
-  position: relative;
   display: grid;
   gap: 4px;
-  padding-left: 14px;
-}
-.pc-key::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 3px;
-  width: 1px;
-  background: #d5dae1;
 }
 .pc-key li {
-  position: relative;
   display: grid;
-  grid-template-columns: 70px 1fr;
-  gap: 6px;
+  grid-template-columns: 6px 70px 1fr;
+  gap: 7px;
   font-size: 10.5px;
   line-height: 1.35;
 }
 .pc-key li > i {
-  position: absolute;
-  top: 4px;
-  left: -14px;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid #fff;
+  width: 6px;
+  height: 6px;
+  margin-top: 4px;
   border-radius: 50%;
   background: var(--c, var(--pc-ink3));
 }
@@ -558,7 +545,7 @@
   background: #fbf3f4;
 }
 .pc-side--year .pc-key li {
-  grid-template-columns: 66px 1fr;
+  grid-template-columns: 6px 66px 1fr;
 }
 
 /* the small months: a coloured heading, round marks */
