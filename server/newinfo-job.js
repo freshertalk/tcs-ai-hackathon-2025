@@ -50,9 +50,22 @@ async function dayFiles(/** @type {string} */ date, /** @type {{ symbols: string
   const raw = await bytesOf(at.cash, fetchImpl);
   if (gapMs) await sleep(gapMs);
   const zip = await bytesOf(at.fo, fetchImpl);
-  const fo = zip ? N.parseFo(String(Object.values(unzip(zip, (n) => /\.csv$/i.test(n)))[0] || "")) : null;
-  const all = raw ? parseCash(raw.toString("utf8")) : null;
-  for (const x of [fo, all]) if (x && x.date !== date) throw new Error(`NSE's file for ${date} holds ${x.date}`);
+  // a file that came but cannot be read (NSE's own file is spoiled for a day or two of the five years) is as good as not there, as long as the
+  // day's other file was read: the exchange is then answering properly, and it is not a page that refuses us
+  /** @type {Error[]} */ const spoiled = [];
+  const read = (/** @type {() => any} */ parse) => {
+    try {
+      const x = parse();
+      if (x.date !== date) throw new Error(`NSE's file for ${date} holds ${x.date}`);
+      return x;
+    } catch (err) {
+      spoiled.push(/** @type {Error} */ (err));
+      return null;
+    }
+  };
+  const fo = zip ? read(() => N.parseFo(String(Object.values(unzip(zip, (n) => /\.csv$/i.test(n)))[0] || ""))) : null;
+  const all = raw ? read(() => parseCash(raw.toString("utf8"))) : null;
+  if (spoiled.length && !fo && !all) throw spoiled[0];
   /** @type {Record<string, (number | null)[]> | null} */ let cash = null;
   if (all) {
     cash = {};

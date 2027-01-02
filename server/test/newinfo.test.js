@@ -98,6 +98,18 @@ test("a session's two files are fetched from the exchange only, under either nam
   await assert.rejects(J.dayFiles("2023-01-05", { symbols: [], gapMs: 0, fetchImpl: /** @type {any} */ (async (/** @type {string} */ u) => (u.includes("sec_") ? new Response(CASH("02-Jan-2023")) : new Response("", { status: 404 }))) }), /holds 2023-01-02/);
 });
 
+test("one spoiled file of a day is as good as not there, and the day's other file is kept; two spoiled files are a fault", async () => {
+  const page = "<html>an error page</html>";
+  const of = (/** @type {string} */ cash, /** @type {any} */ fo) => /** @type {any} */ (async (/** @type {string} */ u) => (u.includes("sec_") ? new Response(cash) : u.includes("bhav.csv") ? new Response(fo) : new Response("", { status: 404 })));
+  const ask = (/** @type {any} */ fetchImpl) => J.dayFiles("2023-01-02", { symbols: ["AAA"], gapMs: 0, fetchImpl });
+  const zip = zipOf("fo02JAN2023bhav.csv", OLD);
+  const one = await ask(of(page, zip));
+  assert.equal(one.got, "f");
+  assert.deepEqual([J.unpack(one.z).cash, Object.keys(J.unpack(one.z).fo)], [null, ["AAA"]]);
+  assert.equal((await ask(of(CASH("02-Jan-2023"), page))).got, "c");
+  await assert.rejects(ask(of(page, page)), /./);
+});
+
 /** Stocks whose day, from 9:20 on, leans on how much was delivered the evening before, by `edge`. */
 function world({ stocks = 20, days = 170, seed = 1, edge = 0 }) {
   const ds = dates(days);

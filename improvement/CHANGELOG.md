@@ -11,6 +11,9 @@ confluence engine lose after charges; 24 records are too young to judge.
 
 **No change** to any model, call, order or limit. **Before and after:** no gain in accuracy is claimed.
 
+**Repaired:** one spoiled file at NSE (the delivery file of 8 August 2022) also cost the day its good futures file, and was asked for again every
+minute for ever. The readable file is now kept and the spoiled one is asked for twice, like one that is not there.
+
 ## 2 January 2027 · Third improvement run, and signals on new information
 
 **New information (the owner asked for it).** NSE's two public evening files are read for every stored session: how much of each stock was
