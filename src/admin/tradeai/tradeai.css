@@ -54,15 +54,15 @@ html.tai-lock body {
   margin: 0 auto;
   padding: 4px 18px 10px;
 }
-.adm .tai-foot > .adm:has(.tai-app) .ux-top {
+.adm .tai-foot > .tai-dim {
+  margin: 0;
+  text-align: center;
+}
+.adm:has(.tai-app) .ux-top {
   display: none;
 }
 .adm:has(.tai-app) .ux-snacks {
   bottom: 170px;
-}
-.adm .tai-dim {
-  margin: 0;
-  text-align: center;
 }
 .adm .tai-scrim,
 .adm .tai-tabs {

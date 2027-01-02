@@ -1,5 +1,35 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Build, tasks 1 and 2: TradeAI and its sidebar
+
+**Built.** One calm chat screen: a sidebar, one column, one composer. Answers come from DrishtiAI's own data first ("From DrishtiAI data");
+the AI ("With AI") is asked only when it is ON and the rules are unsure or the question is open. Figures, tables, lists, questions with
+answers to tap, change cards and order cards are drawn in the conversation, in the language and script of the question; a reply can be read
+aloud and a question spoken, where the browser can. The sidebar holds the chats by day (rename, pin, archive, export, delete), and folded
+groups for quick actions, market, modules, saved and scheduled questions, reports, status, preferences and help. Every line of it is
+words sent to the chat, and a test holds each of them to a registered action.
+
+**One action registry** (`server/brain/`) over the same routes the screens use. A parity test fails the build when a route has no chat action
+and no written reason. Every change is a card first and goes to the audit log.
+
+**Measured (nobody claims perfect understanding):**
+
+| Corpus | Messages | Right | Wrong action |
+|---|---|---|---|
+| Tuned on | 2,130 | 100% | 0 |
+| The last batch before it was tuned on | 287 | 91.6% | |
+| Holdout, never used for tuning | 586 | 85.8% | 13 cards with a wrong detail |
+
+The holdout's required result, no wrong action, is **not met**: 13 of its 586 messages lead to a confirmation card with a wrong detail (the owner
+still sees it and has to confirm). None came from a message that asked for nothing. The other misses are questions back or an unclear answer.
+Live messages that were misunderstood are kept for the corpus by themselves.
+
+**Found and fixed on the way:** a phone hid the sidebar's last lines behind the bar at the foot; a card looked expired on a device with a wrong clock;
+the briefing was not answered with the AI off; the help offered two sentences the rules did not know.
+
+**Tests.** `scripts/e2e-tradeai.js` opens the chat in a real browser on three sizes and both themes, goes through every state and fails on a
+console error, an unhandled rejection, a 5xx answer or a broken layout. GitHub runs it on every push.
+
 ## 2 January 2027 · Build, task 4: the Mandir is gone
 
 **Removed.** Screen: `src/admin/temple/` (the player, its provider, the card, the style sheet, the test), the ॐ button in both headers, the
