@@ -19,7 +19,7 @@ const MAX_CONVS = 300; // per person: beyond this the oldest unpinned chat goes
 const ID_RE = /^[a-f0-9]{6,32}$/;
 
 const escapeRe = (/** @type {unknown} */ s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const meta = (/** @type {Shape} */ c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
+const meta = (/** @type {Shape} */ c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), ...(c.archived ? { archived: true } : {}), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
 const order = (/** @type {MetaOut} */ a, /** @type {MetaOut} */ b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 const notFound = () => Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
 
@@ -148,6 +148,6 @@ module.exports = { ChatStore, ID_RE };
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {import("../types/records").Stored} ReadConv */
 /** @typedef {import("./tradeai").AnswerOut} AnswerOut */
-/** @typedef {{ id: string, owner: string, title: string, createdAt: string, updatedAt: string, pinned: boolean, messages?: Message[], count?: number, preview?: string, trade?: { chat: string, chats: string[] }, temp?: boolean }} Shape */
+/** @typedef {{ id: string, owner: string, title: string, createdAt: string, updatedAt: string, pinned: boolean, archived?: boolean, messages?: Message[], count?: number, preview?: string, trade?: { chat: string, chats: string[] }, temp?: boolean }} Shape */
 /** @typedef {{ id: string, role: string, text: string, at: string, reply?: AnswerOut, files?: import("../types/records").Stored[] }} Message */
 /** @typedef {NonNullable<ReturnType<typeof meta>>} MetaOut */

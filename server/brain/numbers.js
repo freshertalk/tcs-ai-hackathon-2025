@@ -80,7 +80,7 @@ function numberAt(w, i, isUnit) {
       if (SCALE[next]) cur += 1; // "sava sau" = 1.25 hundred, "paune" alone with a scale = 0.75
     } else if (ONES[k] !== undefined) {
       if (cur && !(cur % 100 === 0 && ONES[k] < 100) && !(cur % 10 === 0 && cur % 100 >= 20 && ONES[k] < 10)) break;
-      if (SHY.has(k) && !sure && !SCALE[next] && !isUnit(w[j + 1] || "") && !(w[j + 1] === "and" && w[j + 3] === "half") && !(used && !SHY.has(word(w[j - 1])))) break;
+      if (SHY.has(k) && w[j] !== "सात" && !sure && !SCALE[next] && !isUnit(w[j + 1] || "") && !(w[j + 1] === "and" && w[j + 3] === "half") && !(used && !SHY.has(word(w[j - 1])))) break;
       if (["do", "ek", "sath", "tera"].includes(k) && used && !SCALE[next] && !isUnit(w[j + 1] || "") && !ENGLISH.has(w[j - 1])) break;
       cur += ONES[k] + (lean || 0);
       lean = null;

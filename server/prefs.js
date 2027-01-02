@@ -23,6 +23,7 @@ const OPTIONS = {
   text: ["small", "normal", "large", "larger"],
   density: ["comfortable", "compact"],
   dock: ["auto", "open", "closed"],
+  language: ["auto", "en", "hi", "hinglish"],
   views: VIEWS,
 };
 const DEFAULTS = Object.freeze({
@@ -35,6 +36,7 @@ const DEFAULTS = Object.freeze({
   nav: { order: [], hidden: [] }, // [] = the built-in order, nothing hidden
   start: "analyzer", // the workspace the terminal opens on
   desk: { board: true, dock: "auto" },
+  chat: { language: "auto", voice: false, quantity: 0, risk: 0.5 }, // TradeAI (2 Jan 2027): the language of its replies, spoken replies, the usual quantity (0 = none) and the risk per trade in percent, both only offered, never filled in
   home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true }, // the blocks of /vdesk (bench + cockpit: 11 Dec 2026 — "bench" was missing here, so that switch was never kept)
 });
 
@@ -52,6 +54,7 @@ const slugOf = (/** @type {string} */ email) => {
 };
 const pick = /** @param {string | undefined} v @param {string[]} list @param {string} fallback */ (v, list, fallback) => (list.includes(/** @type {string} */ (v)) ? /** @type {string} */ (v) : fallback);
 const bool = /** @param {string | boolean | undefined} v @param {boolean} fallback */ (v, fallback) => (typeof v === "boolean" ? v : fallback);
+const within = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ other, /** @type {number} */ d) => (typeof v === "number" && v >= lo && v <= hi ? Number(v.toFixed(d)) : other);
 const uniqViews = /** @param {string[]} [list] */ (list) => [...new Set((Array.isArray(list) ? list : []).filter((x) => VIEWS.includes(x)))];
 
 /** Whatever was stored or sent, as a complete, valid set of preferences. */
@@ -60,6 +63,7 @@ function clean(/** @type {Input | null} */ input) {
   const nav = p.nav && typeof p.nav === "object" ? p.nav : /** @type {Partial<NonNullable<Input["nav"]>>} */ ({});
   const desk = p.desk && typeof p.desk === "object" ? p.desk : /** @type {Partial<NonNullable<Input["desk"]>>} */ ({});
   const home = p.home && typeof p.home === "object" ? p.home : /** @type {Partial<Home>} */ ({});
+  const chat = p.chat && typeof p.chat === "object" ? p.chat : /** @type {Partial<NonNullable<Input["chat"]>>} */ ({});
   const hidden = uniqViews(nav.hidden).filter((v) => v !== "analyzer"); // the Desk is the way in: it cannot be hidden
   const start = pick(MOVED[String(p.start)] || p.start, VIEWS, DEFAULTS.start);
   return {
@@ -72,6 +76,7 @@ function clean(/** @type {Input | null} */ input) {
     nav: { order: uniqViews(nav.order), hidden },
     start: hidden.includes(start) ? DEFAULTS.start : start, // a hidden workspace cannot be where the terminal opens
     desk: { board: bool(desk.board, DEFAULTS.desk.board), dock: pick(desk.dock, OPTIONS.dock, DEFAULTS.desk.dock) },
+    chat: { language: pick(chat.language, OPTIONS.language, DEFAULTS.chat.language), voice: bool(chat.voice, DEFAULTS.chat.voice), quantity: within(chat.quantity, 0, 100000, DEFAULTS.chat.quantity, 0), risk: within(chat.risk, 0.1, 2, DEFAULTS.chat.risk, 2) },
     home: /** @type {Home} */ (/** @type {unknown} */ (Object.fromEntries(Object.entries(DEFAULTS.home).map(([k, v]) => [k, bool(home[/** @type {keyof Home} */ (k)], v)])))),
   };
 }
@@ -84,6 +89,7 @@ function merge(/** @type {CleanOut} */ cur, /** @type {Patch} */ patch) {
     ...p,
     nav: { ...cur.nav, ...(p.nav && typeof p.nav === "object" ? p.nav : {}) },
     desk: { ...cur.desk, ...(p.desk && typeof p.desk === "object" ? p.desk : {}) },
+    chat: { ...cur.chat, ...(p.chat && typeof p.chat === "object" ? p.chat : {}) },
     home: { ...cur.home, ...(p.home && typeof p.home === "object" ? p.home : {}) },
   });
 }
@@ -139,7 +145,7 @@ module.exports = { Prefs, clean, merge, DEFAULTS, OPTIONS, VIEWS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
-/** @typedef {{ theme?: string, accent?: string, text?: string, density?: string, motion?: boolean, privacy?: boolean, nav?: { order: string[], hidden?: string[] }, start?: string, desk?: { board: boolean, dock: string }, home?: Home, v?: number }} Input */
+/** @typedef {{ theme?: string, accent?: string, text?: string, density?: string, motion?: boolean, privacy?: boolean, nav?: { order: string[], hidden?: string[] }, chat?: { language?: string, voice?: boolean, quantity?: number, risk?: number }, start?: string, desk?: { board: boolean, dock: string }, home?: Home, v?: number }} Input */
 /** @typedef {{ status: boolean, today: boolean, workspaces: boolean, market: boolean, account: boolean, briefing: boolean, picks: boolean, analytics: boolean, bench: boolean, cockpit: boolean }} Home */
 /** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
-/** @typedef {{ theme?: string, accent?: string, nav?: { order?: string[], hidden?: string[] }, desk?: Input["desk"], home?: Partial<Home>, start?: string }} Patch */
+/** @typedef {{ theme?: string, accent?: string, nav?: { order?: string[], hidden?: string[] }, desk?: Input["desk"], chat?: Input["chat"], home?: Partial<Home>, start?: string }} Patch */

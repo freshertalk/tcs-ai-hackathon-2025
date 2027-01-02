@@ -88,6 +88,7 @@ The chat itself
 ## The files
 
 `orders`, `questions` and `doubtful` are what the parser is tuned on. `holdout.jsonl` is a fifth of all messages, drawn by a hash of their ids on 2 Jan 2027 before the
-parser was run once: it is never read while tuning, no rule is changed because of it, and its result is reported apart. Live messages that were not understood
+parser was run once: it is never read while tuning, no rule is changed because of it, and its result is reported apart. Later sets (`fresh`, `fresh2`, `fresh3`) were written without
+knowledge of the parser; before one was read or run, a part of it, drawn by the same kind of hash, went to `holdout.jsonl`, so that it stays a fifth of all. Live messages that were not understood
 are added by the app to its own store, and brought here by hand. A message is never deleted or changed to make the test pass; a wrong expectation is corrected only with a
 line in `CORRECTIONS.md` that says why.

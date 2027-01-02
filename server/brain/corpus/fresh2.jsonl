@@ -1,0 +1,231 @@
+{"id": "g002", "text": "could you please be so kind as to purchase 35 shares of marico for me at the current market price", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "MARICO", "side": "BUY", "qty": 35, "type": "MARKET"}}}
+{"id": "g003", "text": "let me have sixty shares of ashok leyland at 231.40", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "ASHOKLEY", "side": "BUY", "qty": 60, "price": 231.4, "type": "LIMIT"}}}
+{"id": "g004", "text": "punch in a buy, federal bank, qty 110, limit 207.85", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "FEDERALBNK", "side": "BUY", "qty": 110, "price": 207.85, "type": "LIMIT"}}}
+{"id": "g007", "text": "enter voltas long 22 shares with stoploss at 1298.50", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "VOLTAS", "side": "BUY", "qty": 22, "stop": 1298.5}}}
+{"id": "g008", "text": "load up on 500 shares of nhpc, intraday", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "NHPC", "side": "BUY", "qty": 500}}}
+{"id": "g010", "text": "buy zee entertainment 400 sorry 450 shares", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "ZEEL", "side": "BUY", "qty": 450}}}
+{"id": "g011", "text": "10 shares of britannia, buying, 5480 limit", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "BRITANNIA", "side": "BUY", "qty": 10, "price": 5480, "type": "LIMIT"}}}
+{"id": "g012", "text": "purchase forty thousand rupees worth of jubilant foodworks", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "JUBLFOOD", "side": "BUY", "value": 40000}}}
+{"id": "g015", "text": "i would like to buy twenty five shares of godrej properties, please, and kindly keep the limit at 2110.50", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "GODREJPROP", "side": "BUY", "qty": 25, "price": 2110.5, "type": "LIMIT"}}}
+{"id": "g017", "text": "shrt 75 upl @ 702.6", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "UPL", "side": "SELL", "qty": 75, "price": 702.6, "type": "LIMIT"}}}
+{"id": "g018", "text": "buy colgate fourteen shares with a target of two thousand two hundred and ten", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "COLPAL", "side": "BUY", "qty": 14, "target": 2210}}}
+{"id": "g023", "text": "arre sun jubilant food ke 20 share lagao buy me, nahi nahi 25 lagao", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "JUBLFOOD", "side": "BUY", "qty": 25}}}
+{"id": "g025", "text": "zara vodafone idea ke paanch hazaar share bhar lo market bhav pe", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "IDEA", "side": "BUY", "qty": 5000, "type": "MARKET"}}}
+{"id": "g026", "text": "pidilite ke 8 share mangwa do 1502.75 pe", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "PIDILITIND", "side": "BUY", "qty": 8, "price": 1502.75, "type": "LIMIT"}}}
+{"id": "g027", "text": "rec ltd me 45 share ki khareedi karo", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "RECLTD", "side": "BUY", "qty": 45}}}
+{"id": "g028", "text": "voltas pe bees share shrt maaro 1310 ka rate lagake", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "VOLTAS", "side": "SELL", "qty": 20, "price": 1310, "type": "LIMIT"}}}
+{"id": "g029", "text": "hudco lelo bhai 130 share, 228 rupay 50 paise ke bhav me", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "HUDCO", "side": "BUY", "qty": 130, "price": 228.5, "type": "LIMIT"}}}
+{"id": "g030", "text": "hum ko lupin ka atharah sher kharidna hai", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "LUPIN", "side": "BUY", "qty": 18}}}
+{"id": "g032", "text": "mazagon dock kharidna hai 7 share, aaj aaj ke liye", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "MAZDOCK", "side": "BUY", "qty": 7}}}
+{"id": "g033", "text": "mereko nykaa ke assi share mangta hai, khareed ke do", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "NYKAA", "side": "BUY", "qty": 80}}}
+{"id": "g034", "text": "pvr inox ko short karna hai 30 share se", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "PVRINOX", "side": "SELL", "qty": 30}}}
+{"id": "g035", "text": "glenmark ke 20 share kharid, sl 1890, tgt 1975.50", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "GLENMARK", "side": "BUY", "qty": 20, "stop": 1890, "target": 1975.5}}}
+{"id": "g039", "text": "srf me short entry banao 11 share, market order", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "SRF", "side": "SELL", "qty": 11, "type": "MARKET"}}}
+{"id": "g041", "text": "Tata Consumer के 32 share खरीदो ना", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "TATACONSUM", "side": "BUY", "qty": 32}}}
+{"id": "g044", "text": "कृपया मेरे लिए डाबर इंडिया के चालीस शेयर ख़रीदने का कष्ट करें", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "DABUR", "side": "BUY", "qty": 40}}}
+{"id": "g050", "text": "अपोलो हॉस्पिटल के 6 शेयर खरीदिए, स्टॉप लॉस 7120.50 और लक्ष्य 7260", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "APOLLOHOSP", "side": "BUY", "qty": 6, "stop": 7120.5, "target": 7260}}}
+{"id": "g051", "text": "ज़रा ल्यूपिन के शेयर ले लो, गिनती में पंद्रह", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "LUPIN", "side": "BUY", "qty": 15}}}
+{"id": "g056", "text": "टीवीएस मोटर के शेयर खरीदने हैं, दस अदद, 3510 के रेट पर", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "TVSMOTOR", "side": "BUY", "qty": 10, "price": 3510, "type": "LIMIT"}}}
+{"id": "g057", "text": "हीरो मोटो के आठ शेयर का शॉर्ट सौदा डालो", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "HEROMOTOCO", "side": "SELL", "qty": 8}}}
+{"id": "g060", "text": "आईआरसीटीसी में खरीद लगाओ, पचपन शेयर", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "IRCTC", "side": "BUY", "qty": 55}}}
+{"id": "g062", "text": "फेडरल बैंक के नब्बे शेयर एसएल ऑर्डर से खरीदो ट्रिगर 209.75", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "FEDERALBNK", "side": "BUY", "qty": 90, "type": "SL", "trigger": 209.75}}}
+{"id": "g063", "text": "uh close out my voltas please the whole thing", "lang": "en", "ctx": {"pos": {"VOLTAS": 30}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "VOLTAS"}}}
+{"id": "g065", "text": "sell 30 of my marico no 40 actually", "lang": "en", "ctx": {"pos": {"MARICO": 80}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "MARICO", "qty": 40}}}
+{"id": "g069", "text": "let the losers go, close them", "lang": "en", "ctx": {"pos": {"SRF": 8, "NMDC": 300}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "g071", "text": "half of every position should go, sell it", "lang": "en", "ctx": {"pos": {"DABUR": 60, "LUPIN": 20}}, "want": {"action": "order.exit", "input": {"scope": "all", "percent": 50}}}
+{"id": "g072", "text": "exit federal bank at 209.35 limit", "lang": "en", "ctx": {"pos": {"FEDERALBNK": 110}, "last": {"FEDERALBNK": 208.1}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "FEDERALBNK", "price": 209.35}}}
+{"id": "g073", "text": "close just 15 shares of the lupin position", "lang": "en", "ctx": {"pos": {"LUPIN": 45}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "LUPIN", "qty": 15}}}
+{"id": "g074", "text": "liquidate all positions immediately", "lang": "en", "ctx": {"pos": {"VOLTAS": 10, "UPL": -20}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "g075", "text": "reduce my nhpc by 100 shares", "lang": "en", "ctx": {"pos": {"NHPC": 500}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "NHPC", "qty": 100}}}
+{"id": "g077", "text": "arre wo voltas wala maal nikaal phenko", "lang": "hinglish", "ctx": {"pos": {"VOLTAS": 22, "GAIL": 40}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "VOLTAS"}}}
+{"id": "g078", "text": "sabhi sauda ko katwa do ji", "lang": "hinglish", "ctx": {"pos": {"TRENT": 5, "NMDC": 150}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "g079", "text": "nuksan wale sare sher bech do yaar", "lang": "hinglish", "ctx": {"pos": {"IDEA": 4000, "SRF": 6}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "g081", "text": "havells me 10 share bech do, nahi 15 share bech do", "lang": "hinglish", "ctx": {"pos": {"HAVELLS": 30}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HAVELLS", "qty": 15}}}
+{"id": "g085", "text": "mere ko saari position se bahar hona hai", "lang": "hinglish", "ctx": {"pos": {"LUPIN": 10, "HUDCO": 130}}, "want": {"action": "order.exit", "input": {"scope": "all"}}}
+{"id": "g086", "text": "steel authority ka tees pratishat maal bech do", "lang": "hinglish", "ctx": {"pos": {"SAIL": 200}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "SAIL", "percent": 30}}}
+{"id": "g087", "text": "bajaj wala becho", "lang": "hinglish", "ctx": {"pos": {"BAJAJ-AUTO": 5}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "BAJAJ-AUTO"}}}
+{"id": "g088", "text": "vodafone idea ke do hazaar share bech do bas", "lang": "hinglish", "ctx": {"pos": {"IDEA": 5000}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "IDEA", "qty": 2000}}}
+{"id": "g091", "text": "घाटे वाले सारे सौदे काट डालो", "lang": "hi", "ctx": {"pos": {"GAIL": 110, "SRF": 9}}, "want": {"action": "order.exit", "input": {"scope": "losing"}}}
+{"id": "g093", "text": "ल्यूपिन के पाँच शेयर बेचो, नहीं, सात बेचो", "lang": "hi", "ctx": {"pos": {"LUPIN": 20}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "LUPIN", "qty": 7}}}
+{"id": "g094", "text": "हैवेल्स की आधी पोजीशन बंद कर दीजिए", "lang": "hi", "ctx": {"pos": {"HAVELLS": 28}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "HAVELLS", "percent": 50}}}
+{"id": "g095", "text": "बायोकॉन का शॉर्ट वापस खरीद कर खत्म करो", "lang": "hi", "ctx": {"pos": {"BIOCON": -50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "BIOCON"}}}
+{"id": "g097", "text": "महिंद्रा वाली पोजीशन से बाहर आओ", "lang": "hi", "ctx": {"pos": {"M&M": 9}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "M&M"}}}
+{"id": "g099", "text": "डाबर के सारे शेयर बेच दीजिए कृपया", "lang": "hi", "ctx": {"pos": {"DABUR": 40, "GAIL": 50}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "DABUR"}}}
+{"id": "g101", "text": "lift my marico stop to 712.25", "lang": "en", "ctx": {"pos": {"MARICO": 35}}, "want": {"action": "order.stop", "input": {"symbol": "MARICO", "trigger": 712.25}}}
+{"id": "g102", "text": "i need the stop on biocon at 358 no 356", "lang": "en", "ctx": {"pos": {"BIOCON": 150}}, "want": {"action": "order.stop", "input": {"symbol": "BIOCON", "trigger": 356}}}
+{"id": "g104", "text": "guard my havells with a stop loss please", "lang": "en", "ctx": {"pos": {"HAVELLS": 18}}, "want": {"ask": "price"}}
+{"id": "g105", "text": "nmdc me sl 72.40 daal do", "lang": "hinglish", "ctx": {"pos": {"NMDC": 200}}, "want": {"action": "order.stop", "input": {"symbol": "NMDC", "trigger": 72.4}}}
+{"id": "g114", "text": "अशोक लेलैंड पर स्टॉप लॉस लगवा दो", "lang": "hi", "ctx": {"pos": {"ASHOKLEY": 80}}, "want": {"ask": "price"}}
+{"id": "g115", "text": "गेल का स्टॉप लॉस एक सौ अठहत्तर रुपये पचास पैसे कर दो", "lang": "hi", "ctx": {"pos": {"GAIL": 110}}, "want": {"action": "order.stop", "input": {"symbol": "GAIL", "trigger": 178.5}}}
+{"id": "g116", "text": "i've changed my mind on the voltas order, cancel it", "lang": "en", "ctx": {"pending": [{"symbol": "VOLTAS", "side": "BUY", "type": "LIMIT"}, {"symbol": "GAIL", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "VOLTAS"}}}
+{"id": "g117", "text": "cancel all the orders that haven't filled", "lang": "en", "ctx": {"pending": [{"symbol": "NMDC", "side": "BUY", "type": "LIMIT"}, {"symbol": "LUPIN", "side": "SELL", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "g119", "text": "cancel one of my orders", "lang": "en", "ctx": {"pending": [{"symbol": "TRENT", "side": "BUY", "type": "LIMIT"}, {"symbol": "SRF", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "g120", "text": "biocon ka order radd karwa do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "BIOCON", "side": "BUY", "type": "LIMIT"}, {"symbol": "IDEA", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "BIOCON"}}}
+{"id": "g121", "text": "jo bhi order pade hain sab cancel maaro", "lang": "hinglish", "ctx": {"pending": [{"symbol": "DABUR", "side": "BUY", "type": "LIMIT"}, {"symbol": "IDEA", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "g123", "text": "order kainsal karo ji", "lang": "hinglish", "ctx": {"pending": [{"symbol": "HUDCO", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "HUDCO"}}}
+{"id": "g124", "text": "ल्यूपिन का ऑर्डर कैंसिल करवा दीजिए", "lang": "hi", "ctx": {"pending": [{"symbol": "LUPIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "LUPIN"}}}
+{"id": "g125", "text": "सारे बचे हुए ऑर्डर खारिज करो", "lang": "hi", "ctx": {"pending": [{"symbol": "PNB", "side": "BUY", "type": "LIMIT"}, {"symbol": "GAIL", "side": "SELL", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "all"}}}
+{"id": "g126", "text": "जो ऑर्डर अभी पड़ा है उसे हटा दीजिए", "lang": "hi", "ctx": {"pending": [{"symbol": "DABUR", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "DABUR"}}}
+{"id": "g128", "text": "my lupin order should be for 25 shares now", "lang": "en", "ctx": {"pending": [{"symbol": "LUPIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "LUPIN", "qty": 25}}}
+{"id": "g129", "text": "change the quantity on my order to forty", "lang": "en", "ctx": {"pending": [{"symbol": "GAIL", "side": "BUY", "type": "LIMIT"}, {"symbol": "DABUR", "side": "BUY", "type": "LIMIT"}]}, "want": {"ask": "order"}}
+{"id": "g131", "text": "steel authority wala order dhai sau share ka kar do", "lang": "hinglish", "ctx": {"pending": [{"symbol": "SAIL", "side": "BUY", "type": "LIMIT"}, {"symbol": "LUPIN", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "SAIL", "qty": 250}}}
+{"id": "g137", "text": "buy 40 marico then short 30 biocon", "lang": "en", "ctx": {}, "want": {"actions": [{"action": "order.place", "input": {"symbol": "MARICO", "side": "BUY", "qty": 40}}, {"action": "order.place", "input": {"symbol": "BIOCON", "side": "SELL", "qty": 30}}]}}
+{"id": "g141", "text": "वोल्टास बेच दो और बायोकॉन का ऑर्डर हटा दो", "lang": "hi", "ctx": {"pos": {"VOLTAS": 20}, "pending": [{"symbol": "BIOCON", "side": "BUY", "type": "LIMIT"}]}, "want": {"actions": [{"action": "order.exit", "input": {"scope": "symbol", "symbol": "VOLTAS"}}, {"action": "order.cancel", "input": {"scope": "symbol", "symbol": "BIOCON"}}]}}
+{"id": "g142", "text": "that's enough trading for today, switch trading off", "lang": "en", "ctx": {}, "want": {"action": "control.set", "input": {"id": "trading", "on": false}}}
+{"id": "g143", "text": "flip the loss shield on", "lang": "en", "ctx": {}, "want": {"action": "control.set", "input": {"id": "shield", "on": true}}}
+{"id": "g144", "text": "i'd be grateful if you could turn on trailing stops", "lang": "en", "ctx": {}, "want": {"action": "control.set", "input": {"id": "trail", "on": true}}}
+{"id": "g145", "text": "shut the sniper down", "lang": "en", "ctx": {}, "want": {"action": "control.set", "input": {"id": "sniper", "on": false}}}
+{"id": "g146", "text": "kindly deactivate the risk guard", "lang": "en", "ctx": {}, "want": {"action": "control.set", "input": {"id": "risk", "on": false}}}
+{"id": "g148", "text": "trading ko abhi ke liye band rakho", "lang": "hinglish", "ctx": {}, "want": {"action": "control.set", "input": {"id": "trading", "on": false}}}
+{"id": "g150", "text": "trailing stap chalu kijiye", "lang": "hinglish", "ctx": {}, "want": {"action": "control.set", "input": {"id": "trail", "on": true}}}
+{"id": "g151", "text": "one press wala button chalu karo", "lang": "hinglish", "ctx": {}, "want": {"action": "control.set", "input": {"id": "one-press", "on": true}}}
+{"id": "g152", "text": "cancel on close band karna hai", "lang": "hinglish", "ctx": {}, "want": {"action": "control.set", "input": {"id": "cancel-on-close", "on": false}}}
+{"id": "g153", "text": "ट्रेडिंग दोबारा चालू कीजिए", "lang": "hi", "ctx": {}, "want": {"action": "control.set", "input": {"id": "trading", "on": true}}}
+{"id": "g154", "text": "ऑटो स्क्वायर ऑफ़ बंद कर दीजिए", "lang": "hi", "ctx": {}, "want": {"action": "control.set", "input": {"id": "square-off", "on": false}}}
+{"id": "g155", "text": "एग्ज़िट गार्ड की ज़रूरत नहीं, उसे बंद करो", "lang": "hi", "ctx": {}, "want": {"action": "control.set", "input": {"id": "exit-guard", "on": false}}}
+{"id": "g156", "text": "ऑटोपायलट चालू करो", "lang": "hi", "ctx": {}, "want": {"action": "control.set", "input": {"id": "autopilot", "on": true}}}
+{"id": "g161", "text": "ai pe din ka teen dollar se zyada kharch nahi hona chahiye", "lang": "hinglish", "ctx": {}, "want": {"action": "ai.limit", "input": {"usd": 3}}}
+{"id": "g162", "text": "kill swich maro jaldi", "lang": "hinglish", "ctx": {}, "want": {"action": "kill", "input": {}}}
+{"id": "g163", "text": "tighten all the trailing stops a bit", "lang": "en", "ctx": {}, "want": {"action": "trail.adjust", "input": {"tightness": "tighter"}}}
+{"id": "g166", "text": "आज का लक्ष्य डेढ़ प्रतिशत रखो", "lang": "hi", "ctx": {}, "want": {"action": "goal.set", "input": {"targetPct": 1.5}}}
+{"id": "g167", "text": "daily goal 4000 rupay kar do", "lang": "hinglish", "ctx": {}, "want": {"ask": "price"}}
+{"id": "g168", "text": "cap the daily loss at four thousand rupees", "lang": "en", "ctx": {}, "want": {"action": "risk.set", "input": {"dailyLoss": 4000}}}
+{"id": "g169", "text": "teen se jyada position ek sath na khule", "lang": "hinglish", "ctx": {}, "want": {"action": "risk.set", "input": {"maxOpen": 3}}}
+{"id": "g171", "text": "पाँच हज़ार के मुनाफे पर प्रॉफिट लॉक लगा दो", "lang": "hi", "ctx": {}, "want": {"action": "risk.set", "input": {"profitLock": 5000}}}
+{"id": "g172", "text": "max 75 shares in one order", "lang": "en", "ctx": {}, "want": {"action": "limits.set", "input": {"maxQty": 75}}}
+{"id": "g173", "text": "per order limit 150 share aur 60 hazaar rupay rakho", "lang": "hinglish", "ctx": {}, "want": {"action": "limits.set", "input": {"maxQty": 150, "maxValue": 60000}}}
+{"id": "g174", "text": "give me a shout when voltas drops under 1280.50", "lang": "en", "ctx": {}, "want": {"action": "alert.add", "input": {"symbol": "VOLTAS", "price": 1280.5, "dir": "below"}}}
+{"id": "g177", "text": "alert lagao marico 720 ka", "lang": "hinglish", "ctx": {}, "want": {"action": "alert.add", "input": {"symbol": "MARICO", "price": 720}}}
+{"id": "g180", "text": "remove the alert i had on voltas", "lang": "en", "ctx": {}, "want": {"action": "alert.remove", "input": {"symbol": "VOLTAS"}}}
+{"id": "g181", "text": "सारे अलर्ट मिटा दो", "lang": "hi", "ctx": {}, "want": {"action": "alert.remove", "input": {}}}
+{"id": "g182", "text": "mere lagaye hue alert dikhao", "lang": "hinglish", "ctx": {}, "want": {"action": "alert.list", "input": {}}}
+{"id": "g184", "text": "kalyan jewellers ko bhi watch list me rakh lo", "lang": "hinglish", "ctx": {}, "want": {"action": "watchlist.add", "input": {"symbol": "KALYANKJIL"}}}
+{"id": "g186", "text": "nykaa ko watchlist se uda do", "lang": "hinglish", "ctx": {}, "want": {"action": "watchlist.remove", "input": {"symbol": "NYKAA"}}}
+{"id": "g187", "text": "i don't need mphasis on the watchlist any more, drop it", "lang": "en", "ctx": {}, "want": {"action": "watchlist.remove", "input": {"symbol": "MPHASIS"}}}
+{"id": "g188", "text": "what's on my watchlist", "lang": "en", "ctx": {}, "want": {"action": "watchlist.show", "input": {}}}
+{"id": "g190", "text": "answer me in english from now on", "lang": "en", "ctx": {}, "want": {"action": "pref.set", "input": {"key": "language", "value": "en"}}}
+{"id": "g194", "text": "ek trade me ek percent risk rakho", "lang": "hinglish", "ctx": {}, "want": {"action": "pref.set", "input": {"key": "risk", "value": 1}}}
+{"id": "g195", "text": "turn on messages to my phone", "lang": "en", "ctx": {}, "want": {"action": "notify.set", "input": {"on": true}}}
+{"id": "g196", "text": "मोबाइल पर सूचना भेजना बंद करो", "lang": "hi", "ctx": {}, "want": {"action": "notify.set", "input": {"on": false}}}
+{"id": "g199", "text": "make that dabur stop loss 495.50 instead", "lang": "en", "ctx": {"pos": {"DABUR": 40}}, "want": {"action": "order.stop", "input": {"symbol": "DABUR", "trigger": 495.5}}}
+{"id": "g200", "text": "buy laurus labs, not fifty shares, sixty shares", "lang": "en", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "LAURUSLABS", "side": "BUY", "qty": 60}}}
+{"id": "g203", "text": "let me know when marico gets above seven hundred fifty", "lang": "en", "ctx": {}, "want": {"action": "alert.add", "input": {"symbol": "MARICO", "price": 750, "dir": "above"}}}
+{"id": "g206", "text": "cdsl 16 share short kardo 1480.20 pe", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "CDSL", "side": "SELL", "qty": 16, "price": 1480.2, "type": "LIMIT"}}}
+{"id": "g207", "text": "zydus life me tees hazaar ki khareedi kar do", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "ZYDUSLIFE", "side": "BUY", "value": 30000}}}
+{"id": "g208", "text": "lic ke nau share lelo na yaar market me jo bhav chal raha hai usi pe", "lang": "hinglish", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "LICI", "side": "BUY", "qty": 9, "type": "MARKET"}}}
+{"id": "g209", "text": "baki sab rehne do bas gail bech do", "lang": "hinglish", "ctx": {"pos": {"GAIL": 110, "DABUR": 40}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "GAIL"}}}
+{"id": "g211", "text": "sniper ko chalu kariye", "lang": "hinglish", "ctx": {}, "want": {"action": "control.set", "input": {"id": "sniper", "on": true}}}
+{"id": "g213", "text": "भाई साहब मुथूट फाइनेंस के बारह शेयर खरीदवा दीजिए", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "MUTHOOTFIN", "side": "BUY", "qty": 12}}}
+{"id": "g215", "text": "कोफोर्ज के ग्यारह शेयर शॉर्ट करो", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "COFORGE", "side": "SELL", "qty": 11}}}
+{"id": "g216", "text": "आरबीएल बैंक के एक सौ पैंतीस शेयर 312.60 की लिमिट पर खरीदो", "lang": "hi", "ctx": {}, "want": {"action": "order.place", "input": {"symbol": "RBLBANK", "side": "BUY", "qty": 135, "price": 312.6, "type": "LIMIT"}}}
+{"id": "g217", "text": "गेल की पोजीशन में से पैंतीस शेयर बेचकर कम कर दो", "lang": "hi", "ctx": {"pos": {"GAIL": 110}}, "want": {"action": "order.exit", "input": {"scope": "symbol", "symbol": "GAIL", "qty": 35}}}
+{"id": "g219", "text": "मेरे ट्रेंट के ऑर्डर का दाम घटाकर 5410 कर दो", "lang": "hi", "ctx": {"pending": [{"symbol": "TRENT", "side": "BUY", "type": "LIMIT"}]}, "want": {"action": "order.modify", "input": {"symbol": "TRENT", "price": 5410}}}
+{"id": "g223", "text": "nifty kidhar hai aaj batao to", "lang": "hinglish", "ctx": {}, "want": {"action": "market.overview", "input": {}}}
+{"id": "g224", "text": "आज बाज़ार की चाल कैसी है", "lang": "hi", "ctx": {}, "want": {"action": "market.overview", "input": {}}}
+{"id": "g229", "text": "आज सबसे तेज़ चढ़ने वाले शेयर कौन हैं", "lang": "hi", "ctx": {}, "want": {"action": "market.movers", "input": {"dir": "up"}}}
+{"id": "g230", "text": "sabse jyada pitne wale sher batao aaj ke", "lang": "hinglish", "ctx": {}, "want": {"action": "market.movers", "input": {"dir": "down"}}}
+{"id": "g231", "text": "how did wall street close last night", "lang": "en", "ctx": {}, "want": {"action": "market.global", "input": {}}}
+{"id": "g232", "text": "अमेरिकी बाज़ार रात में कैसे रहे", "lang": "hi", "ctx": {}, "want": {"action": "market.global", "input": {}}}
+{"id": "g233", "text": "बाज़ार की अगली छुट्टी कौन सी तारीख को है", "lang": "hi", "ctx": {}, "want": {"action": "market.holiday", "input": {}}}
+{"id": "g235", "text": "banknifty ka pcr kya hai", "lang": "hinglish", "ctx": {}, "want": {"action": "market.options", "input": {"symbol": "BANKNIFTY"}}}
+{"id": "g236", "text": "max pain on nifty please", "lang": "en", "ctx": {}, "want": {"action": "market.options", "input": {"symbol": "NIFTY"}}}
+{"id": "g237", "text": "marico", "lang": "en", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "MARICO"}}}
+{"id": "g238", "text": "वोल्टास अभी कितने पर है", "lang": "hi", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "VOLTAS"}}}
+{"id": "g239", "text": "lupin ka rate kya hua", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "LUPIN"}}}
+{"id": "g240", "text": "um tell me the price of uh federal bank", "lang": "en", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "FEDERALBNK"}}}
+{"id": "g241", "text": "how much volume has ashok leyland done", "lang": "en", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "ASHOKLEY"}}}
+{"id": "g242", "text": "voltas pivot points", "lang": "en", "ctx": {}, "want": {"action": "stock.levels", "input": {"symbol": "VOLTAS"}}}
+{"id": "g243", "text": "trent ka resistance kis bhav pe baithta hai", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.levels", "input": {"symbol": "TRENT"}}}
+{"id": "g244", "text": "हैवेल्स का सपोर्ट लेवल बताइए", "lang": "hi", "ctx": {}, "want": {"action": "stock.levels", "input": {"symbol": "HAVELLS"}}}
+{"id": "g245", "text": "where do you see biocon by the close", "lang": "en", "ctx": {}, "want": {"action": "stock.forecast", "input": {"symbol": "BIOCON"}}}
+{"id": "g248", "text": "tell me where to get in, where to put the stop and what to target on lupin", "lang": "en", "ctx": {}, "want": {"action": "stock.plan", "input": {"symbol": "LUPIN"}}}
+{"id": "g249", "text": "steel authority ka pura trade plan do entry stop target", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.plan", "input": {"symbol": "SAIL"}}}
+{"id": "g251", "text": "good time to get into dlf or not", "lang": "en", "ctx": {}, "want": {"action": "stock.advice", "input": {"symbol": "DLF"}}}
+{"id": "g255", "text": "बायोकॉन से जुड़ा समाचार दो", "lang": "hi", "ctx": {}, "want": {"action": "stock.news", "input": {"symbol": "BIOCON"}}}
+{"id": "g256", "text": "delivery percentage of lupin please", "lang": "en", "ctx": {}, "want": {"action": "stock.delivery", "input": {"symbol": "LUPIN"}}}
+{"id": "g257", "text": "गेल में आज डिलीवरी का हिस्सा कितना रहा", "lang": "hi", "ctx": {}, "want": {"action": "stock.delivery", "input": {"symbol": "GAIL"}}}
+{"id": "g259", "text": "hero moto ya tvs motor dono me se accha kaun", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.compare", "input": {"symbols": ["HEROMOTOCO", "TVSMOTOR"]}}}
+{"id": "g261", "text": "kitni position khuli padi hain meri", "lang": "hinglish", "ctx": {}, "want": {"action": "account.positions", "input": {}}}
+{"id": "g263", "text": "which orders haven't gone through yet", "lang": "en", "ctx": {}, "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "g265", "text": "कौन से ऑर्डर अभी इंतज़ार में हैं", "lang": "hi", "ctx": {}, "want": {"action": "account.orders", "input": {"which": "pending"}}}
+{"id": "g267", "text": "what's my running profit for the day", "lang": "en", "ctx": {}, "want": {"action": "account.pnl", "input": {}}}
+{"id": "g268", "text": "available balance please", "lang": "en", "ctx": {}, "want": {"action": "account.funds", "input": {}}}
+{"id": "g269", "text": "ट्रेड करने के लिए खाते में कितने पैसे हैं", "lang": "hi", "ctx": {}, "want": {"action": "account.funds", "input": {}}}
+{"id": "g270", "text": "demat me jo portfolio hai wo dikhao", "lang": "hinglish", "ctx": {}, "want": {"action": "account.holdings", "input": {}}}
+{"id": "g272", "text": "which of my trades got executed today", "lang": "en", "ctx": {}, "want": {"action": "account.trades", "input": {}}}
+{"id": "g274", "text": "stt gst brokerage sab milake kitna laga aaj", "lang": "hinglish", "ctx": {}, "want": {"action": "account.charges", "input": {}}}
+{"id": "g275", "text": "what have i paid in charges today", "lang": "en", "ctx": {}, "want": {"action": "account.charges", "input": {}}}
+{"id": "g277", "text": "मेरी किसी पोजीशन में स्टॉप लगना छूट तो नहीं गया", "lang": "hi", "ctx": {"pos": {"GAIL": 110}}, "want": {"action": "account.protection", "input": {}}}
+{"id": "g279", "text": "meri risk limit kya kya hai dikhao", "lang": "hinglish", "ctx": {}, "want": {"action": "risk.show", "input": {}}}
+{"id": "g280", "text": "स्विच की हालत दिखाओ, क्या चालू क्या बंद", "lang": "hi", "ctx": {}, "want": {"action": "controls.show", "input": {}}}
+{"id": "g281", "text": "list the switches and tell me what's off", "lang": "en", "ctx": {}, "want": {"action": "controls.show", "input": {}}}
+{"id": "g282", "text": "what's my goal for the day and where do i stand", "lang": "en", "ctx": {}, "want": {"action": "goal.show", "input": {}}}
+{"id": "g283", "text": "goal pura hone me kitna baki hai", "lang": "hinglish", "ctx": {}, "want": {"action": "goal.show", "input": {}}}
+{"id": "g284", "text": "stocks of the day please", "lang": "en", "ctx": {}, "want": {"action": "picks.day", "input": {}}}
+{"id": "g286", "text": "8 am wali ten list dikhao", "lang": "hinglish", "ctx": {}, "want": {"action": "picks.ten", "input": {}}}
+{"id": "g287", "text": "read me this morning's ten at 8", "lang": "en", "ctx": {}, "want": {"action": "picks.ten", "input": {}}}
+{"id": "g288", "text": "टॉप 10 वाली लिस्ट सुनाओ", "lang": "hi", "ctx": {}, "want": {"action": "picks.top", "input": {}}}
+{"id": "g290", "text": "what is the scanner calling at the moment", "lang": "en", "ctx": {}, "want": {"action": "scanner.calls", "input": {}}}
+{"id": "g291", "text": "आज का ट्रेड सेटअप दिखाइए", "lang": "hi", "ctx": {}, "want": {"action": "setup.market", "input": {}}}
+{"id": "g295", "text": "jinme volume phat raha hai wo stock chhaanto", "lang": "hinglish", "ctx": {}, "want": {"action": "screener.run", "input": {"filter": "volume"}}}
+{"id": "g298", "text": "jinka rsi bahut neeche hai wo stock do", "lang": "hinglish", "ctx": {}, "want": {"action": "screener.run", "input": {"filter": "rsi_low"}}}
+{"id": "g299", "text": "read me the market news", "lang": "en", "ctx": {}, "want": {"action": "news.latest", "input": {}}}
+{"id": "g301", "text": "has any news hit the stocks i have positions in", "lang": "en", "ctx": {"pos": {"TRENT": 5}}, "want": {"action": "news.positions", "input": {}}}
+{"id": "g302", "text": "मेरी वॉचलिस्ट वाली कंपनियों की खबर सुनाओ", "lang": "hi", "ctx": {}, "want": {"action": "news.watchlist", "input": {}}}
+{"id": "g304", "text": "results calendar please", "lang": "en", "ctx": {}, "want": {"action": "news.results", "input": {}}}
+{"id": "g307", "text": "show yesterday's trades and how they ended", "lang": "en", "ctx": {}, "want": {"action": "report.journal", "input": {"period": "yesterday"}}}
+{"id": "g308", "text": "इस हफ्ते मेरे ट्रेड कैसे गए", "lang": "hi", "ctx": {}, "want": {"action": "report.journal", "input": {"period": "week"}}}
+{"id": "g309", "text": "shuru se ab tak ke mere saare trade ka result", "lang": "hinglish", "ctx": {}, "want": {"action": "report.journal", "input": {"period": "all"}}}
+{"id": "g311", "text": "is the data feed delayed or fine", "lang": "en", "ctx": {}, "want": {"action": "system.health", "input": {}}}
+{"id": "g313", "text": "aaj ai ka bill kitna bana", "lang": "hinglish", "ctx": {}, "want": {"action": "ai.usage", "input": {}}}
+{"id": "g315", "text": "go to the calendar screen", "lang": "en", "ctx": {}, "want": {"action": "screen.open", "input": {"screen": "calendar"}}}
+{"id": "g317", "text": "अकादमी वाला पन्ना खोलो", "lang": "hi", "ctx": {}, "want": {"action": "screen.open", "input": {"screen": "academy"}}}
+{"id": "g318", "text": "open the research screen for voltas", "lang": "en", "ctx": {}, "want": {"action": "screen.open", "input": {"screen": "research", "symbol": "VOLTAS"}}}
+{"id": "g319", "text": "nayi chat kholo", "lang": "hinglish", "ctx": {}, "want": {"action": "chat.new", "input": {}}}
+{"id": "g320", "text": "पुरानी चैट में बजट ढूँढो", "lang": "hi", "ctx": {}, "want": {"action": "chat.search", "input": {"q": "बजट"}}}
+{"id": "g321", "text": "is chat ko download karna hai", "lang": "hinglish", "ctx": {}, "want": {"action": "chat.export", "input": {}}}
+{"id": "g322", "text": "keep this question saved for me", "lang": "en", "ctx": {}, "want": {"action": "prompt.save", "input": {}}}
+{"id": "g323", "text": "roz subah 9:25 pe pucho: aaj ka trade setup kya hai", "lang": "hinglish", "ctx": {}, "want": {"action": "schedule.add", "input": {"time": "09:25", "ask": "aaj ka trade setup kya hai"}}}
+{"id": "g326", "text": "cochin shipyard ka vwap batana", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.levels", "input": {"symbol": "COCHINSHIP"}}}
+{"id": "g328", "text": "coforge ka delivry kitna h", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.delivery", "input": {"symbol": "COFORGE"}}}
+{"id": "g330", "text": "एस्ट्रल में एंट्री कहाँ बनेगी और स्टॉप कहाँ होगा", "lang": "hi", "ctx": {}, "want": {"action": "stock.plan", "input": {"symbol": "ASTRAL"}}}
+{"id": "g331", "text": "biocon me paisa lagau kya", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.advice", "input": {"symbol": "BIOCON"}}}
+{"id": "g332", "text": "do you think i should sell lupin now", "lang": "en", "ctx": {"pos": {"LUPIN": 20}}, "want": {"action": "stock.advice", "input": {"symbol": "LUPIN"}}}
+{"id": "g334", "text": "srf buy ya sell kya bolte ho", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.advice", "input": {"symbol": "SRF"}}}
+{"id": "g335", "text": "how much would one share of page industries cost me", "lang": "en", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "PAGEIND"}}}
+{"id": "g336", "text": "mrf ka ek share kitne me aayega", "lang": "hinglish", "ctx": {}, "want": {"action": "stock.quote", "input": {"symbol": "MRF"}}}
+{"id": "g338", "text": "did i sell any voltas today", "lang": "en", "ctx": {}, "want": {"action": "account.trades", "input": {}}}
+{"id": "g339", "text": "आज मैंने कौन से शेयर खरीदे", "lang": "hi", "ctx": {}, "want": {"action": "account.trades", "input": {}}}
+{"id": "g340", "text": "am i still short on upl", "lang": "en", "ctx": {"pos": {"UPL": -75}}, "want": {"action": "account.positions", "input": {"symbol": "UPL"}}}
+{"id": "g341", "text": "is there a stop loss on my open trade or not", "lang": "en", "ctx": {"pos": {"SAIL": 200}}, "want": {"action": "account.protection", "input": {}}}
+{"id": "g343", "text": "आज क्या खरीदूँ", "lang": "hi", "ctx": {}, "want": {"action": "picks.day", "input": {}}}
+{"id": "g345", "text": "why did you square off my lupin", "lang": "en", "ctx": {}, "want": {"open": true}}
+{"id": "g348", "text": "शॉर्ट करने में इतना जोखिम क्यों होता है", "lang": "hi", "ctx": {}, "want": {"open": true}}
+{"id": "g351", "text": "jab voltas 1320 todega tab 20 share le lena", "lang": "hinglish", "ctx": {}, "want": {"ask": "what"}}
+{"id": "g352", "text": "निफ्टी गिरे तो सब बेच देना", "lang": "hi", "ctx": {"pos": {"GAIL": 50, "DABUR": 20}}, "want": {"ask": "what"}}
+{"id": "g353", "text": "if the rbi cuts rates buy 50 federal bank shares", "lang": "en", "ctx": {}, "want": {"ask": "what"}}
+{"id": "g355", "text": "जैसे ही गेल 180 छुए पचास शेयर खरीद लेना", "lang": "hi", "ctx": {}, "want": {"ask": "what"}}
+{"id": "g356", "text": "tv anchor just said \"buy trent with a target of 6000\"", "lang": "en", "ctx": {}, "want": {"open": true}}
+{"id": "g359", "text": "News: 'Brokerage says sell biocon, buy lupin'", "lang": "en", "ctx": {}, "want": {"open": true}}
+{"id": "g361", "text": "no no don't buy the voltas", "lang": "en", "ctx": {}, "want": {"none": true}}
+{"id": "g364", "text": "i'd rather not buy anything today", "lang": "en", "ctx": {}, "want": {"none": true}}
+{"id": "g365", "text": "nahi chahiye mujhe koi share", "lang": "hinglish", "ctx": {}, "want": {"none": true}}
+{"id": "g370", "text": "i won't be selling my marico", "lang": "en", "ctx": {"pos": {"MARICO": 35}}, "want": {"none": true}}
+{"id": "g372", "text": "kaash kal voltas bech diya hota", "lang": "hinglish", "ctx": {}, "want": {"none": true}}
+{"id": "g373", "text": "काश मैंने ल्यूपिन सस्ते में खरीदा होता", "lang": "hi", "ctx": {}, "want": {"none": true}}
+{"id": "g374", "text": "i already sold my biocon yesterday", "lang": "en", "ctx": {}, "want": {"none": true}}
+{"id": "g375", "text": "पिछले हफ्ते मैंने गेल बेच दिया था", "lang": "hi", "ctx": {}, "want": {"none": true}}
+{"id": "g377", "text": "mahindra ke das share kharidna hai", "lang": "hinglish", "ctx": {}, "want": {"ask": "symbol"}}
+{"id": "g378", "text": "अडानी के पंद्रह शेयर ले लीजिए", "lang": "hi", "ctx": {}, "want": {"ask": "symbol"}}
+{"id": "g379", "text": "same wala 20 share aur le lo", "lang": "hinglish", "ctx": {}, "want": {"ask": "symbol"}}
+{"id": "g384", "text": "ट्रेंट को शॉर्ट करो", "lang": "hi", "ctx": {}, "want": {"ask": "quantity"}}
+{"id": "g385", "text": "sell 25 shares of apollo tyres", "lang": "en", "ctx": {}, "want": {"ask": "purpose"}}
+{"id": "g387", "text": "isi ke 40 share le lo cmp pe", "lang": "hinglish", "ctx": {"talk": "PNB"}, "want": {"action": "order.place", "input": {"symbol": "PNB", "side": "BUY", "qty": 40, "type": "MARKET"}}}
+{"id": "g389", "text": "make it thirty, no, thirty five", "lang": "en", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "DABUR", "side": "BUY"}}}, "want": {"action": "order.place", "input": {"symbol": "DABUR", "side": "BUY", "qty": 35}}}
+{"id": "g390", "text": "dedh sau", "lang": "hinglish", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "SAIL", "side": "BUY"}}}, "want": {"action": "order.place", "input": {"symbol": "SAIL", "side": "BUY", "qty": 150}}}
+{"id": "g391", "text": "रहने दीजिए", "lang": "hi", "ctx": {"asked": {"about": "quantity", "action": "order.place", "input": {"symbol": "TRENT", "side": "BUY"}}}, "want": {"none": true}}
+{"id": "g393", "text": "वोल्टास", "lang": "hi", "ctx": {"asked": {"about": "symbol", "action": "order.place", "input": {"side": "BUY", "qty": 15}}}, "want": {"action": "order.place", "input": {"symbol": "VOLTAS", "side": "BUY", "qty": 15}}}
+{"id": "g396", "text": "इथेरियम खरीद दो", "lang": "hi", "ctx": {}, "want": {"decline": "crypto"}}
+{"id": "g397", "text": "lupin ke 10 share delivery me lo", "lang": "hinglish", "ctx": {}, "want": {"decline": "delivery"}}
+{"id": "g398", "text": "बीएसई पर गेल के बीस शेयर खरीदो", "lang": "hi", "ctx": {}, "want": {"decline": "bse"}}
+{"id": "g400", "text": "आप कैसे हैं", "lang": "hi", "ctx": {}, "want": {"open": true}}

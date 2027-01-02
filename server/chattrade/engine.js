@@ -686,7 +686,7 @@ class ChatTrade {
    * The owner's typed message. The ONLY way a turn starts.
    * Returns { chat, reply }
    */
-  async message(/** @type {{ chatId?: string, text?: string, context?: unknown[], action?: string }} */ { chatId = "", text = "", context = [], action = "" } = {}, /** @type {string} */ by = "") {
+  async message(/** @type {{ chatId?: string, text?: string, context?: unknown[], action?: string, calls?: { tool: string, input: Input2 }[], notes?: string[], doubt?: string }} */ { chatId = "", text = "", context = [], action = "", calls, notes = [], doubt = "" } = {}, /** @type {string} */ by = "") {
     const pressed = Object.prototype.hasOwnProperty.call(QUICK_ACTIONS, String(action || "")) ? QUICK_ACTIONS[action] : null;
     if (action && !pressed) throw new ChatTradeError("There is no such button.");
     const words = pressed ? pressed.words : String(text || "").trim();
@@ -699,8 +699,9 @@ class ChatTrade {
       this._saveChat(chat);
       chat = null;
     }
-    // a pressed button never waits behind a sentence the model is still reading: it gets a chat of its own
-    if (!chat || (pressed && this._busy.has(chat.id))) chat = this._newChat(by);
+    // a pressed button, and words the rules have read, never wait behind a sentence the model is still reading: they get a chat of their own
+    const ready = pressed ? [pressed] : calls;
+    if (!chat || (ready && this._busy.has(chat.id))) chat = this._newChat(by);
     if (this._busy.has(chat.id)) throw new ChatTradeError("Still answering the previous message.", "busy", 409);
     this._busy.add(chat.id);
     const mode = this.mode();
@@ -710,7 +711,7 @@ class ChatTrade {
       const ownerMsg = this._say(chat, "owner", words);
       if (!chat.title) chat.title = words.slice(0, 60);
       this._audit(pressed ? "button" : "message", { chatId: chat.id, messageId: ownerMsg.id, text: words, mode }, by);
-      if (pressed) return await this._pressed(chat, pressed, mode, by);
+      if (ready) return await this._pressed(chat, ready, { words, notes, doubt }, mode, by);
 
       let client;
       try {
@@ -803,20 +804,35 @@ class ChatTrade {
   /**
    * 1 Jan 2027: a button of the order desk (exit every position, cancel every waiting order). No words are read and no model is
    * asked, so it works at once, and also when the model is down. The same checks make the same card, and nothing is sent before
-   * the owner's Confirm on it.
+   * the owner's Confirm on it. 2 Jan 2027: words that TradeAI's rules have read (brain/orders.js) come the same way, with the AI off too;
+   * several orders in one message are several cards, each fully confirmed, and the first that cannot be prepared is said.
    */
-  async _pressed(/** @type {Chat} */ chat, /** @type {{ tool: string, input: Input2, words: string }} */ { tool, input, words }, /** @type {string} */ mode, /** @type {string} */ by) {
-    const res = await this._prepare(tool, clone(input), mode);
-    let reply;
-    if (res.type === "card") {
+  async _pressed(/** @type {Chat} */ chat, /** @type {{ tool: string, input: Input2 }[]} */ calls, /** @type {{ words: string, notes: string[], doubt: string }} */ { words, notes, doubt }, /** @type {string} */ mode, /** @type {string} */ by) {
+    /** @type {Card[]} */ const cards = [];
+    /** @type {Exclude<Prepared, { type: "card" }> | null} */ let other = null;
+    for (const { tool, input } of calls.slice(0, 6)) {
+      const res = await this._prepare(tool, clone(input), mode);
+      if (res.type !== "card") {
+        other = other || res;
+        continue;
+      }
       Object.assign(res.card, { chatId: chat.id, message: words, by });
+      const why = calls.length > 1 ? "one message asked for several orders" : doubt;
+      if (why && res.card.confirm !== "full") Object.assign(res.card, { confirm: "full", confirmWhy: [...(res.card.confirmWhy || []), why] });
       this._saveCard(res.card);
-      reply = this._say(chat, "assistant", "", { cards: [res.card.id], simulated: mode !== "live" });
-    } else reply = this._say(chat, "assistant", res.text, { ...(res.type === "question" ? { question: { about: res.about, text: res.text, options: res.options, from: "server" } } : {}), simulated: mode !== "live" });
-    this._audit("button_reply", { chatId: chat.id, result: res.type, code: res.code || "", text: res.text || (res.card ? res.card.title : ""), cardId: res.card ? res.card.id : "" }, by);
+      cards.push(res.card);
+    }
+    const said = [other ? other.text : "", ...notes].filter(Boolean).join(" ");
+    const control = cards.length > 0 && cards.every((c) => c.kind === "control");
+    const reply = this._say(chat, "assistant", said, {
+      ...(cards.length ? { cards: cards.map((c) => c.id) } : {}),
+      ...(other && other.type === "question" && !cards.length ? { question: { about: other.about, text: other.text, options: other.options, from: "server" } } : {}),
+      simulated: mode !== "live" && !control,
+    });
+    this._audit("button_reply", { chatId: chat.id, result: other ? other.type : "card", code: (other && other.code) || "", text: said || (cards[0] ? cards[0].title : ""), cardId: cards.map((c) => c.id).join(",") }, by);
     this._saveChat(chat);
     this.publish();
-    return { chat: this.chatView(chat), reply: { ...clone(reply), cards: res.type === "card" ? [this.cardView(res.card)] : [] } };
+    return { chat: this.chatView(chat), reply: { ...clone(reply), cards: cards.map((c) => this.cardView(c)) } };
   }
 
   /* ================================================================================================ the read tools */

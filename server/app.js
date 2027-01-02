@@ -134,6 +134,8 @@ const { Nowcast } = require("./nowcast");
 const { OptionRecorder } = require("./optrecorder");
 const { Accounts, AccountError } = require("./accounts");
 const { Prefs, DEFAULTS: PREF_DEFAULTS, OPTIONS: PREF_OPTIONS } = require("./prefs");
+const { Brain, REGISTRY, asReply } = require("./brain/service");
+const { groupName } = require("./brain/chat");
 const { Vault } = require("./vault");
 const zlibLib = require("zlib");
 const { Autopilot } = require("./autopilot");
@@ -801,7 +803,9 @@ function createApp(/** @type {Opts} */ opts = {}) {
 
   // CSRF: a state-changing request must carry a header a cross-site form cannot
   // set, and, when the browser sends an Origin, it must be this site.
+  let brainPort = 0; // where this server listens, for the questions it asks itself (scheduled questions)
   app.use("/api", (req, res, next) => {
+    brainPort = brainPort || Number(req.socket.localPort) || 0;
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
     const o = req.get("origin");
     let sameOrigin = true;
@@ -2845,14 +2849,66 @@ function createApp(/** @type {Opts} */ opts = {}) {
     const model = b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null;
     return ai.tradeai.as({ who: who(req), account: null, person: taPerson(req) }, () => ai.tradeai.understand(text, { owner: true, own: acc.own, history: (conv && conv.messages) || [], mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, model: /** @type {any} */ (model), waiting: Boolean(wait && wait.card) }));
   };
-  app.post("/api/admin/tradeai/ask", requireAdmin, limiter(600, 10 * 60 * 1000), toDesk, askLimit, taWrap(async (req) => {
+  /* ---- 2 Jan 2027: the rules and DrishtiAI's own data first (brain/service.js); works with the AI off. The page says v: 2 when it can show it. */
+  const brain = new Brain({
+    docs: store.docs,
+    now: opts.now,
+    log: opts.log || console,
+    listed: () => (market._instruments && market._instruments.list) || [],
+    prefs: (email) => prefs.get(email),
+    mode: () => chatTrade.mode(),
+  });
+  const brainWho = (/** @type {Req} */ req) => ({ email: /** @type {Signed} */ (req).user.email, role: String(/** @type {Signed} */ (req).user.role), port: Number(req.socket.localPort), cookie: `${SESSION_COOKIE}=${parseCookies(req.headers.cookie)[SESSION_COOKIE] || ""}`, forwarded: String(req.ip || "") });
+  /** An answer of the brain, kept in the chat and given back as any other. */
+  const brainKeep = async (/** @type {Req} */ req, /** @type {any} */ out, /** @type {string} */ text) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
+    const kept = await ai.tradeai.start(/** @type {Parameters<typeof ai.tradeai.start>[0]} */ (/** @type {unknown} */ ({ conv: b.conv ? String(b.conv) : null, text, owner: who(req), isOwner: /** @type {Signed} */ (req).user.role === "superadmin", from: Number.isInteger(b.from) ? b.from : null, temp: b.temp === true, waitMs: 3000, ready: asReply(out.reply, out.mem.lang) })));
+    brain.settle(out, kept.conv);
+    return kept;
+  };
+  const brainFirst = async (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
+    const text = String(b.text || "").trim();
+    if (b.v !== 2 || b.as || !text || text.length > 600 || (Array.isArray(b.attachments) && b.attachments.length)) return next();
+    try {
+      const conv = b.conv ? await soonOr(ai.tradeai.get(String(b.conv), who(req)).catch(() => null), null) : null;
+      const history = ((conv && conv.messages) || []).slice(0, Number.isInteger(b.from) ? b.from : undefined);
+      let out = await brain.turn(brainWho(req), { conv: b.conv ? String(b.conv) : null, text, history });
+      // the AI, when its switch is on, only reads what the rules could not; what it read takes the same path
+      if (!out && ai.master && ai.master.on()) {
+        const acc = taAccount(req);
+        const reading = await readFirst(req, acc).catch(() => undefined);
+        /** @type {any} */ (req).brainReading = reading || null;
+        if (reading && ["order", "control", "screen"].includes(reading.kind)) out = await brain.interpret(brainWho(req), { conv: b.conv ? String(b.conv) : null, text, history }, (system, user, schema) => ai.tradeai.readForm(system, user, schema));
+      }
+      if (!out) return next();
+      res.json(out.handoff || (await brainKeep(req, out, text)));
+    } catch (err) {
+      (opts.log || console).error(`[brain] ${err && err.message}`);
+      next(); // the next reader answers, as it did before
+    }
+  };
+  app.post("/api/admin/tradeai/confirm/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => {
+    const r = await brain.confirm(brainWho(req), String(req.params.id || "").slice(0, 40), { go: req.body?.go === true, word: String(req.body?.word || "").slice(0, 40) });
+    if (r.conv) await soonOr(ai.tradeai.cardSettled(r.conv, who(req), String(req.params.id), r.confirm || { status: r.status, result: r.say }).catch(() => null), null);
+    return r;
+  }));
+  // what a person keeps here: saved questions, questions asked by themselves, and the list of everything TradeAI can do
+  const brainMine = (/** @type {Req} */ req) => ({ ...brain.mine(/** @type {Signed} */ (req).user.email), actions: Object.values(REGISTRY).map(({ id, title, group, kind, say }) => ({ id, title, group: groupName(group, "en"), kind, say })) });
+  app.get("/api/admin/tradeai/mine", requireAdmin, limiter(120, 60 * 1000), taWrap(async (req) => brainMine(req)));
+  app.put("/api/admin/tradeai/mine", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => {
+    brain.change(/** @type {Signed} */ (req).user.email, req.body);
+    return brainMine(req);
+  }));
+  app.post("/api/admin/tradeai/ask", requireAdmin, limiter(600, 10 * 60 * 1000), brainFirst, toDesk, askLimit, taWrap(async (req) => {
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const text = String(b.text || "").trim();
     const attachments = Array.isArray(b.attachments) ? b.attachments.map((x) => String(x).slice(0, 40)).slice(0, 8) : []; // files read by /tradeai/attach
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
     const from = Number.isInteger(b.from) ? b.from : null; // edit / retry: go back to this question first
     const acc = taAccount(req);
-    const reading = await readFirst(req, acc).catch(() => undefined);
+    const read = /** @type {any} */ (req).brainReading;
+    const reading = read !== undefined ? read : await readFirst(req, acc).catch(() => undefined); // read once (brainFirst)
     if (reading && ["order", "control", "screen"].includes(reading.kind)) return { handoff: "trade", kind: reading.kind, why: "Read as an instruction to the desk: the order desk prepares it for your confirmation." };
     // waitMs: an answer from the desk's own data is ready in well under a second, so it comes back in this same response
     return ai.tradeai.start(/** @type {Parameters<typeof ai.tradeai.start>[0]} */ (/** @type {unknown} */ ({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: /** @type {Signed} */ (req).user.role === "superadmin", person: taPerson(req), account: /** @type {Parameters<typeof ai.tradeai.start>[0]["account"]} */ (/** @type {unknown} */ (acc.account)), own: acc.own, waitMs: 1500, ...(reading !== undefined ? { reading } : {}), from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(/** @type {Signed} */ (req).user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }))); // the model and the thinking level are the owner's to choose: their key, their tokens
@@ -2884,7 +2940,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   app.get("/api/admin/tradeai/cards", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.cards(who(req))));
   app.get("/api/admin/tradeai/convs/:id", requireAdmin, limiter(240, 60 * 1000), taWrap(async (req) => ai.tradeai.get(String(req.params.id), who(req))));
   app.put("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.rename(String(req.params.id), who(req), req.body?.title)));
-  app.put("/api/admin/tradeai/convs/:id/pin", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.pin(String(req.params.id), who(req), req.body?.pinned)));
+  app.put("/api/admin/tradeai/convs/:id/pin", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => (req.body?.archived !== undefined ? ai.tradeai.archive(String(req.params.id), who(req), req.body.archived) : ai.tradeai.pin(String(req.params.id), who(req), req.body?.pinned))));
   app.delete("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.remove(String(req.params.id), who(req))));
 
   /* ------------------------------------------------ liveness (deploy/watchdog.sh) */
@@ -3465,7 +3521,10 @@ function createApp(/** @type {Opts} */ opts = {}) {
         side.chat = ""; // the linked chat was cleared with the old records: a new one starts
       }
     }
-    const out = await chatTrade.message({ chatId: side ? side.chat : String(b.chatId || ""), text, action, context: side ? side.context : [] }, /** @type {Signed} */ (req).user.email);
+    const run = typeof b.run === "string" ? brain.take(b.run, /** @type {Signed} */ (req).user.email) : null; // read by TradeAI's rules: no model is asked
+    if (typeof b.run === "string" && !run) throw new ChatTradeError("This request is no longer waiting. Say it again.", "gone", 410);
+    const out = await chatTrade.message({ chatId: side ? side.chat : String(b.chatId || ""), text: run ? run.words : text, action, context: side ? side.context : [], ...(run ? { calls: run.calls, notes: run.notes, doubt: run.doubt } : {}) }, /** @type {Signed} */ (req).user.email);
+    if (run && side && side.conv) brain.remember(side.conv, { talk: run.input.symbol, lang: run.lang, ...(out.reply && out.reply.question && ["price", "quantity"].includes(out.reply.question.about) ? { asked: { about: out.reply.question.about, action: run.action, input: run.input } } : {}) });
     if (!side) return out;
     const linked = side.conv ? await soonOr(ai.tradeai.tradeLinked(side.conv, who(req), /** @type {NonNullable<typeof out.chat>} */ (out.chat).id, { preview: (out.reply && out.reply.text) || text }), null).catch(() => null) : null;
     const trade = linked || { chat: /** @type {NonNullable<typeof out.chat>} */ (out.chat).id, chats: [/** @type {NonNullable<typeof out.chat>} */ (out.chat).id] };
@@ -3538,6 +3597,27 @@ function createApp(/** @type {Opts} */ opts = {}) {
       stoppedPlainly,
       ...(ownerHours ? { quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO } : {}), // 8 Dec 2026: the owner's 7:45 AM
       duties: [
+        {
+          id: "scheduled-questions",
+          name: "Scheduled questions",
+          what: "Asks the questions people scheduled in TradeAI at their time on trading days, from DrishtiAI's own data. No AI, no order.",
+          light: true,
+          due: () => (brainPort ? brain.due((/** @type {string} */ d) => nseCalendar.isTradingDay(d)).map((x) => x.q.time).join(", ") : ""),
+          run: async () => {
+            for (const { email, q } of brain.due((/** @type {string} */ d) => nseCalendar.isTradingDay(d))) {
+              brain.asked(email, q.id);
+              const id = identify(email);
+              if (!id) continue;
+              // the person's own sign-in for one minute, made here and used only inside this server, so that every address checks what it always checks
+              const cookie = `${SESSION_COOKIE}=${sign({ email, name: "", picture: "", v: store.data.users[email]?.sessionVer || 0 }, sessionKey, 60)}`;
+              const out = await brain.turn({ email, role: id.role, port: brainPort, cookie, forwarded: "127.0.0.1" }, { conv: null, text: q.ask });
+              if (!out || !out.reply || out.reply.confirm) continue;
+              const kept = await ai.tradeai.start(/** @type {Parameters<typeof ai.tradeai.start>[0]} */ (/** @type {unknown} */ ({ text: q.ask, owner: email, isOwner: id.role === "superadmin", waitMs: 3000, ready: asReply(out.reply, out.mem.lang) })));
+              brain.settle(out, kept.conv);
+              if (id.owner) await notifier.send(voice.note({ icon: "🕘", title: q.ask, text: out.reply.say, next: "" }), "market");
+            }
+          },
+        },
         {
           id: "history",
           name: "NIFTY 100 history (5-minute bars)",

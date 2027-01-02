@@ -369,6 +369,21 @@ class TradeAI {
     await this.chats.put({ ...c, title: t });
     return this.list(owner);
   }
+  /** The card of a change in a kept answer, after its button was pressed. */
+  async cardSettled(/** @type {string} */ id, /** @type {string} */ owner, /** @type {string} */ card, /** @type {object} */ patch) {
+    const c = await this.chats.get(id, owner);
+    const m = c && /** @type {any[]} */ (c.messages || []).find((x) => x.reply && x.reply.brain && x.reply.brain.confirm && x.reply.brain.confirm.id === card);
+    if (!c || !m) return false;
+    Object.assign(m.reply.brain.confirm, patch);
+    await this.chats.put(c);
+    return true;
+  }
+  /** Out of the list without being deleted, or back in it. */
+  async archive(/** @type {string} */ id, /** @type {string} */ owner, /** @type {unknown} */ on) {
+    const c = await this.chats.need(id, owner);
+    await this.chats.put({ ...c, archived: Boolean(on) });
+    return this.list(owner);
+  }
   async pin(/** @type {string} */ id, /** @type {string} */ owner, /** @type {unknown} */ pinned) {
     const c = await this.chats.need(id, owner);
     await this.chats.put({ ...c, pinned: Boolean(pinned) });
@@ -482,6 +497,15 @@ class TradeAI {
     } catch (_) {
       return null; // the words decide, as they did before
     }
+  }
+
+  /** One short form filled in by the quick model of the company in use (brain/service.js `interpret`). @returns {Promise<any>} */
+  async readForm(/** @type {string} */ system, /** @type {string} */ user, /** @type {object} */ schema) {
+    const lead = this.reads ? this._models(null)[0] : null;
+    if (!lead) return null;
+    const quick = U.quickOf(lead, typeof this.ai.modelsFor === "function" ? this.ai.modelsFor(lead.provider) : []);
+    const r = await this._within(askOne(this.ai, quick ? [quick] : [], { hasty: true, system, user: unpriced(user), schema, maxTokens: 400, effort: "low", timeoutSec: this.readLimitMs / 1000, read: (/** @type {any} */ d) => d }), this.readLimitMs);
+    return r && !r.__timeout ? r.data : null;
   }
 
   /**
@@ -1636,13 +1660,14 @@ class TradeAI {
    * @param person - { name, first } — the asker, for the answer's words
    * @param account the asker's OWN read-only account ({ positions, funds, orders }) when they have one; the site's otherwise
    * @param own     true when `account` is the asker's own (and they are not a superadmin)
+   * @param ready   an answer already made from the desk's own data (brain/service.js): it is only kept and shown
    * @param waitMs  how long the request may wait for the answer itself: an instant answer comes back in this same response
    */
-  async start(/** @type {StartArgs} */ { conv = null, text, owner = "", isOwner = false, from = null, mode = null, model = null, effort = null, attachments = [], temp = false, person = null, account = null, own = false, waitMs = 0, reading = undefined }) {
+  async start(/** @type {StartArgs} */ { conv = null, text, owner = "", isOwner = false, from = null, mode = null, model = null, effort = null, attachments = [], temp = false, person = null, account = null, own = false, waitMs = 0, reading = undefined, ready = null }) {
     // one that has not ended after six minutes never will: it must not keep the next question waiting for ever (1 Jan 2027)
     const going = (/** @type {Shape8} */ j) => !j.finishedAt && this.ai.now() - Date.parse(j.startedAt) < 6 * 60000;
     const running = [...this.jobs.values()].filter(going).length;
-    if (running >= 3) throw Object.assign(new Error("TradeAI is already answering three questions. Try again in a moment."), { code: "busy", status: 429 });
+    if (running >= 3 && !ready) throw Object.assign(new Error("TradeAI is already answering three questions. Try again in a moment."), { code: "busy", status: 429 });
     let files = this.attach.take(owner, attachments);
     const question = String(text || "").trim().slice(0, MAX_Q) || (files.length ? "Read the attached file" + (files.length === 1 ? "" : "s") + " and tell me what matters for my trading." : "");
     if (!question) throw Object.assign(new Error("Ask a question."), { code: "invalid", status: 400 });
@@ -1674,7 +1699,7 @@ class TradeAI {
     const t0 = Date.now();
     if (!files.length && cut === null) this._notePrompt(owner, question);
     // Retry or an edited question asks for a new answer: never the reused one
-    const done = this.as({ who: owner, account, person }, () => this.answer(question, { owner: isOwner, own: Boolean(own) && !isOwner, person, history, files, fresh: from !== null || files.length > 0, ...(reading !== undefined ? { reading } : {}), mode: MODES.includes(/** @type {string} */ (mode)) ? mode : null, model, effort: EFFORTS.includes(/** @type {string} */ (effort)) ? effort : null, onStep: (/** @type {string} */ s) => { job.steps.push({ at: Date.now(), text: s }); wake(); }, onRoute: (/** @type {Shape7} */ r) => { job.route = r; wake(); } }))
+    const done = (ready ? Promise.resolve(/** @type {any} */ (ready)) : this.as({ who: owner, account, person }, () => this.answer(question, { owner: isOwner, own: Boolean(own) && !isOwner, person, history, files, fresh: from !== null || files.length > 0, ...(reading !== undefined ? { reading } : {}), mode: MODES.includes(/** @type {string} */ (mode)) ? mode : null, model, effort: EFFORTS.includes(/** @type {string} */ (effort)) ? effort : null, onStep: (/** @type {string} */ s) => { job.steps.push({ at: Date.now(), text: s }); wake(); }, onRoute: (/** @type {Shape7} */ r) => { job.route = r; wake(); } })))
       .then(async (reply) => {
         if (job.cancelled) return;
         // 11 Dec 2026: a question the order desk could act on ("should I buy SBIN?") is marked, so the page can offer, under the
@@ -1866,7 +1891,7 @@ module.exports = { TradeAI, SYSTEM, SCHEMA };
 /** @typedef {{ tier: string, intent: string | null, why: string, model: string | null, effort?: string, steps?: number, reused?: boolean }} Shape7 */
 /** @typedef {NonNullable<ReturnType<TradeAI["_watchlists"]>>[number]} Watchlist */
 /** @typedef {{ owner?: boolean, own?: boolean, person?: { name?: string, first: string } | null, history?: ReadMessage[], onStep?: (s: string) => void, onRoute?: (r: Shape7) => void, mode?: string | null, fresh?: boolean, model?: string | null, effort?: string | null, files?: Stored[], reading?: import("./understand").Reading | null }} AnswerArgs */
-/** @typedef {{ conv?: string | null, text: string, owner?: string, isOwner?: boolean, from?: number | null, mode?: string | null, model?: string | null, effort?: string | null, attachments?: string[], temp?: boolean, person?: { name: string, first: string } | null, account?: null, own?: boolean, waitMs?: number, reading?: import("./understand").Reading | null }} StartArgs */
+/** @typedef {{ conv?: string | null, text: string, owner?: string, isOwner?: boolean, from?: number | null, mode?: string | null, model?: string | null, effort?: string | null, attachments?: string[], temp?: boolean, person?: { name: string, first: string } | null, account?: null, own?: boolean, waitMs?: number, reading?: import("./understand").Reading | null, ready?: object | null }} StartArgs */
 /** @typedef {{ id: string, conv: string, owner: string, steps: { at: number, text: string }[], startedAt: string, finishedAt: string | null, error: string, reply: AnswerOut | null, cancelled: boolean, route: Shape7 | null, waiters: Set<() => void>, wake?: () => void, message?: Message }} Shape8 */
 /** @typedef {{ id: string, role: string, text: string, at: string }} Message */
 /** @typedef {{ conv: string, title: string, at: string, symbol: string, price: number | null, changePct: number | null, lean: string, agree: { up: number, down: number, of: number } | null }} By */

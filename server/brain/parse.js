@@ -71,7 +71,7 @@ function tokens(/** @type {string} */ text) {
 }
 
 // words that sound like another word when brought to one spelling: these are read by their letters
-/** @type {Record<string, string[]>} */ const EXACT = { hai: ["X"], है: ["X"], हैं: ["X"], हाई: ["PRICE"], हाय: ["HELLO"], par: ["ATP", "X"], पर: ["ATP", "X"], paar: ["ABOVE"], पार: ["ABOVE"], of: ["X"], आन: ["ON"], औन: ["ON"], an: ["X"], low: ["PRICE"], high: ["PRICE"], haal: ["HOWIS"], हाल: ["HOWIS"], ce: ["FNO"], pl: ["PNL"] };
+/** @type {Record<string, string[]>} */ const EXACT = { arre: ["X"], arey: ["X"], अरे: ["X"], hai: ["X"], है: ["X"], हैं: ["X"], हाई: ["PRICE"], हाय: ["HELLO"], par: ["ATP", "X"], पर: ["ATP", "X"], paar: ["ABOVE"], पार: ["ABOVE"], of: ["X"], आन: ["ON"], औन: ["ON"], an: ["X"], low: ["PRICE"], high: ["PRICE"], haal: ["HOWIS"], हाल: ["HOWIS"], ce: ["FNO"], pl: ["PNL"] };
 /** @type {Record<string, Set<string>>} */ const EXACTLY = Object.fromEntries(Object.entries(EXACT).map(([k, v]) => [k, new Set(v)]));
 
 const UNIT = new Set([...WORDS.SHAREU.split(","), ...WORDS.RUPEE.split(","), ...WORDS.PERCENT.split(","), "dollar"].map(wkey));
@@ -146,9 +146,9 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
       }
     }
     const num = numberAt(toks.map((x) => x.w), i, isUnit);
-    const give = /^(do|दो)$/.test(t.w) && num && num.used === 1 && out.length && out[out.length - 1].t === "w" && ["BUY", "SELL", "SHORT", "EXIT", "MAKE", "PUT"].some((x) => out[out.length - 1].tags.has(x)) && !(toks[i + 1] && isUnit(toks[i + 1].w));
+    const give = /^(do|दो)$/.test(t.w) && num && num.used === 1 && out.length && out[out.length - 1].t === "w" && ["BUY", "SELL", "SHORT", "EXIT", "MAKE", "PUT"].some((x) => out[out.length - 1].tags.has(x)) && !(toks[i + 1] && isUnit(toks[i + 1].w)) || /^(do|दो)$/.test(t.w) && (!toks[i + 1] || toks[i + 1].p) && (out.some((x) => x.t === "n" || ["BUY", "SELL", "SHORT", "EXIT", "CANCEL", "REMOVE"].some((y) => x.tags.has(y))) || ["w", "u"].includes(out[out.length - 1]?.t) && !["SHAREU", "OFV", "ATP"].some((y) => out[out.length - 1].tags.has(y)));
     const pronoun = t.w === "one" && i > 0 && (!toks[i + 1] || toks[i + 1].p); // "the bank one, …"
-    if (num && !pronoun && !give && num.used >= Math.max(pl, sl) && !(pl && num.words && num.used === 1 && pl === 1 && !/^(sau|सौ)$/.test(t.w) && tags.size && !tags.has("X") && ![...tags].every((x) => x === "ADD"))) {
+    if (num && !pronoun && !give && num.used >= Math.max(pl, sl) && !(pl && num.words && num.used === 1 && pl === 1 && !(toks[i + 1] && isUnit(toks[i + 1].w) && toks[i - 1] && /^(ke|ka|के|का|buy|sell)$/.test(toks[i - 1].w)) && !/^(sau|सौ)$/.test(t.w) && tags.size && !tags.has("X") && ![...tags].every((x) => x === "ADD"))) {
       out.push({ t: "n", w: toks.slice(i, i + num.used).map((x) => x.w).join(" "), v: num.value, tags: EMPTY, n: num.used });
       i += num.used;
       continue;
@@ -194,6 +194,7 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
     else out.push({ t: "u", w: t.w, tags: EMPTY, n: 1 });
     i += 1;
   }
+  amend(out);
   // a guess at a misspelt stock is dropped when a stock is named plainly, unless it stands beside a number or an order word of its own
   const sure = out.some((x) => x.t === "s" && !x.near);
   const beside = (/** @type {Item | undefined} */ y) => Boolean(y && (y.t === "n" || ["BUY", "SELL", "SHORT", "EXIT", "SHAREU", "OFV"].some((t) => y.tags.has(t))));
@@ -210,6 +211,51 @@ function items(/** @type {Tok[]} */ toks, /** @type {Index} */ index) {
   // a guessed misspelling never turns a plain "buy" into a sale
   if (kept.some((x) => x.tags.has("BUY") && !x.near)) for (const [i, x] of kept.entries()) if (x.near && (x.tags.has("SELL") || x.tags.has("SHORT"))) kept[i] = { ...x, t: "u", tags: EMPTY };
   return kept;
+}
+/**
+ * "228 rupaye 50 paise" is one price, and a figure put right in the same breath ("400 sorry 450", "10 share, nahi 15 share", "not fifty,
+ * sixty") leaves only the second one. Which figure is put right: the one of the same kind, and of two such the nearer in size.
+ */
+const TURN = /^(sorry|no|nope|nahi|nahin|nai|na|nhi|actually|oops|rather|galti|matlab|balki|correction|wait|arre|नहीं|नही|ना|सॉरी|मतलब|बल्कि|माफ|गलती)$/;
+const PAISE = /^(paise|paisa|paisey|पैसे|पैसा)$/;
+function amend(/** @type {Item[]} */ its) {
+  const tag = (/** @type {Item | undefined} */ x, /** @type {string} */ t) => Boolean(x && x.tags.has(t));
+  for (let i = 0; i + 3 < its.length; i += 1) {
+    const [a, b, c, d] = its.slice(i, i + 4);
+    if (a.t === "n" && tag(b, "RUPEE") && c.t === "n" && Number(c.v) < 100 && PAISE.test(d.w)) its.splice(i, 4, { ...a, v: Math.round((Number(a.v) + Number(c.v) / 100) * 100) / 100 }, b);
+  }
+  const plain = (/** @type {Item} */ x) => x.t !== "n" && x.t !== "s" && !["STOP", "TARGET", "TRIGGER", "AND", "PERCENT", "WATCHLIST", "ALERT"].some((t) => x.tags.has(t));
+  for (let j = 1; j < its.length; j += 1) {
+    if (its[j].t !== "n") continue;
+    const unit = (/** @type {number} */ k) => (tag(its[k + 1], "SHAREU") ? "share" : tag(its[k + 1], "RUPEE") || tag(its[k - 1], "RUPEE") || tag(its[k - 1], "ATP") && its[k - 1].w !== "me" ? "price" : tag(its[k + 1], "PERCENT") ? "pct" : "");
+    // the word that turns, right before the second figure (a small word or "make it" may stand between)
+    let t = j - 1;
+    while (t > 0 && j - t <= 3 && !TURN.test(its[t].w) && its[t].t !== "n" && its[t].t !== "s" && (its[t].t === "p" || tag(its[t], "X") || tag(its[t], "ATP") || tag(its[t], "MAKE") || tag(its[t], "RUPEE") || tag(its[t], "IT"))) t -= 1;
+    const turned = t >= 0 && TURN.test(its[t].w);
+    let n = j - 1;
+    while (n >= 0 && plain(its[n])) n -= 1;
+    const notFirst = n >= 1 && its[n].t === "n" && /^(not|nahi|नहीं)$/.test(its[n - 1].w) && its.slice(n + 1, j).every((x) => x.t === "p" || tag(x, "SHAREU") || tag(x, "RUPEE") || tag(x, "X") || tag(x, "ATP") || /^(but|balki)$/.test(x.w));
+    if (!turned && !notFirst) continue;
+    const mine = unit(j);
+    /** @type {number[]} */ let pool = [];
+    for (let k = (notFirst ? n : t) - (notFirst ? 0 : 1); k >= 0; k -= 1) if (its[k].t === "n") pool.push(k);
+    if (pool.some((k) => unit(k) === mine && mine)) pool = pool.filter((k) => unit(k) === mine);
+    else pool = pool.filter((k) => !mine || !unit(k));
+    const gap = (/** @type {number} */ k) => Math.abs(Math.log(Number(its[k].v) / Number(its[j].v)));
+    const k = pool.sort((a, b) => gap(a) - gap(b) || b - a)[0];
+    if (k === undefined || gap(k) > 1.7) continue;
+    // the second figure takes the first one's place; what was said between, and the word that turned, stay out of the reading
+    its[k] = { ...its[j], n: its[k].n };
+    const cut = new Set([j]);
+    if (notFirst) cut.add(n - 1);
+    else for (let z = t; z > k && TURN.test(its[z].w); z -= 1) cut.add(z);
+    const shares = tag(its[j + 1], "SHAREU") && !tag(its[k + 1], "SHAREU");
+    if (tag(its[j + 1], "SHAREU") || tag(its[j + 1], "RUPEE")) cut.add(j + 1);
+    for (const z of [...cut].sort((x, y) => y - x)) its.splice(z, 1);
+    const at = notFirst ? k - 1 : k;
+    if (shares) its.splice(at + 1, 0, { t: "w", w: "shares", tags: new Set(["SHAREU"]), n: 1 });
+    j = Math.max(0, k);
+  }
 }
 /** @type {Set<string>} */ const EMPTY = new Set();
 /** @type {Set<string>} */ const OFF = new Set(["OFF"]);
@@ -379,7 +425,7 @@ function placeRule(/** @type {Msg} */ m) {
   const sized = r.qty !== undefined || r.value !== undefined;
   if (!buy && !sell && !short) {
     // a stock, a number of shares and a price, and nothing that asks: the side is missing
-    if (m.stocks.length && sized && !m.q && !m.has("Q", "ALERT", "STOP", "ORDER", "WATCHLIST", "CHANGE", "POSITION", "SHOULD", "EXIT", "CANCEL") && (r.price !== undefined || m.has("SHAREU", "MKT", "PUT"))) return place(m, undefined, false);
+    if (m.stocks.length && sized && !m.q && !m.has("Q", "ALERT", "STOP", "ORDER", "WATCHLIST", "CHANGE", "POSITION", "SHOULD", "EXIT", "CANCEL", "PRICE") && (r.price !== undefined || m.has("SHAREU", "MKT", "PUT"))) return place(m, undefined, false);
     if (m.has("ORDER") && m.has("PUT", "MAKE", "NEWW") && (m.stocks.length || sized) && !m.has("PENDING", "CANCEL", "CHANGE", "STOP")) return place(m, undefined, false);
     return null;
   }
@@ -434,13 +480,16 @@ function exitRule(/** @type {Msg} */ m) {
   if (m.has("WINNING")) return act("order.exit", { scope: "winning", ...size });
   const many = m.has("BOTH") ? 2 : m.has("TRIO") ? 3 : 0;
   if (many) return many === held.length ? act("order.exit", { scope: "all", ...size }) : ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
-  if (m.has("IT")) return ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
+  if (m.has("IT") && !m.all("ALL", "POSITION")) return ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
   if (m.has("ALL") || /positions|trades|पोज[ीि]श[नं]स|पोजीशन्स/i.test(m.text)) return act("order.exit", { scope: "all", ...size });
   if (m.ctx.talk && held.includes(m.ctx.talk)) return act("order.exit", { scope: "symbol", symbol: m.ctx.talk, ...size });
   if (held.length === 1) return act("order.exit", { scope: "symbol", symbol: held[0], ...size });
   if (/book/i.test(m.text) && /profit|munafa/i.test(m.text)) return act("order.exit", { scope: "winning", ...size });
   return ask("symbol", "order.exit", { scope: "symbol", ...size }, held);
 }
+
+/** "my lupin order should be for 25 shares now": a wish about a waiting order, not a question. */
+const WISH = (/** @type {Msg} */ m) => m.has("ORDER") && m.numbers.length > 0 && !m.q && /should be|must be|hona chahiye|होना चाहिए/i.test(m.text) && (m.ctx.pending || []).length > 0;
 
 const PRICEY = ["PRICE", "LEVEL", "FORECAST", "PLAN", "NEWS", "DELIVERYP", "ACCURACY"];
 
@@ -455,6 +504,11 @@ function asking(/** @type {Msg} */ m) {
   return m.q || m.its.some((x, i) => x.tags.has("Q") && !(i > 0 && /^(koi|any|is|are)$/.test(x.w) && !/^(what|how|who|which|when|where|why)/.test(m.its[i - 1].w)));
 }
 
+/** Said of what is over: "already sold my biocon", "maine gel bech diya tha". */
+const PAST = /\b(already|i have|i've|i) (already )?(sold|bought|exited|covered)\b|(bech|kharid|le|nikal|बेच|खरीद|ख़रीद|ले|निकाल)\s?(diya|di|liya|li|chuka|chuki|दिया|दी|लिया|ली|चुका|चुकी)\s?(tha|thi|hota|hai|hun|hoon|था|थी|होता|है|हूँ|हूं)(?![a-z\u0900-\u097F])/i;
+/** "if nifty falls, sell everything": no order here waits for an index. */
+const WHENEVER = /(gire|toote|tute|badhe|chadhe|jaye|jaaye|गिरे|टूटे|बढ़े|चढ़े|जाए|जाये)\s+(to|toh|तो)(?![a-z\u0900-\u097F])|^\s*(if|when|agar|jab|अगर|जब)(?![a-z\u0900-\u097F])/i;
+
 /** @type {[string, (m: Msg) => Result | null][]} */
 const RULES = [
   ["quoted", (m) => {
@@ -463,11 +517,23 @@ const RULES = [
     const q = named || /["“«]([^"“”«»]{6,})["”»]|(^|\s)['‘][^'’]{6,}['’](?=$|[\s.,!?])/.test(m.text) || m.has("QUOTED");
     return q && (m.has("BUY", "SELL", "SHORT", "EXIT", "OFF", "ON", "CANCEL") || m.has("QUOTED") && m.stocks.length) && !(m.has("SHOULD") && !m.has("QUOTED") && !named) ? open() : null;
   }],
+  ["past", (m) => {
+    const t = m.text;
+    if (!(m.has("BUY", "SELL", "SHORT", "EXIT", "EXECUTED") || PAST.test(t))) return null;
+    if (/\b(kaash|kash|if only|i wish)\b|काश/i.test(t)) return none();
+    const own = /\bdid i\b|\b(have|had) i (sold|bought)|\b(maine|mene|meine)\b|मैंने|मैने/i.test(t);
+    const what = m.q || /^\s*did i\b|\b(kaun|kon|kaunse|konse|kya|kitne|kitna|what|which)\b|कौन|क्या|कितन/i.test(t);
+    if (own && what && !m.has("SHOULD", "PNL", "YESTERDAY", "WEEK", "MONTH", "ACCURACY", "CHARGES")) return act("account.trades");
+    return PAST.test(t) && !what && !m.has("Q", "SHOW", "ALERT", "STOP", "NOT") && !m.numbers.some((n) => n.v !== 1) ? none() : null;
+  }],
   ["refusal", (m) => {
     if (!m.has("NOT") || (m.has("OR") && m.has("FIRST", "SHOULD"))) return null;
     if (capped(m) && m.numbers.length && !m.stocks.length) return null; // "never let me lose more than 3000 in a day" sets a limit
     if (m.has("NOTIFY", "ALERT") && m.has("NOT") && !m.stocks.length && !m.has("ORDER", "BUY", "SELL")) return null;
     if (m.q && m.has("WHY", "Q")) return null;
+    // "I don't need the exit guard, turn it off": the "no" is the reason, the switch is the request
+    const comma = m.its.findIndex((x) => x.t === "p" && x.w !== "?");
+    if (comma > 0 && SWITCHES.some(([t]) => m.has(t)) && m.its.slice(comma).some((x) => x.tags.has("OFF") || x.tags.has("ON")) && !m.its.slice(comma).some((x) => x.tags.has("NOT"))) return null;
     if (m.has("ALERT", "WATCHLIST") && m.its.some((x) => x.tags.has("REMOVE"))) return null; // "don't need the alert, delete it"
     return none();
   }],
@@ -540,7 +606,7 @@ const RULES = [
     return act("watchlist.show");
   }],
   // ---- outside what the desk trades
-  ["decline", declineRule],
+  ["decline", (m) => (m.index && !m.stocks.length && WHENEVER.test(m.text) && m.has("BUY", "SELL", "SHORT", "EXIT") ? ask("what") : declineRule(m))],
   // ---- a question that only sounds like an order
   ["condition", (m) => {
     if (!m.has("IF") || !(m.has("BUY", "SELL", "SHORT", "EXIT")) || m.its.every((x) => !x.tags.has("IF") || /^(tab|तब)$/.test(x.w))) return null;
@@ -554,6 +620,8 @@ const RULES = [
   ["advice", (m) => {
     const trade = m.has("BUY", "SELL", "SHORT", "EXIT") || m.its.some((x) => x.tags.has("SHOULD") && x.w !== "hold" || x.tags.has("FIRST"));
     const hold = /\bhold\b|होल्ड/i.test(m.text);
+    if (/\b(am i|do i) (still )?(short|long|in|hold|have|own)\b/i.test(m.text) && m.stocks.length && !m.has("SHOULD", "FIRST")) return withStock(m, "account.positions", {});
+    if (m.has("GLOBAL") && !m.stocks.length || WISH(m)) return null;
     if (!(trade || hold) || m.index && !m.stocks.length) return null;
     if (!(asking(m) || (hold && !m.has("BUY")))) return null;
     if (m.has("PROTECT", "HOLDINGS", "CHARGES", "FUNDS", "ACCURACY", "AI", "MARKET") && !m.has("SHOULD", "FIRST")) return null;
@@ -575,7 +643,8 @@ const RULES = [
     const s = m.stock({ pending: true });
     if (s.symbol) return act("order.cancel", { scope: "symbol", symbol: s.symbol });
     if (s.list) return ask("symbol", "order.cancel", { scope: "symbol" }, s.list);
-    if (m.has("IT")) return ask("symbol", "order.cancel", { scope: "symbol" }, p);
+    if (/(?<!every )\bone of\b|\bkoi ek\b|\bek order\b|कोई एक|किसी एक/i.test(m.text) && p.length > 1) return ask("order", "order.cancel", { scope: "symbol" }, p);
+    if (m.has("IT") && !(m.has("ORDER") && p.length === 1)) return ask("symbol", "order.cancel", { scope: "symbol" }, p);
     if (m.has("ALL") || m.has("ORDERS")) return act("order.cancel", { scope: "all" });
     if (p.length === 1) return act("order.cancel", { scope: "symbol", symbol: p[0] });
     return ask("order", "order.cancel", { scope: "symbol" }, p);
@@ -583,9 +652,9 @@ const RULES = [
   ["modify", (m) => {
     const p = [...new Set((m.ctx.pending || []).map((x) => x.symbol))];
     const pend = m.has("ORDER") || (m.has("CHANGE") && !m.has("STOP"));
-    if (!pend || m.has("STOP", "TRAIL") || asking(m) || m.has("SHORT")) return null;
+    if (!pend || m.has("STOP", "TRAIL") || asking(m) && !WISH(m) || m.has("SHORT")) return null;
     const r = m.r;
-    const change = m.has("CHANGE") || (p.length > 0 && m.has("MAKE", "PUT"));
+    const change = m.has("CHANGE") || WISH(m) || (p.length > 0 && m.has("MAKE", "PUT"));
     if (!change || (m.has("BUY", "SELL") && !m.has("CHANGE"))) return null;
     /** @type {Input} */ const i = {};
     const says = m.has("QTYW", "SHAREU");
@@ -747,6 +816,8 @@ function limitRule(/** @type {Msg} */ m) {
   }
   if (any === undefined || r.pct !== undefined || r.usd !== undefined) return null;
   if (m.has("PERORDER")) {
+    const of = (/** @type {string} */ t) => m.its.find((x, i) => x.t === "n" && m.its[i + 1]?.tags.has(t))?.v;
+    if (nums.length === 2 && of("SHAREU") !== undefined && of("RUPEE") !== undefined && !m.has("BUY", "SELL")) return act("limits.set", { maxQty: Number(of("SHAREU")), maxValue: Number(of("RUPEE")) });
     const shares = m.has("SHAREU") || /qty|quantity|क्वांटिटी/i.test(m.text);
     const rupees = m.has("RUPEE", "WORTHOF") || /value|amount|वैल्यू/i.test(m.text);
     if (shares !== rupees && !m.has("BUY", "SELL")) return act("limits.set", shares ? { maxQty: any } : { maxValue: any });
@@ -837,6 +908,7 @@ function readRule(/** @type {Msg} */ m) {
     if (m.has("SHOULD", "FIRST") && !m.has("FORECAST")) return w("stock.advice");
     if (m.has("FORECAST", "TARGET")) return w("stock.forecast");
     if (/\bvol(ume)?\b|वॉल्यूम/i.test(m.text) && !m.has("MINE")) return w("stock.quote");
+    if (/\b(would|will|does) .{0,40}\bcost\b/i.test(m.text) && !m.has("CHARGES")) return w("stock.quote");
     if (m.has("POSITION") || (m.has("MINE") && m.has("PNL", "OPENONES", "SHAREU", "Q") && !m.has("PRICE"))) return w("account.positions");
     if (m.has("PNL")) return w("account.positions");
     if (m.has("SHOULD")) return w("stock.advice");
@@ -863,6 +935,8 @@ function readRule(/** @type {Msg} */ m) {
     if (m.has("POSITION", "HOLDINGS", "OPENONES") || m.has("MINE") && (m.has("SHAREU") || m.has("TRADEW"))) return act("news.positions");
     return act("news.latest");
   }
+  const ever = /shuru se|ab tak|since the (start|beginning)|all ?time|शुरू से|अब तक/i.test(m.text);
+  if (ever && m.has("MINE", "TRADEW", "PNL") && m.has("RESULTS", "TRADEW", "PNL", "SUMMARY") && !m.has("SCANNER", "PICKS")) return act("report.journal", { period: "all" });
   if (m.has("RESULTS") && !m.has("PNL") && !(m.has("MINE", "TRADEW") && m.has("YESTERDAY", "WEEK", "MONTH"))) return act("news.results");
   if (m.has("SCANNER") && !m.index) return act("scanner.calls");
 
@@ -1006,7 +1080,25 @@ function single(/** @type {Item[]} */ its, /** @type {Ctx} */ ctx, /** @type {st
   return { ...open(), rule: "none" };
 }
 
-const DOING = ["BUY", "SELL", "SHORT", "EXIT", "CANCEL", "STOP"];
+/** What changes something: an order, a switch, a limit, an alert, a list, a preference. */
+const CHANGES = /^(order\.|trail\.|control\.|ai\.(switch|limit)|kill$|risk\.|limits\.|goal\.set|alert\.(add|remove)|watchlist\.(add|remove)|pref\.|notify\.)/;
+/**
+ * The last look before something is changed: every figure and every stock that was said must be in what would be done, and it must not
+ * rest on a guessed verb beside words nobody read. What does not add up is asked about, never guessed.
+ */
+function sure(/** @type {Result} */ r, /** @type {Msg} */ m) {
+  const list = r.actions || (r.action ? [{ action: r.action, input: r.input || {} }] : []);
+  if (!list.some((a) => CHANGES.test(a.action))) return r;
+  const said = new Set(list.flatMap((a) => Object.values(a.input)).map(String));
+  const has = (/** @type {number} */ v) => said.has(String(v)) || said.has(String(v * 100)) && v < 1;
+  const lost = list[0].action !== "kill" && m.numbers.some((n) => !has(Number(n.v)) && Number(n.v) !== 1 && !(n.v === 100 && m.has("PERCENT")) && m.r.time !== Number(n.v));
+  const named = m.stocks.some((s) => (s.list || []).length === 1 && !s.near && !said.has((s.list || [])[0]));
+  const guess = m.its.filter((x) => DOING.some((t) => x.tags.has(t)));
+  const shaky = list.some((a) => /^order\./.test(a.action)) && guess.length > 0 && guess.every((x) => x.near) && m.its.filter((x) => x.t === "u" && x.w.length >= 3).length > 1;
+  return lost || named || shaky ? { ...ask("what"), rule: `${r.rule || ""}?` } : r;
+}
+
+const DOING = ["BUY", "SELL", "SHORT", "EXIT", "CANCEL", "REMOVE", "STOP"];
 /** Two or more orders in one message, each with its own stock (or its own verb). @returns {Item[][] | null} */
 function parts(/** @type {Item[]} */ its) {
   /** @type {Item[][]} */ const p = [[]];
@@ -1018,7 +1110,8 @@ function parts(/** @type {Item[]} */ its) {
   const does = (/** @type {Item[]} */ q) => q.some((x) => DOING.some((t) => x.tags.has(t) && !(t === "STOP")));
   for (const q of p.filter((x) => x.length)) {
     const named = q.some((x) => x.t === "s") || (does(q) && q.some((x) => x.tags.has("POSITION") || x.tags.has("ORDER") || x.tags.has("ALL")));
-    if (out.length === 1 && !does(out[0]) && !out[0].some((x) => x.t === "s")) out[0].push(...q); // "can't wait, buy 200 wipro"
+    const bare = out.length === 1 && !out[0].some((x) => x.t === "s" || x.tags.has("POSITION") || x.tags.has("ALL") || x.tags.has("ORDER") || x.tags.has("IT"));
+    if (bare && (!does(out[0]) || !does(q))) out[0].push(...q); // "can't wait, buy 200 wipro"; "punch in a buy, federal bank"
     else if (named || !out.length) out.push(q);
     else out[out.length - 1].push({ t: "p", w: ",", tags: EMPTY, n: 1 }, ...q); // "… and sl 800" belongs to the part before
   }
@@ -1047,19 +1140,19 @@ function parse(text, ctx = {}, index = FALLBACK()) {
   const whole = new Msg(its, ctx, words);
   if (ctx.asked) {
     const a = answer(whole);
-    if (a) return { ...a, rule: "answer" };
+    if (a) return sure({ ...a, rule: "answer" }, whole);
   }
   const split = whole.has("SHOULD", "FIRST", "IF", "NOT", "QUOTED") || whole.q ? null : parts(its);
   if (split) {
     const rs = split.map((q) => single(q.map((x) => ({ ...x })), ctx, q.map((x) => x.w).join(" ")));
     if (rs.every((r) => r.action || r.ask) && rs.some((r) => (r.action || (r.want && r.want.action) || "").startsWith("order."))) {
       const bad = rs.find((r) => r.ask);
-      return bad || { actions: rs.map((r) => ({ action: /** @type {string} */ (r.action), input: r.input || {} })), rule: "several" };
+      return bad || sure({ actions: rs.map((r) => ({ action: /** @type {string} */ (r.action), input: r.input || {} })), rule: "several" }, whole);
     }
   }
   // words nobody read: a card that changes something says them, so that a half-read message is never confirmed unseen
   const unread = its.filter((x) => x.t === "u" && x.w.length >= 3).map((x) => x.w);
-  return { ...single(its, ctx, words), ...(unread.length ? { unread } : {}), ...(whole.stocks.some((s) => s.near) ? { read: whole.stocks.filter((s) => s.near).map((s) => ({ typed: s.w, symbol: (s.list || [])[0] })) } : {}) };
+  return { ...sure(single(its, ctx, words), whole), ...(unread.length ? { unread } : {}), ...(whole.stocks.some((s) => s.near) ? { read: whole.stocks.filter((s) => s.near).map((s) => ({ typed: s.w, symbol: (s.list || [])[0] })) } : {}) };
 }
 /** @type {Index | null} */ let built = null;
 const FALLBACK = () => built || (built = stocks.build([]));
