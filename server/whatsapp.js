@@ -1,6 +1,7 @@
 "use strict";
 const { BRAND } = require("./brand");
-const { Voice } = require("./messages"); // the words of a message (1 Jan 2027)
+const { sleep } = require("./heal");
+const { Voice, address } = require("./messages"); // the words of a message (1 Jan 2027)
 // WhatsApp Trading — like WhatsApp banking, for this desk. It runs on the server, so it works with
 // the laptop closed and no page open.
 //
@@ -104,6 +105,8 @@ class WhatsAppService {
     this.fetch = fetchImpl;
     this.now = now;
     this.voice = new Voice({ now });
+    /** @type {() => string} */ this.who = () => ""; // set by the app: the owner's name (notify.js name()), spoken to in every message
+    /** @type {number[]} */ this.waits = [3000, 20000]; // a message WhatsApp did not take is tried again after these
     this.log = log;
     this.market = market;
     this.trading = trading;
@@ -206,7 +209,8 @@ class WhatsAppService {
 
   /* ------------------------------------------------------------------------- sending */
   /** @returns {Promise<{ sent: boolean, reason?: string }>} */
-  async send(/** @type {string} */ text, /** @type {{ kind?: string }} */ { kind = "update" } = {}) {
+  async send(/** @type {string} */ said, /** @type {{ kind?: string, tries?: number }} */ { kind = "update", tries = 0 } = {}) {
+    const text = address(said, this.who());
     const d = this._load();
     const token = this._secret(d, "tokenEnc");
     if (!d.enabled || !token || !d.phoneNumberId || !d.owner) return { sent: false, reason: "not_configured" };
@@ -225,13 +229,16 @@ class WhatsAppService {
     try {
       const res = await this.fetch(`${GRAPH}/${d.phoneNumberId}/messages`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
       const j = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((j && j.error && j.error.message) || `WhatsApp answered ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error((j && j.error && j.error.message) || `WhatsApp answered ${res.status}`), { final: res.status < 500 && res.status !== 429 });
       this._note({ lastSent: new Date(this.now()).toISOString(), lastError: "" });
       return { sent: true };
     } catch (err) {
       const msg = String(err && err.message ? err.message : err).replace(token, "…").slice(0, 200);
       this._note({ lastError: msg });
       this.log.log(`[whatsapp] send failed: ${msg}`);
+      // as on Telegram (notify.js): one dropped connection does not lose an order or a stop. Not after a timeout, which may have arrived;
+      // not a reply or a timed update, which are old by then
+      if (!err.final && err.name !== "TimeoutError" && kind !== "reply" && kind !== "update" && tries < this.waits.length) sleep(this.waits[tries]).then(() => this.send(said, { kind, tries: tries + 1 })).catch(() => {});
       return { sent: false, reason: msg };
     }
   }

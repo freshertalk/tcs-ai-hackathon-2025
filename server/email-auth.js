@@ -35,6 +35,7 @@
 const crypto = require("crypto");
 const { EMAIL_RE, SMTP_HOST_RE, ADMIN_BASE, SUPERADMIN_EMAIL, canonicalEmail } = require("./config");
 const { BRAND } = require("./brand");
+const { firstName } = require("./messages");
 const pw = require("./passwords");
 const { MailError } = require("./mailer");
 const { randomToken, sign, verify, safeEqual } = require("./crypto");
@@ -74,7 +75,9 @@ function toggles(/** @type {Store} */ store) {
 }
 
 /** A small, plain message: text for every client and a simple card for those that show HTML. */
-function message(/** @type {{ title: string, lines: string[], button?: { label: string, url: string }, fine?: string }} */ { title, lines, button, fine }) {
+function message(/** @type {{ title: string, lines: string[], button?: { label: string, url: string }, fine?: string, to?: string }} */ { title, lines: said, button, fine, to = "" }) {
+  const name = firstName(to); // 2 Jan 2027: a mail speaks to its reader by the name on their sign-in record, when there is one
+  const lines = name ? [`${name},`, ...said] : said;
   const text = [title, "", ...lines, ...(button ? ["", `${button.label}: ${button.url}`] : []), "", fine || "", "", `— ${BRAND.name}`].join("\n").replace(/\n{3,}/g, "\n\n");
   const html = `<!doctype html><html><body style="margin:0;background:#f3f5f8;padding:24px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#17212b">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
@@ -103,6 +106,7 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
     return { google: t.google && Boolean(googleReady()), password: t.password, code: t.code && mailer.configured() };
   };
 
+  const nameFor = (/** @type {string} */ email) => (store.data.users[email] || {}).name || "";
   const record = (/** @type {Id | null} */ id) => (id ? store.data.users[id.email] || null : null);
   const touch = (/** @type {Id} */ id, /** @type {(x: Rec, d: Data) => unknown} */ fn) =>
     store.update((d) => {
@@ -207,6 +211,7 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
         `From: ${visitor(req)} · ${String((req.get && req.get("user-agent")) || "").slice(0, 90)}`,
         "Nothing was sent to those addresses and nobody was let in.",
       ],
+      to: nameFor(SUPERADMIN_EMAIL),
       fine: "You can see every refused attempt under Email & sign-in → Recent sign-in activity.",
     });
     fire(mailer.send({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: a visitor was shut out of your private room`, ...m }), "owner alert");
@@ -244,12 +249,14 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
           title: `You have been given access to ${BRAND.name}`,
           lines: [`${by || "The owner"} has added you to the private area. You can sign in with Google (using this email address), or choose a password with the button below.`, `The link works for ${hours} and only once.`],
           button: { label: "Choose a password", url },
+          to: nameFor(id.email),
           fine: "If you were not expecting this, you can ignore this email: nothing changes until the link is used.",
         })
       : message({
           title: has ? "Reset your password" : "Choose your password",
           lines: [has ? "Someone asked to reset the password for this address — hopefully you." : "Use the button to choose a password for signing in with your email address.", `The link works for ${hours} and only once.`],
           button: { label: has ? "Reset password" : "Choose a password", url },
+          to: nameFor(id.email),
           fine: "If you did not ask for this, ignore this email: your password stays as it is.",
         });
     await mailer.send({ to: id.email, subject: invite ? `Your access to ${BRAND.name}` : has ? `Reset your ${BRAND.name} password` : `Choose your ${BRAND.name} password`, ...m });
@@ -406,6 +413,7 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
         const base = trustedOrigin(req);
         const m = message({
           title: "Someone asked for access",
+          to: nameFor(SUPERADMIN_EMAIL),
           lines: [`${name} <${email.toLowerCase()}> asked for access to ${BRAND.name}.`, note ? `They wrote: ${note}` : "They left no note.", "Nothing happens until you approve them under Admin users."],
           ...(base ? { button: { label: "Review the request", url: `${base}${ADMIN_BASE}/admins` } } : {}),
         });
@@ -460,6 +468,7 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
     if (!mailer.configured()) return;
     const m = message({
       title: "Your password was changed",
+      to: nameFor(id.email),
       lines: ["The password for signing in with your email address was just changed, and every other signed-in device was signed out."],
       fine: "If this was not you, contact the owner at once: an account can be locked from the admin panel.",
     });
@@ -483,6 +492,7 @@ function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) 
       audit(req, "code_sent", id.email, {});
       const m = message({
         title: `Your sign-in code: ${code}`,
+        to: nameFor(id.email),
         lines: [`Enter this code to sign in to ${BRAND.name}. It works for 10 minutes and only once.`],
         fine: "If you did not ask for this, ignore this email. Nobody can sign in without the code.",
       });

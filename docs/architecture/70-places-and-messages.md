@@ -32,7 +32,7 @@ message is never late, costs nothing and never holds a number nobody gave.
 - **Order of a message:** what happened and to which stock, the figures, the one thing to do if anything is to be done, and a last line with
   the time and, for an alert, "alert only, no order sent". At most six lines.
 - **Tone** (the owner, later the same day: "must be more professional. No personal"): a broker's contract note. No greeting, no praise, no
-  comfort, nothing about feelings, no words of the owner's own quoted back. The first version of that morning had all of these.
+  comfort, nothing about feelings (since 2 January the owner's name is in the first line: document 80), no words of the owner's own quoted back. The first version of that morning had all of these.
 - **An action only where there is one** (`ACTION`), chosen by the size of a result (`feel`: against the trade's own first risk, else the
   capital, else the price's move): review the trade after a plain loss, hold new entries after a large one, keep the usual size after a large
   gain. A small result asks for nothing.

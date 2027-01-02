@@ -221,6 +221,7 @@ class Filings {
     this._timer = null;
     this._rev = 0;
     this._ledger = null;
+    this.onNew = /** @type {((items: Item[]) => unknown) | null} */ (null); // told of what each reading added, never of the first reading ever
     /** @type {((symbol: string) => import("./types/market").DayBar[] | null) | null} */
     this.daysOf = null; // (symbol) => the stock's whole daily sessions, or null: set by the server for the stocks it keeps bars of
   }
@@ -329,6 +330,7 @@ class Filings {
   async _poll(/** @type {boolean} */ force) {
     const rec = this._load();
     const now = this.now();
+    const first = !rec.polledAt;
     const have = new Set(rec.items.map((/** @type {Item} */ i) => i.key));
     let added = 0;
     /** @type {string[]} */ const errors = [];
@@ -372,7 +374,15 @@ class Filings {
     rec.items = rec.items.filter((/** @type {Item} */ i) => i.at >= cut || ahead(i)).sort((/** @type {Item} */ a, /** @type {Item} */ b) => b.at - a.at).filter((/** @type {Item} */ i, /** @type {number} */ k) => k < KEEP_ITEMS || ahead(i));
     rec.polledAt = now;
     this._save();
-    this._results(rec.items.filter((/** @type {Item} */ i) => i.seenAt === now), now);
+    const fresh = rec.items.filter((/** @type {Item} */ i) => i.seenAt === now);
+    this._results(fresh, now);
+    if (this.onNew && fresh.length && !first) {
+      try {
+        this.onNew(fresh);
+      } catch (err) {
+        this.log.error(`[filings] ${err && err.message ? err.message : err}`);
+      }
+    }
     if (added) this.log.log(`[filings] ${added} new exchange filing${added === 1 ? "" : "s"}`);
     return { added, errors };
   }
@@ -400,6 +410,12 @@ class Filings {
     else if (ex) flag = { level: "caution", text: `Ex-date today (${ex.title}): today's price is adjusted for it, so yesterday's levels do not line up.` };
     else if (soon) flag = { level: "note", text: `Board meeting on ${soon.day.slice(8)}/${soon.day.slice(5, 7)} (${soon.title}).` };
     return { items, flag };
+  }
+
+  /** What was read after that moment, newest first, with each feed's own name ("Board meeting"): for the e-mail of the hour. */
+  since(/** @type {number} */ ms) {
+    const labels = Object.fromEntries([...FEEDS, ...DEALS].map((f) => [f.id, f.label]));
+    return this._load().items.filter((/** @type {Item} */ i) => Number(i.seenAt) > ms).map((/** @type {Item} */ i) => ({ ...i, label: labels[i.kind] || i.kind }));
   }
 
   /** Rupees a share a stock pays its holders on that ex-date, as NSE's own notice says it; 0 without a dividend (or without an amount). */
@@ -480,7 +496,9 @@ class Filings {
   }
 }
 
-module.exports = { Filings, dividendIn, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };
+const FILED_AS = Object.fromEntries([...FEEDS, ...DEALS].map((f) => [f.id, f.label])); // each kind, as the page names it
+
+module.exports = { Filings, FILED_AS, dividendIn, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */

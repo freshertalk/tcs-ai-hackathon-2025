@@ -93,7 +93,7 @@ async function homeBrief(/** @type {HomeBriefArgs} */ { market, setup = null, da
   };
 }
 
-module.exports = { homeBrief };
+module.exports = { homeBrief, breadthOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */

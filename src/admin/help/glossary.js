@@ -420,7 +420,7 @@ const ENTRIES = [
   [["Desk brief"], "The brief the desk's rules write from the organised items — headline, themes, stocks to watch, sectors, risks and a checklist. Always there, no AI, no cost.", ".soc"],
   [["Ask the AI", "Rewrite with AI"], "Have the AI model write its brief over the last six hours' items: one paid request. The desk's own brief is free and always shown.", ".soc"],
   [["When the AI reads an item"], "Only when needed: the AI reads just the items that matter to you (open positions, tracked stocks, high impact) and that the rules cannot settle. Every item: all market-related ones. Never: the rules only.", ".soc"],
-  [["Alerts"], "High-impact news on your open positions and tracked stocks goes to Telegram / WhatsApp the moment it is read — at most one per stock every 30 minutes, 12 a day.", ".soc"],
+  [["Alerts"], "High-impact news and NSE filings on your open positions, Watchlist and tracked stocks, and policy news for the whole market, go to Telegram / WhatsApp the moment they are read: at most one story per stock every 15 minutes.", ".soc"],
   [["News mood · 24 h"], "The tone of the last day's market items, from −100 (bearish) to +100 (bullish). Newer and higher-impact items weigh more.", ".soc"],
   [["Stock radar"], "The NSE stocks named most in the last day's market items, with their tone and the latest headline. ★ marks a stock you track.", ".soc"],
   [["Sectors in the news"], "Sectors named in the last day's items, coloured and marked ▲ ▼ ● by their tone. Click one to filter the feed.", ".soc"],
@@ -560,7 +560,7 @@ const ENTRIES = [
   [["Download Word ⤓", "Word ⤓"], "Download this page as a Word file (.docx)."],
   [["Heatmap"], "One tile per stock: size by value traded, colour by today's change. Click a tile to open the stock."],
   [["Custom scanner · NIFTY 500"], "Your own conditions over the Nifty 500's daily closes, with today's live price. All conditions must hold."],
-  [["Alerts on your phone (Telegram)"], "Price alerts the server sees with no page open, the risk guard locking the day and the 3:45 PM report, as Telegram messages."],
+  [["Alerts on your phone and by e-mail", "Alerts on your phone (Telegram)"], "Orders, stops, price alerts, guards, news and the 3:45 PM report as Telegram messages at once, and everything together by e-mail every hour from 8 AM to 4 PM and at 7:30 PM."],
   [["Seasonality — month by month"], "Each calendar month's return, year by year, with the average and how often it rose. A past frequency, not a forecast."],
 
   /* ---- Document */

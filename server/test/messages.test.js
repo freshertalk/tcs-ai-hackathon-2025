@@ -2,7 +2,7 @@
 // Every message that reaches the phone (1 Jan 2027): the fact first, short, professional, and never a push.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { Voice, ACTION, feel, plain } = require("../messages");
+const { Voice, ACTION, feel, plain, address, firstName } = require("../messages");
 
 const at = (/** @type {string} */ t) => Date.parse(`2027-01-04T${t}+05:30`);
 const voice = (t = "10:30:00") => new Voice({ now: () => at(t) });
@@ -23,6 +23,10 @@ const every = () => {
   for (const room of [2, -1]) out.push(v.nearStop({ symbol: "SBIN", side: "long", last: 797, stop: 795, room }));
   for (const tone of [-0.5, 0, 0.5]) out.push(v.news({ symbols: ["SBIN"], held: true, tone, impact: "high", title: "A headline", source: "A paper" }));
   for (const net of [5000, 0, -5000]) out.push(v.dayReport({ ...day, net }));
+  out.push(v.marketNews({ tone: 0, title: "A headline", source: "A paper" }), v.filing({ symbol: "SBIN", held: true, label: "Board meeting", title: "x".repeat(200), text: "y".repeat(300), link: `https://${"z".repeat(300)}` }));
+  for (const pct of [0.7, -0.7]) out.push(v.moved({ last: 24000, pct, from: "since 9:30 AM", dayPct: pct, vix: 13 }));
+  const row = { symbol: "SBIN", side: "long", qty: 10, avg: 800, last: 808, pnl: 80 };
+  out.push(v.brief({ date: "2027-01-04", lines: ["a", "b", "c", "d", "e"] }), v.positions({ rows: [row], day: 80 }), v.positions({ rows: [row, row, row, row, row], day: -80, net: true }));
   return [...out, v.price({ symbol: "SBIN", what: "is at ₹800" }), ...Object.values(ACTION)];
 };
 
@@ -31,7 +35,7 @@ test("no message promises, hurries, pushes a trade or tells a loser to win it ba
 });
 
 test("every message is professional: no greeting, praise, comfort or feeling, and never more than six short lines", () => {
-  for (const m of every()) {
+  for (const m of [...every(), ...every().map((x) => address(x, "Asha"))]) {
     assert.doesNotMatch(m, /good (morning|afternoon|evening|night)|jai |shri|ram\b|namaste|dear|congrat|well done|bravo|proud|happy|sorry|worry|hurts?\b|feel|breath|water|rest well|calm|kind\b|luck|wish|thank|please|\byour day\b|your words|[🙏🎉🏆🤝🫂🌅💪❤😊👏]|!/iu, m);
     assert.ok(m.split("\n").length <= 6 && m.split("\n").every((x) => x.length <= 130), m);
   }
@@ -103,4 +107,16 @@ test("the day report: the figures, and a review after a day of loss", () => {
 test("Telegram shows no stars; a headline's own stay", () => {
   assert.equal(plain("🟢 *SBIN closed: +₹62* (+1%)\n*a*, 5*3*2 (*b*)"), "🟢 SBIN closed: +₹62 (+1%)\na, 5*3*2 (b)");
   assert.equal(surely(plain)(null), "null");
+});
+
+
+test("a message speaks to the owner by the name on the sign-in record, once, in its first line", () => {
+  const t = voice().closed({ ...ex, net: 62 });
+  assert.match(address(t, "Asha"), /^🟢 \*Asha, your position is closed · SBIN\* · \*\+₹62\*/);
+  assert.equal(address(address(t, "Asha"), "Asha"), address(t, "Asha"));
+  assert.equal(address(t, ""), t, "no name known: as it was");
+  assert.match(address(voice().note({ level: "danger", title: "SBIN has no stop-loss" }), "Asha"), /^🛑 \*Asha: SBIN has no stop-loss\*/);
+  assert.match(address(voice().news({ symbols: ["SBIN"], held: false, tone: 0, impact: "high", title: "A", source: "B" }), "Asha"), /^📰 \*Asha, news on your stocks · SBIN\*/);
+  assert.equal(address("₹812", "Asha"), "Asha: ₹812");
+  assert.deepEqual(["ASHA K. Rao", "Dr. R. asha", "Asha", "", null, "आशा राव", "<b>", "J."].map(firstName), ["Asha", "Asha", "Asha", "", "", "आशा", "", ""]);
 });

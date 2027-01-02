@@ -97,13 +97,16 @@ export default function SystemRow({ isSuper }) {
           : { tone: "off", value: "Switched off", sub: "set up; press to turn it on" };
 
   const tg = d.tg && typeof d.tg.configured === "boolean" ? d.tg : null;
+  const mail = (tg && tg.mail && tg.mail.ready && tg.mail.on && tg.mail) || null; // the e-mail of the hour, beside Telegram
   const telegram = !tg
     ? { tone: "off", value: "…", sub: "price alerts, risk guard, day report" }
     : !tg.configured
-      ? { tone: "off", value: "Not set up", sub: "alerts to your phone with no page open" }
+      ? mail
+        ? { tone: mail.lastError ? "warn" : "ok", value: "By e-mail", sub: mail.lastError ? "last e-mail failed; it is tried again" : `next ${mail.next} · Telegram is not set up` }
+        : { tone: "off", value: "Not set up", sub: "alerts to your phone with no page open" }
       : tg.lastError
         ? { tone: "warn", value: "Connected", sub: `last message failed: ${String(tg.lastError).slice(0, 60)}` }
-        : { tone: "ok", value: "Connected", sub: `price alerts · risk guard · day report${tg.lastSent ? ` · last ${ago(tg.lastSent)}` : ""}` };
+        : { tone: "ok", value: "Connected", sub: `${mail ? (mail.lastError ? "last e-mail failed; it is tried again" : `and by e-mail, next ${mail.next}`) : "price alerts · risk guard · day report"}${tg.lastSent ? ` · last ${ago(tg.lastSent)}` : ""}` };
 
   const t = d.temple && d.temple.source ? d.temple : null;
   const files = t && Array.isArray(t.library) ? t.library.length : 0;

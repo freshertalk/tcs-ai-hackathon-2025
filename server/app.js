@@ -71,6 +71,9 @@ const { LoanDesk } = require("./ai/loandesk");
 const { Notifier, mountNotify } = require("./notify");
 const { AlertWatch, nseOpen } = require("./alert-watch");
 const { CallWatch } = require("./call-watch");
+const { Pulse } = require("./pulse"); // 2 Jan 2027: the brief before the open, a large move, news and filings, told to the phone
+const { MailDigest } = require("./mail-digest"); // 2 Jan 2027: the e-mail of the hour
+const { aheadOf } = require("./mail-facts");
 const { standing } = require("./market/standing");
 const { BUILT_IN: CALL_RECORD } = require("./market/callproof");
 const { OpsWatch } = require("./ops-watch");
@@ -138,7 +141,7 @@ const { TradeCore } = require("./tradecore");
 const { NeedGate, aiVerdict } = require("./ai/need");
 const { TradeDecider } = require("./ai/tradedecision");
 const tradeCoreMath = require("./market/tradecore");
-const { Filings } = require("./filings");
+const { Filings, FILED_AS } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
@@ -1354,6 +1357,9 @@ function createApp(/** @type {Opts} */ opts = {}) {
   const notifier = opts.notifier || new Notifier({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(/** @type {string} */ (t), settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(/** @type {string} */ (b), settingsKey) }, fetchImpl: opts.notifyFetch || globalThis.fetch, now: opts.now, log: opts.log || console });
   mountNotify(app, { notifier, requireSuper, limiter });
   const voice = notifier.voice || new Voice({ now: opts.now }); // the words of every message to the phone (server/messages.js)
+  // every message speaks to the signed-in owner by name: the sign-in record's, unless another was typed on the card (notify.js `name`)
+  notifier.who = () => (store.data.users[SUPERADMIN_EMAIL] || {}).name || "";
+  /** @type {InstanceType<typeof Pulse> | null} */ let pulse = null; // what the phone is told of by itself; made further down, with the filings
   trading.onLock = (lock) => notifier.send(voice.note({ level: "danger", title: "The risk guard locked the day", text: `${lock.reason}\nNew trades are refused until tomorrow; exits and cancels still work.` }), "risk");
   // the trading capital the Risk Guardian last read: how big a result is, is measured against it
   const capitalNow = () => {
@@ -1380,6 +1386,42 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // source of the day's P&L for every screen and for the goal check below. It reaches the pages over
   // the trading stream (/api/admin/trading/stream), so a page opens no extra connection for it.
   const liveBook = opts.liveBookService || new LiveBook({ trading, market, now: opts.now, log: opts.log || console });
+  // the e-mail of the hour (server/mail-digest.js): everything the phone was told, the market, the positions, the news and NSE's filings
+  const marketNow = () => withPriority("background", () => market.context());
+  const setupNow = () => /** @type {import("./mail-facts").Setup | null} */ (/** @type {unknown} */ (setup && setup.view ? setup.view() : null));
+  // the positions as the pages show them, read again when no page has kept them fresh
+  const bookNow = async () => {
+    if (!trading.status().connected) return null; // yesterday's book is not today's
+    await liveBook.fresh(60000);
+    return liveBook.view();
+  };
+  const mailDigest = new MailDigest({
+    docs: store.docs,
+    mailer,
+    to: SUPERADMIN_EMAIL,
+    name: () => notifier.name(),
+    alerts: (seq) => critical.since(seq, 300),
+    url: () => {
+      const base = store.data.settings.publicUrl || env.PUBLIC_ORIGIN;
+      return base ? `${String(base).replace(/\/$/, "")}${ADMIN_BASE}` : "";
+    },
+    sources: /** @type {import("./mail-facts").Sources} */ (/** @type {unknown} */ ({
+      focus: () => focusStocks(),
+      context: marketNow,
+      board: () => withPriority("background", () => market.screenerBoard({ index: "nifty500" })),
+      setup: setupNow,
+      book: bookNow,
+      report: (/** @type {string} */ day) => (analysis.list({ from: day, to: day })[0] || {}).summary || null,
+      picks: () => daypicks.brief(),
+      news: (/** @type {number} */ hours) => social.digest({ hours }),
+      filed: (/** @type {number} */ since) => (filings ? filings.since(since) : []),
+      ahead: (/** @type {string} */ day) => aheadOf({ day, filings: /** @type {NonNullable<typeof filings>} */ (filings), expiries: expiryCal.view(), cal: nseCalendar, mine: new Set([...social.settings().watch, ...market.watchlist(), ...posCache.list]) }),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
+    })),
+    now: opts.now,
+    log: opts.log || console,
+  });
+  notifier.mail = mailDigest;
   liveBook.needed = () => {
     try {
       return Boolean(trading._discipline().enabled);
@@ -1443,31 +1485,17 @@ function createApp(/** @type {Opts} */ opts = {}) {
   };
   /** @type {{ focusSymbols?: () => Promise<unknown[]> }} */ (social).focusSymbols = openSymbols;
 
-  // LISTENER: a high-impact item about an open position or a tracked stock (or any market-moving item
-  // about an open position) goes to Telegram / WhatsApp at once — at most one per stock every 30
-  // minutes and 12 a day, only items from the last two hours, and only while "Alert me" is on.
-  /** @type {Map<string, number>} */ const newsSent = new Map(); // symbol → time sent
-  let newsDay = { date: "", n: 0 };
+  // the stocks the owner has something in or follows: open positions, the Watchlist, and the News page's own list
+  const focusStocks = async () => ({ held: /** @type {string[]} */ (await openSymbols()), watch: [...new Set(/** @type {string[]} */ ([...social.settings().watch, ...market.watchlist()]))] });
+  // LISTENER: what matters to them, and policy or macro news for the whole market, goes to Telegram / WhatsApp at once while "Alert me"
+  // is on (server/pulse.js says what, and how often)
   social.on("items", async (/** @type {Item[]} */ items) => {
     try {
-      const st = social.settings();
-      if (!st.alertMe) return;
-      const t = opts.now ? opts.now() : Date.now();
-      const date = new Date(t + 5.5 * 3600000).toISOString().slice(0, 10);
-      if (newsDay.date !== date) newsDay = { date, n: 0 };
-      const pos = new Set(await openSymbols());
-      const focus = new Set([...st.watch, ...pos]);
-      for (const it of items) {
-        if (newsDay.n >= 12) break;
+      if (!pulse || !social.settings().alertMe) return;
+      await pulse.news(items.map((it) => {
         const r = socialReading(it);
-        if (!r.relevant || t - Date.parse(it.at || it.seenAt) > 2 * 3600000) continue;
-        const hits = r.symbols.filter((/** @type {string} */ x) => focus.has(x) && t - (newsSent.get(x) || 0) > 30 * 60000);
-        if (!hits.length) continue;
-        if (!(r.impact === "high" || (r.impact === "medium" && hits.some((/** @type {string} */ x) => pos.has(x))))) continue;
-        hits.forEach((/** @type {string} */ x) => newsSent.set(x, t));
-        newsDay.n += 1;
-        notifier.send(voice.news({ symbols: hits, held: hits.some((/** @type {string} */ x) => pos.has(x)), tone: r.sentiment, impact: r.impact, title: it.title, source: it.sourceLabel, link: it.link }), "alerts");
-      }
+        return { relevant: r.relevant, at: Date.parse(it.at || it.seenAt), symbols: r.symbols, impact: r.impact, event: r.event, tone: r.sentiment, title: it.title, source: it.sourceLabel, link: it.link };
+      }));
     } catch (_) {
       /* an alert is a convenience: it never stops the feed */
     }
@@ -1780,10 +1808,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /* ------------------------------------------------ WhatsApp Trading (server/whatsapp.js) */
   const whatsapp = opts.whatsapp || new WhatsAppService({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(/** @type {string} */ (t), settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(/** @type {string} */ (b), settingsKey) }, fetchImpl: opts.whatsappFetch || globalThis.fetch, now: opts.now, log: opts.log || console, market, trading, ai, analysis });
   whatsappRef = whatsapp;
+  whatsapp.who = () => notifier.name();
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  /** @type {{ also?: Function }} */ (notifier).also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" || kind === "trades" ? whatsapp.send(text, { kind }) : null);
+  /** @type {{ also?: Function }} */ (notifier).also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" || kind === "trades" || kind === "market" ? whatsapp.send(text, { kind }) : null);
   /** @type {{ alsoOn?: () => boolean }} */ (notifier).alsoOn = () => { const w = whatsapp.status(); return w.configured && w.enabled; };
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
@@ -3024,7 +3053,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       docs: store.docs,
       publish: () => live.publish("riskguardian", "guardian"),
       notify: (/** @type {string} */ text, /** @type {Told2 | undefined} */ a) => notifier.send(a ? voice.note({ level: a.level, title: `${a.paper ? "Paper: " : ""}${a.title}`, text: a.text }) : text, "risk"),
-      mail: /** @type {(o: unknown) => unknown} */ (/** @type {unknown} */ ((/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailer.configured() ? mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject, text })) : null))),
+      mail: /** @type {(o: unknown) => unknown} */ (/** @type {unknown} */ ((/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailDigest.on() ? mailDigest.note(voice.note({ level: "danger", title: String(subject).replace(/^Risk Guardian: /, ""), text }), "risk") : mailer.configured() ? mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject, text })) : null))),
       isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       // the week's and the month's limits are the day trader's: a holding of months sold in between is neither their loss nor their gain
       journalDays: (/** @type {{ fromDay: string, toDay: string }} */ { fromDay, toDay }) =>
@@ -4398,7 +4427,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
       critical.add({ id: `ops:${x.id}:${x.at}`, kind: "ops", level: x.level, title: x.title, body: x.body, notify: !x.over });
       if (!notifier.on("ops")) return;
       await notifier.send(voice.note({ level: x.over ? "ok" : "warn", title: x.title, text: x.body }), "ops");
-      if (mailer.configured()) await mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body }));
+      // with the e-mail of the hour on, this is in it, at once: one mail, not two (server/mail-digest.js)
+      if (!mailDigest.on() && mailer.configured()) await mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body }));
     }),
   });
   const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
@@ -4413,7 +4443,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     isOpen: nseOpen,
     now: opts.now,
     log: opts.log || console,
-    wanted: (/** @type {string} */ kind) => notifier.on(kind) && market.mode() === "kite" && (notifier.status().configured || (whatsapp.status().configured && whatsapp.status().enabled)),
+    wanted: (/** @type {string} */ kind) => notifier.on(kind) && market.mode() === "kite" && notifier.reaches(),
     send: (/** @type {string} */ text, /** @type {string} */ kind) => notifier.send(text, kind),
     // the Watchlist's own calls, kept and refreshed at its own pace (one stock at a time) also while no page is open
     calls: /** @type {Args<typeof CallWatch>["calls"]} */ (/** @type {unknown} */ (() => withPriority("background", async () => {
@@ -4440,6 +4470,29 @@ function createApp(/** @type {Opts} */ opts = {}) {
   callWatch.callWord = () => liveStanding().text.replace(/^such calls (have )?/, "");
   notifier.callsProven = () => liveStanding().act;
   if (Array.isArray(alertWatch.beside) && opts.callWatch !== false && !underTest) alertWatch.beside.push(() => callWatch.look().catch(() => {}));
+  pulse = new Pulse({
+    docs: store.docs,
+    voice,
+    send: (text, kind, o) => notifier.send(text, kind, { ...o, retry: true }),
+    focus: focusStocks,
+    context: /** @type {Args<typeof Pulse>["context"]} */ (/** @type {unknown} */ (marketNow)),
+    positions: async () => {
+      const v = await bookNow();
+      if (!v || !v.available) return null;
+      const rows = (v.positions || []).filter((p) => p.quantity !== 0).map((p) => ({ symbol: p.symbol, side: p.quantity > 0 ? "long" : "short", qty: Math.abs(p.quantity), avg: p.average, last: p.last, pnl: p.pnl }));
+      const net = v.charges && v.charges.net !== null;
+      return { rows, day: net ? /** @type {{ net: number }} */ (v.charges).net : v.day ?? null, net: Boolean(net) };
+    },
+    setup: setupNow,
+    picks: () => (daypicks.brief().watchBeforeOpen || []).map((/** @type {{ symbol: string }} */ x) => x.symbol),
+    results: (day) => filings.meetings().filter((/** @type {{ date: string, results: boolean }} */ m) => m.date === day && m.results).map((/** @type {{ symbol: string }} */ m) => m.symbol),
+    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    isOpen: nseOpen,
+    now: opts.now,
+    log: opts.log || console,
+  });
+  filings.onNew = (items) => (social.settings().alertMe ? /** @type {InstanceType<typeof Pulse>} */ (pulse).filed(items, FILED_AS) : null);
+  if (Array.isArray(alertWatch.beside) && opts.pulse !== false && !underTest) alertWatch.beside.push(() => /** @type {InstanceType<typeof Pulse>} */ (pulse).look(), () => mailDigest.look());
   /** @type {Warming} */ (/** @type {unknown} */ (warmup)).alert = (/** @type {Told & { body?: string }} */ a) => {
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
@@ -4875,7 +4928,7 @@ module.exports = {
 /** @typedef {import("./watchboard").LastOfOut} LastOfOut */
 /** @typedef {import("express").NextFunction} NextFunction */
 /** @typedef {import("express").Response} Response2 */
-/** @typedef {{ academy?: InstanceType<typeof import("./academy/service").AcademyService>, academyGapMs?: number, academyResume?: boolean, academySleep?: (ms: number) => Promise<unknown>, accounts?: InstanceType<typeof import("./accounts").Accounts>, ahead?: InstanceType<typeof import("./ahead").Ahead>, ai?: InstanceType<typeof import("./ai/service").AiService>, aiFetch?: () => Promise<void>, aiGuard?: boolean, aiMaster?: boolean, alertWatch?: boolean, alertWatchService?: InstanceType<typeof import("./alert-watch").AlertWatch>, allowDemo?: boolean, analysis?: InstanceType<typeof import("./analysis/service").DayAnalysis>, analysisAuto?: boolean, authNow?: () => number, autoSwitch?: boolean, autopilot?: InstanceType<typeof import("./autopilot").Autopilot>, autopilotWatch?: boolean, benchService?: InstanceType<typeof import("./bench").Bench>, benchWide?: boolean, bestcast?: InstanceType<typeof import("./bestcast").Bestcast>, buildDir?: string, callWatch?: InstanceType<typeof import("./call-watch").CallWatch> | false, callcardService?: InstanceType<typeof import("./callcard").CallCards>, captcha?: boolean | InstanceType<typeof import("./captcha").Captcha>, chatTrade?: InstanceType<typeof import("./chattrade/engine").ChatTrade>, chatTradeClient?: object, chatTradeFetch?: typeof fetch, chatTradeWatch?: boolean, consensus?: InstanceType<typeof import("./consensus").Consensus>, critical?: InstanceType<typeof import("./critical").CriticalAlerts>, daily500Service?: InstanceType<typeof import("./longhistory").LongHistory>, dailyCheck?: InstanceType<typeof import("./dailycheck").DailyCheck>, dataDir?: string, daypicks?: InstanceType<typeof import("./daypicks").DayPicks>, daypicksGapMs?: number, daypicksWatch?: boolean, daypicksWide?: boolean, deepHistoryService?: InstanceType<typeof import("./deephistory").DeepHistory>, delivery?: InstanceType<typeof import("./market/delivery").DeliveryStore>, deliveryFetch?: typeof fetch, deliveryWatch?: boolean, deployRoot?: string, deskNews?: InstanceType<typeof import("./desknews").DeskNews>, disciplineWatch?: boolean, disciplineWatchService?: InstanceType<typeof import("./discipline-watch").DisciplineWatch>, docs?: InstanceType<typeof import("./docs").FileDocs>, env?: Record<string, string | undefined>, evidence?: InstanceType<typeof import("./evidence").Evidence>, evidenceAsk?: (req: any) => Promise<any>, exchangeClock?: InstanceType<typeof import("./clock").ExchangeClock>, exitGuard?: InstanceType<typeof import("./trading/exitguard").ExitGuard>, expenses?: InstanceType<typeof import("./expenses").Expenses>, expiryCalendar?: InstanceType<typeof import("./expiry").ExpiryCalendar>, expiryFetch?: typeof fetch, expiryWatch?: boolean, filings?: InstanceType<typeof import("./filings").Filings>, filingsFetch?: typeof fetch, filingsWatch?: boolean, flags?: InstanceType<typeof import("./flags").Flags>, flightDeck?: InstanceType<typeof import("./flight").FlightDeck>, flightWatch?: boolean, globalFeed?: InstanceType<typeof import("./market/global").GlobalFeed>, globalFetch?: typeof fetch, google?: typeof defaultGoogle, gradeLab?: InstanceType<typeof import("./gradelab").GradeLab>, holidayFetch?: typeof fetch, holidays?: InstanceType<typeof import("./holidays/service").HolidayService>, horizon?: InstanceType<typeof import("./horizon").Horizon>, horizonWatch?: boolean, hours?: boolean, idempotency?: InstanceType<typeof import("./idempotency").Idempotency>, indexFetch?: typeof fetch, indexHistory?: InstanceType<typeof import("./index-history").IndexHistory>, indexWatch?: boolean, journalCapture?: boolean, journalCaptureService?: InstanceType<typeof import("./journal-capture").JournalCapture>, kundali?: InstanceType<typeof import("./kundali").Kundali>, learn?: InstanceType<typeof import("./learn").LearnWatch>, learnWatch?: boolean, learning?: InstanceType<typeof import("./learning/service").LearningService>, learningFetch?: typeof fetch, learningWatch?: boolean, liveBook?: boolean, liveBookService?: InstanceType<typeof import("./trading/livebook").LiveBook>, liveDocs?: boolean, liveHub?: InstanceType<typeof import("./live").LiveHub>, liveWatch?: boolean, loanDesk?: InstanceType<typeof import("./ai/loandesk").LoanDesk>, loanIntake?: InstanceType<typeof import("./loan-intake").LoanIntake>, loanWatch?: boolean, loans?: InstanceType<typeof import("./loans").Loans>, log?: Log, longHistoryService?: InstanceType<typeof import("./longhistory").LongHistory>, mailTransport?: Function, mailer?: InstanceType<typeof import("./mailer").Mailer>, market?: InstanceType<typeof import("./market/service").MarketService>, marketFetch?: (url: string, init?: Init) => Promise<FetchImpl>, marketGaps?: { quote: number, historical: number, other: number }, marketWs?: Function | null, membersService?: InstanceType<typeof import("./members").Members>, memory?: InstanceType<typeof import("./memory").MemoryGovernor>, memoryWatch?: boolean, metricsLoop?: boolean, morning?: InstanceType<typeof import("./morning").Morning>, morningAi?: InstanceType<typeof import("./morning-ai").MorningAI>, morningAiWatch?: boolean, morningTenService?: InstanceType<typeof import("./morningten").MorningTen>, morningWatch?: boolean, needGate?: InstanceType<typeof import("./ai/need").NeedGate>, newsFetch?: typeof fetch, notifier?: InstanceType<typeof import("./notify").Notifier>, notifyFetch?: typeof fetch, now?: () => number, nowcast?: InstanceType<typeof import("./nowcast").Nowcast>, nseHolidays?: InstanceType<typeof import("./holidays/nse-service").NseHolidayService>, oiStudy?: InstanceType<typeof import("./oistudy").OiStudy>, openForecast?: InstanceType<typeof import("./open-forecast").OpenForecast>, openForecastWatch?: boolean, opsWatch?: InstanceType<typeof import("./ops-watch").OpsWatch> | false, optionRecorder?: InstanceType<typeof import("./optrecorder").OptionRecorder>, paper?: InstanceType<typeof import("./paper/service").PaperService>, paperAuto?: boolean, picksWatch?: boolean, prefs?: InstanceType<typeof import("./prefs").Prefs>, rateLimit?: boolean, realFeedback?: InstanceType<typeof import("./realfeedback").RealFeedback>, recorder?: InstanceType<typeof import("./recorder").Recorder>, recorderWatch?: boolean, researchAuto?: boolean, rgCalibrator?: InstanceType<typeof import("./riskguardian/calibrate").Calibrator>, riskGuardian?: InstanceType<typeof import("./riskguardian/engine").RiskGuardian>, riskGuardianWatch?: boolean, robot?: InstanceType<typeof import("./robot/service").PaperRobot>, robotAuto?: boolean, robotGapMs?: number, scanner?: boolean, scannerService?: InstanceType<typeof import("./scanner").Scanner>, screenerIndex?: string, setup?: InstanceType<typeof import("./setup").TradeSetup>, setupFactory?: InstanceType<typeof import("./setupfactory").SetupFactory>, setupFetch?: typeof fetch, setupLab?: boolean, setupLabService?: InstanceType<typeof import("./setuplab").SetupLab>, setupWatch?: boolean, shield?: boolean, shieldLag?: () => number, sniper?: InstanceType<typeof import("./sniper").Sniper>, sniperWatch?: boolean, socialFetch?: typeof fetch, socialService?: InstanceType<typeof import("./social/service").SocialService>, socialWatch?: boolean, socialWatchService?: InstanceType<typeof import("./social-watch").SocialWatch>, supervisor?: InstanceType<typeof import("./supervisor").Supervisor>, supervisorGraceMs?: number, supervisorWatch?: boolean, surveillance?: InstanceType<typeof import("./market/surveillance").Surveillance>, temple?: InstanceType<typeof import("./temple").Temple>, tenWatch?: boolean, tickerOptions?: { retryMs: number, idleMs: number }, topPicks?: InstanceType<typeof import("./picks").TopPicks>, tradeCore?: InstanceType<typeof import("./tradecore").TradeCore>, tradeCoreWatch?: boolean, tradeDecider?: InstanceType<typeof import("./ai/tradedecision").TradeDecider>, trading?: InstanceType<typeof import("./trading/service").TradingService>, tradingFetch?: (url: string, init?: Init) => Promise<FetchImpl>, tradingLease?: InstanceType<typeof import("./trading/lease").TradingLease>, tradingSweep?: boolean, trainGuard?: InstanceType<typeof import("./train-guard").TrainGuard> | null, usageService?: InstanceType<typeof import("./usage").Usage>, vault?: InstanceType<typeof import("./vault").Vault>, warmTier?: InstanceType<typeof import("./warmtier").WarmTier>, warmup?: InstanceType<typeof import("./warmup").Warmup>, whatsapp?: InstanceType<typeof import("./whatsapp").WhatsAppService>, whatsappAuto?: boolean, whatsappFetch?: typeof fetch, wideHistoryService?: InstanceType<typeof import("./widehistory").WideHistory>, workApart?: boolean, worldLean?: InstanceType<typeof import("./worldlean").WorldLean> | false }} Opts */
+/** @typedef {{ academy?: InstanceType<typeof import("./academy/service").AcademyService>, academyGapMs?: number, academyResume?: boolean, academySleep?: (ms: number) => Promise<unknown>, accounts?: InstanceType<typeof import("./accounts").Accounts>, ahead?: InstanceType<typeof import("./ahead").Ahead>, ai?: InstanceType<typeof import("./ai/service").AiService>, aiFetch?: () => Promise<void>, aiGuard?: boolean, aiMaster?: boolean, alertWatch?: boolean, alertWatchService?: InstanceType<typeof import("./alert-watch").AlertWatch>, allowDemo?: boolean, analysis?: InstanceType<typeof import("./analysis/service").DayAnalysis>, analysisAuto?: boolean, authNow?: () => number, autoSwitch?: boolean, autopilot?: InstanceType<typeof import("./autopilot").Autopilot>, autopilotWatch?: boolean, benchService?: InstanceType<typeof import("./bench").Bench>, benchWide?: boolean, bestcast?: InstanceType<typeof import("./bestcast").Bestcast>, buildDir?: string, pulse?: boolean, callWatch?: InstanceType<typeof import("./call-watch").CallWatch> | false, callcardService?: InstanceType<typeof import("./callcard").CallCards>, captcha?: boolean | InstanceType<typeof import("./captcha").Captcha>, chatTrade?: InstanceType<typeof import("./chattrade/engine").ChatTrade>, chatTradeClient?: object, chatTradeFetch?: typeof fetch, chatTradeWatch?: boolean, consensus?: InstanceType<typeof import("./consensus").Consensus>, critical?: InstanceType<typeof import("./critical").CriticalAlerts>, daily500Service?: InstanceType<typeof import("./longhistory").LongHistory>, dailyCheck?: InstanceType<typeof import("./dailycheck").DailyCheck>, dataDir?: string, daypicks?: InstanceType<typeof import("./daypicks").DayPicks>, daypicksGapMs?: number, daypicksWatch?: boolean, daypicksWide?: boolean, deepHistoryService?: InstanceType<typeof import("./deephistory").DeepHistory>, delivery?: InstanceType<typeof import("./market/delivery").DeliveryStore>, deliveryFetch?: typeof fetch, deliveryWatch?: boolean, deployRoot?: string, deskNews?: InstanceType<typeof import("./desknews").DeskNews>, disciplineWatch?: boolean, disciplineWatchService?: InstanceType<typeof import("./discipline-watch").DisciplineWatch>, docs?: InstanceType<typeof import("./docs").FileDocs>, env?: Record<string, string | undefined>, evidence?: InstanceType<typeof import("./evidence").Evidence>, evidenceAsk?: (req: any) => Promise<any>, exchangeClock?: InstanceType<typeof import("./clock").ExchangeClock>, exitGuard?: InstanceType<typeof import("./trading/exitguard").ExitGuard>, expenses?: InstanceType<typeof import("./expenses").Expenses>, expiryCalendar?: InstanceType<typeof import("./expiry").ExpiryCalendar>, expiryFetch?: typeof fetch, expiryWatch?: boolean, filings?: InstanceType<typeof import("./filings").Filings>, filingsFetch?: typeof fetch, filingsWatch?: boolean, flags?: InstanceType<typeof import("./flags").Flags>, flightDeck?: InstanceType<typeof import("./flight").FlightDeck>, flightWatch?: boolean, globalFeed?: InstanceType<typeof import("./market/global").GlobalFeed>, globalFetch?: typeof fetch, google?: typeof defaultGoogle, gradeLab?: InstanceType<typeof import("./gradelab").GradeLab>, holidayFetch?: typeof fetch, holidays?: InstanceType<typeof import("./holidays/service").HolidayService>, horizon?: InstanceType<typeof import("./horizon").Horizon>, horizonWatch?: boolean, hours?: boolean, idempotency?: InstanceType<typeof import("./idempotency").Idempotency>, indexFetch?: typeof fetch, indexHistory?: InstanceType<typeof import("./index-history").IndexHistory>, indexWatch?: boolean, journalCapture?: boolean, journalCaptureService?: InstanceType<typeof import("./journal-capture").JournalCapture>, kundali?: InstanceType<typeof import("./kundali").Kundali>, learn?: InstanceType<typeof import("./learn").LearnWatch>, learnWatch?: boolean, learning?: InstanceType<typeof import("./learning/service").LearningService>, learningFetch?: typeof fetch, learningWatch?: boolean, liveBook?: boolean, liveBookService?: InstanceType<typeof import("./trading/livebook").LiveBook>, liveDocs?: boolean, liveHub?: InstanceType<typeof import("./live").LiveHub>, liveWatch?: boolean, loanDesk?: InstanceType<typeof import("./ai/loandesk").LoanDesk>, loanIntake?: InstanceType<typeof import("./loan-intake").LoanIntake>, loanWatch?: boolean, loans?: InstanceType<typeof import("./loans").Loans>, log?: Log, longHistoryService?: InstanceType<typeof import("./longhistory").LongHistory>, mailTransport?: Function, mailer?: InstanceType<typeof import("./mailer").Mailer>, market?: InstanceType<typeof import("./market/service").MarketService>, marketFetch?: (url: string, init?: Init) => Promise<FetchImpl>, marketGaps?: { quote: number, historical: number, other: number }, marketWs?: Function | null, membersService?: InstanceType<typeof import("./members").Members>, memory?: InstanceType<typeof import("./memory").MemoryGovernor>, memoryWatch?: boolean, metricsLoop?: boolean, morning?: InstanceType<typeof import("./morning").Morning>, morningAi?: InstanceType<typeof import("./morning-ai").MorningAI>, morningAiWatch?: boolean, morningTenService?: InstanceType<typeof import("./morningten").MorningTen>, morningWatch?: boolean, needGate?: InstanceType<typeof import("./ai/need").NeedGate>, newsFetch?: typeof fetch, notifier?: InstanceType<typeof import("./notify").Notifier>, notifyFetch?: typeof fetch, now?: () => number, nowcast?: InstanceType<typeof import("./nowcast").Nowcast>, nseHolidays?: InstanceType<typeof import("./holidays/nse-service").NseHolidayService>, oiStudy?: InstanceType<typeof import("./oistudy").OiStudy>, openForecast?: InstanceType<typeof import("./open-forecast").OpenForecast>, openForecastWatch?: boolean, opsWatch?: InstanceType<typeof import("./ops-watch").OpsWatch> | false, optionRecorder?: InstanceType<typeof import("./optrecorder").OptionRecorder>, paper?: InstanceType<typeof import("./paper/service").PaperService>, paperAuto?: boolean, picksWatch?: boolean, prefs?: InstanceType<typeof import("./prefs").Prefs>, rateLimit?: boolean, realFeedback?: InstanceType<typeof import("./realfeedback").RealFeedback>, recorder?: InstanceType<typeof import("./recorder").Recorder>, recorderWatch?: boolean, researchAuto?: boolean, rgCalibrator?: InstanceType<typeof import("./riskguardian/calibrate").Calibrator>, riskGuardian?: InstanceType<typeof import("./riskguardian/engine").RiskGuardian>, riskGuardianWatch?: boolean, robot?: InstanceType<typeof import("./robot/service").PaperRobot>, robotAuto?: boolean, robotGapMs?: number, scanner?: boolean, scannerService?: InstanceType<typeof import("./scanner").Scanner>, screenerIndex?: string, setup?: InstanceType<typeof import("./setup").TradeSetup>, setupFactory?: InstanceType<typeof import("./setupfactory").SetupFactory>, setupFetch?: typeof fetch, setupLab?: boolean, setupLabService?: InstanceType<typeof import("./setuplab").SetupLab>, setupWatch?: boolean, shield?: boolean, shieldLag?: () => number, sniper?: InstanceType<typeof import("./sniper").Sniper>, sniperWatch?: boolean, socialFetch?: typeof fetch, socialService?: InstanceType<typeof import("./social/service").SocialService>, socialWatch?: boolean, socialWatchService?: InstanceType<typeof import("./social-watch").SocialWatch>, supervisor?: InstanceType<typeof import("./supervisor").Supervisor>, supervisorGraceMs?: number, supervisorWatch?: boolean, surveillance?: InstanceType<typeof import("./market/surveillance").Surveillance>, temple?: InstanceType<typeof import("./temple").Temple>, tenWatch?: boolean, tickerOptions?: { retryMs: number, idleMs: number }, topPicks?: InstanceType<typeof import("./picks").TopPicks>, tradeCore?: InstanceType<typeof import("./tradecore").TradeCore>, tradeCoreWatch?: boolean, tradeDecider?: InstanceType<typeof import("./ai/tradedecision").TradeDecider>, trading?: InstanceType<typeof import("./trading/service").TradingService>, tradingFetch?: (url: string, init?: Init) => Promise<FetchImpl>, tradingLease?: InstanceType<typeof import("./trading/lease").TradingLease>, tradingSweep?: boolean, trainGuard?: InstanceType<typeof import("./train-guard").TrainGuard> | null, usageService?: InstanceType<typeof import("./usage").Usage>, vault?: InstanceType<typeof import("./vault").Vault>, warmTier?: InstanceType<typeof import("./warmtier").WarmTier>, warmup?: InstanceType<typeof import("./warmup").Warmup>, whatsapp?: InstanceType<typeof import("./whatsapp").WhatsAppService>, whatsappAuto?: boolean, whatsappFetch?: typeof fetch, wideHistoryService?: InstanceType<typeof import("./widehistory").WideHistory>, workApart?: boolean, worldLean?: InstanceType<typeof import("./worldlean").WorldLean> | false }} Opts */
 /** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
 /** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
 /** @typedef {{ email: string, addedBy?: string, addedAt?: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Shape */

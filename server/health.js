@@ -432,6 +432,13 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     if (s.lastError) return { status: "warn", detail: `Set up, but the last message failed: ${s.lastError}` };
     return { status: "ok", detail: `Set up${s.lastSent ? ` · last message ${ago(s.lastSent, now)}` : " · nothing sent yet"}.` };
   });
+  await check("mail-digest", "Messages", "E-mail updates", () => {
+    const mail = ctx.notifier.status().mail; // read inside the check: a fault here must not take the whole list with it
+    if (!mail || !mail.ready) return { status: "off", detail: "No mail server is set up.", hint: "Fill it in under Email & sign-in; the hourly e-mails then begin by themselves." };
+    if (!mail.on) return { status: "off", detail: "Set up, switched off." };
+    if (mail.lastError) return { status: "warn", detail: `The last e-mail was not taken; it is tried again and ${mail.waiting} message${mail.waiting === 1 ? "" : "s"} wait. The reason stands under Alerts on your phone and by e-mail.` };
+    return { status: "ok", detail: `On${mail.lastSent ? ` · last sent ${ago(mail.lastSent, now)}` : " · nothing sent yet"} · next ${mail.next}.` };
+  });
   if (ctx.whatsapp) {
     await check("whatsapp", "Messages", "WhatsApp Trading", () => {
       const s = ctx.whatsapp.status();
