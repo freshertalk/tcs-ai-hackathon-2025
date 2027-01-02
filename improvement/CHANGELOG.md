@@ -31,7 +31,12 @@ engine looks ahead. An engine added later is covered by itself.
 **Looked at and left.** "Bar still forming" until 4:00 PM is said of the day's candle only, whose close settles after 3:30. The five-minute bar goes by the clock.
 The duty "a ten for each stock group" last failed on 8 December, but the list has carried its groups since, so there is nothing to run. Slow answers: see E1.
 
-**Parked or undone:** nothing. **For a SEBI review:** nothing in the order path, the limits or the kill switch changed.
+**What the new figures said (measured on the server the same afternoon).** Before the charges, slippage taken off, the set-ups make −0.031R a trade and
+Stocks of the Day −0.013R a call: there is no signal to speak of, and the charges make the rest of the loss. A stop further from the entry does not help
+(−0.112R, −0.121R and −0.104R for a stop of 5 to 10, 10 to 20 and over 20 times the charges), so that idea is dropped. No time of day, state of the market,
+sector or liquidity brings a result clearly above zero.
+
+**Parked or undone:** the idea of asking for a wider stop, before it was built into anything. **For a SEBI review:** nothing in the order path, the limits or the kill switch changed.
 
 **Before and after.** No gain in accuracy is claimed: this run stops a falling list from being followed and measures more.
 

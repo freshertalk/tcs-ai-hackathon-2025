@@ -8,7 +8,7 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 
 | # | What is wrong, measured | The change to try |
 |---|---|---|
-| A1 | Set-ups all together lose 0.119R a trade (71,282 trades, t −13.7), hardly better than a coin (−0.122R) | Measured from the next evening on, on Record → Health and accuracy: the result before charges, and the split "the stop against the charges". If the calls with a stop over 10 times the charges do better on the later sessions by the rule (20 sessions, t ≥ 3), ask for that distance |
+| A1 | Set-ups all together lose 0.119R a trade (71,282 trades, t −13.7). Before the charges, slippage taken off, they make −0.031R: the signal is worth nothing and the charges (0.088R) make the loss. Stocks of the Day: −0.013R before, −0.098R after | Tried: a stop further from the entry. No better: −0.112R at 5 to 10 times the charges, −0.121R at 10 to 20, −0.104R over 20. Dropped. No filter by time, market, sector or liquidity is above zero either. What is left is information the price bars do not hold: results and filings, futures build-up, delivery, the order book, each tried by the set-up factory's rules and never by hand |
 | A2 | `value-revert` −0.532R, `vwap-reclaim` −0.144R, `shock-fade` −0.135R (t −20), `slot-repeat` −0.123R (t −28) | The scanner says "no trade" for a set-up whose record is losing. Next: the same words in the replay table of the Record page |
 | A3 | Opening forecast misses by 0.54% where "no gap change" misses by 0.48% (162 calls, 21 days); its direction is right 64% of the time | A learned share (0.54 of the forecast gap) is applied since the turn of the year. Judge it by the calls made since (`sinceShare`) after 20 sessions; if it is still behind, show the direction and the range without a price |
 | A4 | Stocks of the Day, live: longs −0.17R (246), shorts +0.255R (114, t 2.3) | Score longs and shorts by separate weights, walk-forward; not a rule yet, 114 shorts are too few |
@@ -16,7 +16,7 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 | A6 | `gap-go` +0.241R over 111 trades (t 1.67), latest part −0.08R | Leave it on trial; look again after 40 more trades |
 | A7 | The 2 January fixes changed inputs of the live call (30-minute move, early volume, circuit) and of Stocks of the Day (market measure) | Compare 20 sessions before and after on the Health and accuracy page |
 | A8 | Levels hold no better than any price: 49.3% of 374,926 tests against 49.4% for the mirror price; of 55 kinds 1 is better and 2 worse than chance, as many as luck gives | Each level already shows its record beside chance. Say "several levels together" where a page says "strong level", and never count a level as a reason to enter |
-| A9 | Stocks of the Day fell: −0.255R a call over the last 20 sessions against −0.098R over all 254 (t −2.34) | The list says "No trade" since the second run, by itself and only while it lasts. Look for the cause in the split by market and by the stop's distance |
+| A9 | Stocks of the Day fell: −0.255R a call over the last 20 sessions against −0.098R over all 254 (t −2.34) | The list says "No trade" since the second run, by itself and only while it lasts. The fall is in the signal (−0.165R before charges over the last 20 sessions, −0.013R over all), not in the costs. Look at the days it lost on after 20 more sessions |
 
 ## B. Self-improvement still missing
 

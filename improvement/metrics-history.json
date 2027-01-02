@@ -115,14 +115,17 @@
         "t": -4.48,
         "sessions": 254,
         "last20AvgR": -0.255,
-        "driftT": -2.34
+        "driftT": -2.34,
+        "beforeChargesR": -0.013,
+        "last20BeforeChargesR": -0.165
       },
       "setups": {
         "avgR": -0.119,
         "t": -13.7,
         "trades": 71282,
         "last20AvgR": -0.162,
-        "coinR": -0.122
+        "coinR": -0.122,
+        "beforeChargesR": -0.031
       },
       "range95HeldPct": {
         "m5": 95.49,
