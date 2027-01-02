@@ -155,6 +155,7 @@ const rowOf = (loan, row, sr) => {
 const SUMMARY_COLUMNS = [
   COL.sr,
   COL.loan,
+  { key: "category", label: "Category", type: "text", w: 6 },
   COL.opening,
   COL.total,
   { key: "rate", label: "Interest Rate (% a year)", type: "rate", w: 4.5 },
@@ -167,10 +168,11 @@ const SUMMARY_COLUMNS = [
   { key: "repaid", label: "Repaid (%)", type: "rate", w: 4.5 },
   { key: "overdue", label: "Overdue Amount", type: "money", w: 7 },
   { key: "next", label: "Next EMI Date", type: "date", w: 6.5 },
+  { key: "ends", label: "Ends About", type: "text", w: 5.5 },
   COL.remarks,
 ];
 export function summaryTable(data) {
-  const rows = bankLoans(data).map((l, i) => ({ sr: i + 1, loan: l.name, opening: l.openingDate, total: l.totalAmount, rate: l.rate, emi: l.emiAmount, outstanding: l.summary.outstanding, interestLeft: blank(l.summary.interestRemaining), totalLeft: blank(l.summary.totalToPay), paidPrincipal: blank(l.summary.paidPrincipal), paidInterest: blank(l.summary.paidInterest), repaid: l.summary.repaidPct, overdue: l.summary.overdueAmount, next: l.summary.next ? l.summary.next.date : "", remarks: l.remarks }));
+  const rows = bankLoans(data).map((l, i) => ({ sr: i + 1, loan: l.name, category: l.sort ? l.sort.label : "", ends: l.summary.closed || !l.summary.endMonth ? "" : shortMonth(l.summary.endMonth), opening: l.openingDate, total: l.totalAmount, rate: l.rate, emi: l.emiAmount, outstanding: l.summary.outstanding, interestLeft: blank(l.summary.interestRemaining), totalLeft: blank(l.summary.totalToPay), paidPrincipal: blank(l.summary.paidPrincipal), paidInterest: blank(l.summary.paidInterest), repaid: l.summary.repaidPct, overdue: l.summary.overdueAmount, next: l.summary.next ? l.summary.next.date : "", remarks: l.remarks }));
   const sum = (k) => r2(rows.reduce((a, x) => a + (Number(x[k]) || 0), 0));
   return { name: "Summary", title: "Loans with EMIs", columns: SUMMARY_COLUMNS, rows, totals: { loan: "Total", total: sum("total"), emi: data.totals.emiPerMonth, outstanding: sum("outstanding"), interestLeft: sum("interestLeft"), totalLeft: sum("totalLeft"), paidPrincipal: sum("paidPrincipal"), paidInterest: sum("paidInterest"), overdue: data.totals.overdueAmount } };
 }

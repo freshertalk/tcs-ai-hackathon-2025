@@ -341,7 +341,7 @@
 .lo-table tbody tr.is-overdue {
   box-shadow: inset 3px 0 0 var(--down);
 }
-.lo-table td small {
+.lo-table :is(th, td) small {
   display: block;
   margin-top: 2px;
   color: var(--ink-3);
@@ -480,9 +480,6 @@
 }
 
 /* ------------------------------------------------------------------ one loan's figures */
-.lo-pick {
-  flex-wrap: wrap;
-}
 .lo-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
@@ -528,6 +525,81 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
   gap: 14px;
   align-items: start;
+}
+.lo-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+}
+.lo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+section.lo-cat {
+  display: grid;
+  gap: 10px;
+}
+.lo-cat h2 {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.lo-cat small {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+tr.lo-cat {
+  background: var(--surface-2);
+}
+.lo-table--all .lo-sort {
+  width: 186px;
+}
+.lo-table--all td:nth-child(2) {
+  width: 1%;
+}
+@media (min-width: 1201px) {
+  .lo-table--all .lo-sorts {
+    min-width: 378px;
+  }
+}
+@media (max-width: 1200px) {
+  .lo-table--all td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.lo-table--all small {
+  font-weight: 400;
+}
+.lo-closed summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.lo-closed b {
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+.lo-closed[open] summary {
+  margin-bottom: 14px;
+}
+.lo-sorts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .lo .lo-sort {
+  max-width: 100%;
+  min-height: 32px;
+  font-size: var(--t-small);
+}
+/* the last EMI: heading and month in red, as the owner asked */
+.lo-end,
+.lo-end :is(dt, dd),
+.lo-end::before {
+  color: var(--down-ink, var(--down)) !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
 }
 .lo-loan header {
   display: flex;

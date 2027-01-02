@@ -25,6 +25,7 @@
 const crypto = require("crypto");
 
 const { DETAILS, GROUPS, BY_KEY, cleanValue } = require("./loan-details");
+const { CATEGORIES, sortOf, chosen, labelOf } = require("./loan-category");
 
 const NAME = "loans";
 const INSIGHT = "loans/insight.json"; // the AI's last analysis and the questions asked of it
@@ -46,9 +47,9 @@ const KINDS = [
   { id: "other", label: "Other" },
 ];
 const METHODS = [
-  { id: "principal", label: "Principal and interest, worked out from the rate (EMI less a month’s interest comes off)" },
-  { id: "schedule", label: "The lender’s repayment schedule (its principal and interest)" },
-  { id: "emi", label: "The whole EMI comes off the outstanding (no split)" },
+  { id: "principal", label: "Principal and interest, worked out from the rate (EMI less a month’s interest comes off)", note: "An estimate of the bank’s reducing balance: interest is the outstanding × rate ÷ 12; the rest of the EMI is principal. Upload the lender’s schedule for its exact figures." },
+  { id: "schedule", label: "The lender’s repayment schedule (its principal and interest)", note: "Each month’s principal and interest come from the schedule you uploaded. A new schedule can be uploaded any time." },
+  { id: "emi", label: "The whole EMI comes off the outstanding (no split)", note: "The whole EMI comes off the outstanding, with no split. A bank takes interest first, so its figure will be higher." },
 ];
 const MAX_PAYMENTS = 1000;
 
@@ -153,6 +154,14 @@ function cleanPayment(/** @type {{ date: string, amount: number, note?: string }
   const amount = /** @type {number} */ (money(b.amount, "the amount paid", { min: 0.01 }));
   return { date, amount, note: text(b.note, 200) };
 }
+/** The category and type as chosen on the page, or a LoanError. */
+function picked(/** @type {Input} */ input) {
+  const c = chosen(input || {});
+  if (!c) throw new LoanError("Choose one of the categories.");
+  return c;
+}
+/** The type after a choice: one chosen here, or "" back to what was there before the first choice (read from its papers, or typed). */
+const typed = (/** @type {Loan} */ loan, /** @type {string} */ kind) => (kind ? { kind, kindSet: true, kindWas: loan.kindSet ? loan.kindWas : loan.kind } : { kind: loan.kindSet ? loan.kindWas || "other" : loan.kind, kindSet: undefined, kindWas: undefined });
 const isCash = (/** @type {AllRow} */ loan) => loan.type === "cash";
 const paidBackOf = (/** @type {AllRow} */ loan) => r2((loan.payments || []).reduce((/** @type {number} */ a, /** @type {AllRowPayment} */ x) => a + x.amount, 0));
 
@@ -265,6 +274,7 @@ function cashViewOf(/** @type {Loan} */ loan) {
   let bal = loan.totalAmount;
   return {
     ...terms,
+    sort: sortOf(loan),
     type: "cash",
     documents: loan.documents || [],
     rows: [],
@@ -326,6 +336,7 @@ function viewOf(/** @type {Loan} */ loan, /** @type {number} */ now) {
   const thisMonth = rows.find((x) => x.month === today.slice(0, 7));
   return {
     ...terms,
+    sort: sortOf(loan),
     type: "bank",
     documents: loan.documents || [],
     plan: plan ? { how: plan.how, instalments: plan.rows.length, first: plan.rows[0].date, last: plan.rows[plan.rows.length - 1].date, uploadedAt: plan.uploadedAt, docId: plan.docId, totalInterest: r2(plan.rows.reduce((/** @type {number} */ a, /** @type {Row} */ x) => a + /** @type {number} */ (x.interest), 0)) } : null,
@@ -557,6 +568,7 @@ class Loans {
       saved: { last: changes[0] || null, byPerson: changes.find((c) => c.by !== AUTO) || null, autoAt, store: this.docs.kind || "files" },
       history: changes.slice(0, 100),
       kinds: KINDS,
+      categories: CATEGORIES,
       detailDefs: DETAILS,
       detailGroups: GROUPS,
       methods: METHODS,
@@ -568,13 +580,13 @@ class Loans {
     const at = new Date(this.now()).toISOString();
     const id = `l${crypto.randomBytes(8).toString("hex")}`;
     if (input && input.type === "cash") {
-      const cash = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "cash", ...cleanCash(input, this.now()), payments: [], months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
+      const cash = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "cash", ...cleanCash(input, this.now()), ...picked({ category: input.category }), payments: [], months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
       this._save(cash, "Cash loan added", by);
       return id;
     }
     const terms = cleanLoan(plan ? { ...input, method: "schedule" } : input, this.now());
     if (terms.method === "schedule" && !plan) throw new LoanError("Upload the lender’s repayment schedule to use it.");
-    const loan = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "bank", ...terms, plan: null, months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
+    const loan = /** @type {Loan} */ (/** @type {unknown} */ ({ id, type: "bank", ...terms, ...picked(input), plan: null, months: [], documents: [], history: [], createdAt: at, createdBy: by, deletedAt: null, autoAt: null }));
     if (plan) {
       const checked = cleanPlan(plan);
       loan.plan = { ...checked, uploadedAt: at };
@@ -770,19 +782,22 @@ class Loans {
    */
   update(/** @type {string} */ id, /** @type {Input} */ input, /** @type {string} */ by = "") {
     const loan = this._find(id);
+    const pick = picked(input);
+    if (input && Object.keys(input).length && Object.keys(input).every((k) => k === "category" || k === "kind")) return this._sort(loan, input, by);
     if (isCash(loan)) {
-      const next = cleanCash(input, this.now());
+      const next = { ...cleanCash(input, this.now()), ...(pick.category === undefined || pick.category === (loan.category || "") ? {} : { category: pick.category }) };
       const differs = Object.keys(next).filter((k) => /** @type {Record<string, unknown>} */ (next)[k] !== /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (loan))[k]);
       if (!differs.length) return loan.id;
       if (next.totalAmount < paidBackOf(loan) - 0.005) throw new LoanError("The amount cannot be less than what is already paid back.");
       if ((loan.payments || []).some((/** @type {AllRowPayment} */ x) => x.date < next.openingDate)) throw new LoanError("A repayment is dated before that day.");
       Object.assign(loan, next);
-      /** @type {Record<string, string>} */ const say = { name: "who it is from", openingDate: "date", totalAmount: "amount", remarks: "remarks" };
+      /** @type {Record<string, string>} */ const say = { name: "who it is from", openingDate: "date", totalAmount: "amount", remarks: "remarks", category: "category" };
       this._save(loan, `Changed: ${differs.map((k) => say[k]).join(", ")}`, by);
       return loan.id;
     }
     const planned = Boolean(loan.plan);
-    const terms = cleanLoan(planned && !(input && input.method) ? { ...input, method: loan.method } : input, this.now());
+    const terms = { ...cleanLoan(planned && !(input && input.method) ? { ...input, method: loan.method } : input, this.now()), category: (pick.category ?? loan.category) || undefined };
+    if (pick.kindSet !== undefined) Object.assign(terms, typed(loan, pick.kindSet ? String(terms.kind) : ""));
     if (terms.method === "schedule" && !planned) throw new LoanError("Upload the lender’s repayment schedule to use it.");
     // the lender's schedule fixes where its months begin and what was owed then
     if (terms.method === "schedule") Object.assign(terms, { firstEmiDate: /** @type {Plan} */ (loan.plan).rows[0].date, startBalance: /** @type {Plan} */ (loan.plan).amount });
@@ -814,8 +829,25 @@ class Loans {
       if (first && !first.paid) first.date = terms.firstEmiDate;
     }
     this._fill(loan);
-    /** @type {Record<string, string>} */ const words = { name: "name", kind: "type", openingDate: "opening date", totalAmount: "total amount", rate: "interest rate", emiAmount: "EMI amount", firstEmiDate: "first EMI date", emiDay: "EMI day", startBalance: "starting outstanding", method: "how EMIs reduce it", remarks: "remarks" };
-    this._save(loan, `Changed: ${changed.map((k) => words[k] || k).join(", ")}`, by);
+    /** @type {Record<string, string>} */ const words = { name: "name", kind: "type", openingDate: "opening date", totalAmount: "total amount", rate: "interest rate", emiAmount: "EMI amount", firstEmiDate: "first EMI date", emiDay: "EMI day", startBalance: "starting outstanding", method: "how EMIs reduce it", remarks: "remarks", kindSet: "type", kindWas: "type" };
+    this._save(loan, `Changed: ${[...new Set(changed.map((k) => words[k] || k))].join(", ")}`, by);
+    return loan.id;
+  }
+
+  /** Only the category or the type, chosen on a card or in the list; "" goes back to what the rules say (loan-category.js). */
+  _sort(/** @type {Loan} */ loan, /** @type {Input} */ input, /** @type {string} */ by) {
+    const was = sortOf(loan);
+    if (input.category !== undefined) loan.category = picked(input).category || undefined;
+    if (input.kind !== undefined && !isCash(loan)) {
+      if (input.kind && !KINDS.some((k) => k.id === input.kind)) throw new LoanError("Choose one of the types.");
+      Object.assign(loan, typed(loan, input.kind));
+    }
+    const now = sortOf(loan);
+    const say = [
+      was.category !== now.category || was.auto !== now.auto ? `category ${labelOf(now.category)}${now.auto ? " (automatic)" : ""}` : "",
+      was.kind !== now.kind || was.kindAuto !== now.kindAuto ? `type ${(KINDS.find((k) => k.id === now.kind) || KINDS[KINDS.length - 1]).label}${now.kindAuto ? " (automatic)" : ""}` : "",
+    ].filter(Boolean);
+    if (say.length) this._save(loan, `Changed: ${say.join(", ")}`, by);
     return loan.id;
   }
 
@@ -973,18 +1005,18 @@ module.exports = { Loans, LoanError, mountLoans, simulate, cleanLoan, usualEmi, 
 /** @typedef {Document} AllRowDocument */
 /**
  * What is typed for a loan, before it is checked.
- * @typedef {{ name?: string, kind?: string, openingDate?: string, totalAmount?: string | number, rate?: string | number, emiAmount?: string | number, firstEmiDate?: string, startBalance?: string | number, method?: string, type?: string, emiDay?: string | number, remarks?: string }} Input
+ * @typedef {{ name?: string, kind?: string, openingDate?: string, totalAmount?: string | number, rate?: string | number, emiAmount?: string | number, firstEmiDate?: string, startBalance?: string | number, method?: string, type?: string, emiDay?: string | number, remarks?: string, category?: string, kindSet?: boolean }} Input
  */
 /** @typedef {{ month: string, date: string, rate?: number, emi: number, principal?: number | null, interest?: number | null, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, closing?: number | null }} Month */
 /** @typedef {Omit<Month, "extra" | "rate"> & { rate?: number | null, extra?: number, before?: number, reduced?: number, outstanding?: number, state?: string }} Entry  a month as the page shows it, made or still to come */
 /**
  * A loan as it is stored. A cash loan has payments and no months.
- * @typedef {{ id: string, type: string, name: string, kind: string, openingDate: string, totalAmount: number, rate: number, emiAmount: number, firstEmiDate: string, emiDay: number, startBalance: number, method: string, remarks?: string, details?: AllRowDetails, documents?: Document[], plan?: Plan | null, months: Month[], payments?: Payment[], history?: AllRowHistoryRow[], createdAt: string, createdBy?: string, deletedAt: string | null, autoAt: string | null, updatedAt?: string, updatedBy?: string }} Loan
+ * @typedef {{ id: string, type: string, name: string, kind: string, category?: string, kindSet?: boolean, kindWas?: string, openingDate: string, totalAmount: number, rate: number, emiAmount: number, firstEmiDate: string, emiDay: number, startBalance: number, method: string, remarks?: string, details?: AllRowDetails, documents?: Document[], plan?: Plan | null, months: Month[], payments?: Payment[], history?: AllRowHistoryRow[], createdAt: string, createdBy?: string, deletedAt: string | null, autoAt: string | null, updatedAt?: string, updatedBy?: string }} Loan
  */
 /** @typedef {{ how: string, instalments: number, first: string, last: string, uploadedAt?: string | null, docId?: string | null, totalInterest: number }} ShownPlan */
 /**
  * A loan as the page shows it.
- * @typedef {Omit<Loan, "plan" | "months" | "payments"> & { plan?: ShownPlan | null, months?: Month[], rows: Entry[], upcoming: Entry[], payments?: (Payment & { outstanding?: number })[], summary: Summary, accountLast4?: string }} View
+ * @typedef {Omit<Loan, "plan" | "months" | "payments"> & { sort?: ReturnType<typeof sortOf>, plan?: ShownPlan | null, months?: Month[], rows: Entry[], upcoming: Entry[], payments?: (Payment & { outstanding?: number })[], summary: Summary, accountLast4?: string }} View
  */
 /** @typedef {View} ViewOfOut */
 /** @typedef {View} CashViewOfOut */

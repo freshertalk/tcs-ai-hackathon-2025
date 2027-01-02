@@ -26,6 +26,7 @@ import { Bar, RemarksBox, SplitBar, URL_, useHidden, when } from "./shared";
 import Upload from "./Upload";
 import LoanDetails from "./DetailsPanel";
 import CashLoans from "./CashLoans";
+import LoanList, { Pick } from "./LoanList";
 import Analysis from "./Analysis";
 import DocViewer from "./DocViewer";
 import { download, pdfSafe } from "./exports";
@@ -39,7 +40,7 @@ const TABS = [
   { id: "history", label: "History", tip: "Every change, who made it and when." },
 ];
 const TAB_IDS = TABS.map((t) => t.id);
-const BLANK = { id: "", type: "bank", name: "", kind: "home", openingDate: "", totalAmount: "", rate: "", emiAmount: "", firstEmiDate: "", emiDay: "", startBalance: "", method: "principal", remarks: "" };
+const BLANK = { id: "", type: "bank", name: "", kind: "", openingDate: "", totalAmount: "", rate: "", emiAmount: "", firstEmiDate: "", emiDay: "", startBalance: "", method: "principal", remarks: "" };
 
 /* ------------------------------------------------------------------ first sight */
 function Glance({ t, today }) {
@@ -448,46 +449,36 @@ function LoanForm({ initial, data, onCancel, onSubmit }) {
       ))}
     </div>
   );
-  if (cash)
-    return (
-      <form className="lo-card lo-form" ref={ref} onSubmit={submit} aria-label={f.id ? "Change the cash loan" : "Add a loan"}>
-        <SectionHead title={f.id ? "Change the cash loan" : "Add a loan"} sub="Only who, when and how much. Enter each repayment as you make it." />
-        {chooser}
+  const sort = f.sort || {};
+  const category = data.categories && (
+    <label className="lo-field">
+      <span>Category</span>
+      <Pick label="Category" value={f.category === undefined && !sort.auto ? sort.category || "" : f.category || ""} auto={sort.category} options={data.categories} onChange={set("category")} />
+    </label>
+  );
+  const title = f.id ? `Change the ${cash ? "cash " : ""}loan` : "Add a loan";
+  return (
+    <form className="lo-card lo-form" ref={ref} onSubmit={submit} aria-label={title}>
+      <SectionHead title={title} sub={cash ? "Only who, when and how much. Enter each repayment as you make it." : f.id ? "A new rate, EMI or EMI day applies to unpaid months from this month on; paid months keep what they were." : "The monthly rows are made by themselves, from the first EMI up to this month. Have the repayment schedule? Upload it instead, and nothing needs typing."} />
+      {chooser}
+      {cash ? (
         <div className="lo-fields">
           {input("name", "From whom", { placeholder: "the person’s name", required: true })}
           <div className="lo-field">
             <DateField label="Date taken *" value={f.openingDate} onChange={set("openingDate")} max={data.today} id="lo-cash-date" />
           </div>
           {input("totalAmount", "Amount (₹)", { decimal: true, required: true })}
+          {category}
           {input("remarks", "Remarks", { wide: true })}
         </div>
-        <Alert>{err}</Alert>
-        <div className="lo-acts">
-          <button type="submit" className="adm-btn adm-btn--solid" disabled={busy}>
-            {busy ? "Saving…" : f.id ? "Save changes" : "Add the cash loan"}
-          </button>
-          <button type="button" className="adm-btn adm-btn--ghost" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    );
-  const planned = f.method === "schedule";
-  return (
-    <form className="lo-card lo-form" ref={ref} onSubmit={submit} aria-label={f.id ? "Change the loan" : "Add a loan"}>
-      <SectionHead title={f.id ? "Change the loan" : "Add a loan"} sub={f.id ? "A new rate, EMI or EMI day applies to unpaid months from this month on; paid months keep what they were." : "The monthly rows are made by themselves, from the first EMI up to this month. Have the repayment schedule? Upload it instead, and nothing needs typing."} />
-      {chooser}
+      ) : (
+        <>
       <div className="lo-fields">
         {input("name", "Loan name", { placeholder: "e.g. SBI home loan", required: true })}
+        {category}
         <label className="lo-field">
           <span>Type</span>
-          <select value={f.kind} onChange={set("kind")}>
-            {data.kinds.filter((k) => k.id !== "family" || f.kind === "family").map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <Pick label="Type" value={f.kind} auto={sort.kind} options={data.kinds.filter((k) => k.id !== "family" || f.kind === "family")} onChange={(kind) => setF((x) => ({ ...x, kind, kindSet: Boolean(kind) }))} />
         </label>
         <div className="lo-field">
           <DateField label="Opening date *" value={f.openingDate} onChange={set("openingDate")} id="lo-open" />
@@ -510,13 +501,7 @@ function LoanForm({ initial, data, onCancel, onSubmit }) {
               </option>
             ))}
           </select>
-          <small>
-            {f.method === "emi"
-              ? "The whole EMI comes off the outstanding, with no split. A bank takes interest first, so its figure will be higher."
-              : planned
-                ? "Each month’s principal and interest come from the schedule you uploaded. A new schedule can be uploaded any time."
-                : "An estimate of the bank’s reducing balance: interest is the outstanding × rate ÷ 12; the rest of the EMI is principal. Upload the lender’s schedule for its exact figures."}
-          </small>
+          <small>{(data.methods.find((m) => m.id === f.method) || {}).note}</small>
         </label>
         {input("remarks", "Remarks", { wide: true })}
       </div>
@@ -526,10 +511,12 @@ function LoanForm({ initial, data, onCancel, onSubmit }) {
           {p.interest !== null && (p.short ? `A month’s interest at this rate is about ${rupees(p.interest)}: the EMI does not cover it, so a bank would never clear this loan. Check the rate and the EMI.` : `Of the first EMI, about ${rupees(p.interest)} is a month’s interest and ${rupees(p.principal)} is principal.`)}
         </p>
       )}
+        </>
+      )}
       <Alert>{err}</Alert>
       <div className="lo-acts">
         <button type="submit" className="adm-btn adm-btn--solid" disabled={busy}>
-          {busy ? "Saving…" : f.id ? "Save changes" : "Add the loan"}
+          {busy ? "Saving…" : f.id ? "Save changes" : `Add the ${cash ? "cash " : ""}loan`}
         </button>
         <button type="button" className="adm-btn adm-btn--ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -778,6 +765,8 @@ function SavedFoot({ data, readAt }) {
 }
 
 /* ------------------------------------------------------------------ the page */
+const oops = (e) => snack(e.message, { tone: "error" });
+
 export default function Loans() {
   const [state, setState] = useState(() => ({ data: peek(URL_, 60000), error: "" }));
   const [tab, setTab] = usePageTab("loans", TAB_IDS);
@@ -845,7 +834,7 @@ export default function Loans() {
       try {
         const d = await put(paid);
         const now = d.loans.find((l) => l.id === loan.id);
-        snack(h(`${loan.name}, ${shortMonth(row.month)} marked ${paid ? "paid" : "not paid"}. Outstanding now ${rupees(now.summary.outstanding)}.`), { tone: "ok", key: `loan-${key}`, ms: 8000, action: { label: "Undo", onClick: () => put(!paid).catch((e) => snack(e.message, { tone: "error" })) } });
+        snack(h(`${loan.name}, ${shortMonth(row.month)} marked ${paid ? "paid" : "not paid"}. Outstanding now ${rupees(now.summary.outstanding)}.`), { tone: "ok", key: `loan-${key}`, ms: 8000, action: { label: "Undo", onClick: () => put(!paid).catch(oops) } });
       } catch (e) {
         snack(e.message, { tone: "error", key: `loan-${key}` });
       }
@@ -856,7 +845,9 @@ export default function Loans() {
 
   const submitLoan = async (f) => {
     // a cash loan carries only what it has; a bank loan its terms
-    const body = f.type === "cash" ? { type: "cash", name: f.name, openingDate: f.openingDate, totalAmount: f.totalAmount, remarks: f.remarks } : { ...f };
+    const body = f.type === "cash" ? { type: "cash", name: f.name, openingDate: f.openingDate, totalAmount: f.totalAmount, remarks: f.remarks, category: f.category } : { ...f, kind: f.kind || f.kindNow };
+    delete body.kindNow;
+    delete body.sort;
     delete body.id;
     delete body.hasPlan;
     const d = await send(f.id ? `${URL_}/${f.id}` : URL_, { method: f.id ? "PUT" : "POST", body });
@@ -867,10 +858,10 @@ export default function Loans() {
 
   const editLoan = (l) => {
     if (l.type === "cash") {
-      setForm({ ...BLANK, type: "cash", id: l.id, name: l.name, openingDate: l.openingDate, totalAmount: String(l.totalAmount), remarks: l.remarks });
+      setForm({ ...BLANK, type: "cash", sort: l.sort, id: l.id, name: l.name, openingDate: l.openingDate, totalAmount: String(l.totalAmount), remarks: l.remarks });
       return;
     }
-    setForm({ ...BLANK, hasPlan: Boolean(l.plan), id: l.id, name: l.name, kind: l.kind, openingDate: l.openingDate, totalAmount: String(l.totalAmount), rate: String(l.rate), emiAmount: String(l.emiAmount), firstEmiDate: l.firstEmiDate, emiDay: String(l.emiDay), startBalance: l.startBalance === l.totalAmount ? "" : String(l.startBalance), method: l.method, remarks: l.remarks });
+    setForm({ ...BLANK, hasPlan: Boolean(l.plan), id: l.id, name: l.name, sort: l.sort, kindNow: l.kind, kind: l.sort && l.sort.kindAuto ? "" : l.kind, openingDate: l.openingDate, totalAmount: String(l.totalAmount), rate: String(l.rate), emiAmount: String(l.emiAmount), firstEmiDate: l.firstEmiDate, emiDay: String(l.emiDay), startBalance: l.startBalance === l.totalAmount ? "" : String(l.startBalance), method: l.method, remarks: l.remarks });
   };
 
   const removeLoan = async (l) => {
@@ -879,9 +870,9 @@ export default function Loans() {
     if (!yes) return;
     try {
       await send(`${URL_}/${l.id}`, { method: "DELETE" });
-      snack(`${l.name} removed.`, { tone: "ok", key: "loan-removed", ms: 8000, action: { label: "Undo", onClick: () => send(`${URL_}/${l.id}/restore`, { method: "POST" }).catch((e) => snack(e.message, { tone: "error" })) } });
+      snack(`${l.name} removed.`, { tone: "ok", key: "loan-removed", ms: 8000, action: { label: "Undo", onClick: () => send(`${URL_}/${l.id}/restore`, { method: "POST" }).catch(oops) } });
     } catch (e) {
-      snack(e.message, { tone: "error" });
+      oops(e);
     }
   };
 
@@ -893,7 +884,7 @@ export default function Loans() {
       const d = await send(`${URL_}/${l.id}/paid-upto`, { method: "POST", body: { month: upto } });
       snack(`${d.marked} EMI${d.marked === 1 ? "" : "s"} marked paid.`, { tone: "ok", key: "loan-upto" });
     } catch (e) {
-      snack(e.message, { tone: "error" });
+      oops(e);
     }
   };
 
@@ -907,7 +898,7 @@ export default function Loans() {
       await send(`${URL_}/${l.id}/settle`, { method: "POST", body: { settled: paid } });
       snack(paid ? "Marked paid in full." : "The last full payment is taken out again.", { tone: "ok", key: "loan-cash" });
     } catch (e) {
-      snack(e.message, { tone: "error" });
+      oops(e);
     }
     if (alive.current) setBusy("");
   };
@@ -919,7 +910,7 @@ export default function Loans() {
       await send(`${URL_}/${l.id}/documents/${d.id}`, { method: "DELETE" });
       snack("Document removed.", { tone: "ok" });
     } catch (e) {
-      snack(e.message, { tone: "error" });
+      oops(e);
     }
   };
 
@@ -944,6 +935,17 @@ export default function Loans() {
     setScope("loan");
     setTab("schedule");
   };
+
+  const openDocs = (l) => {
+    openSchedule(l.id);
+    setTimeout(() => {
+      const el = document.querySelector(`[aria-label="Documents of ${l.name.replace(/["\\]/g, "")}"]`);
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
+    }, 60);
+  };
+
+  /** A category or a type chosen on a card or in the list; "" leaves it to the rules again. */
+  const sortLoan = (l, body) => send(`${URL_}/${l.id}`, { method: "PUT", body }).then(() => snack(`${l.name}: saved.`, { tone: "ok", key: "loan-sort" })).catch(oops);
 
   const t = data ? data.totals : null;
   const top = (
@@ -980,7 +982,7 @@ export default function Loans() {
           { label: "Due this month", value: t && rupees(t.month.leftAmount, false), more: true },
           { label: "Overdue", value: t && (t.overdueCount ? rupees(t.overdueAmount, false) : "0"), tone: t && t.overdueCount ? "down" : "", more: true },
         ]}
-        tabs={TABS.map((x) => ({ ...x, count: data && x.id === "loans" ? data.loans.length : 0 }))}
+        tabs={TABS.map((x) => ({ ...x, count: t && x.id === "loans" ? t.active : 0 }))}
         tab={tab}
         onTab={(id) => {
           setTab(id);
@@ -1008,6 +1010,7 @@ export default function Loans() {
   const editRow = editLoanRow ? editLoanRow.rows.find((r) => r.month === editing.month) : null;
   const onEdit = (l, r) => setEditing({ loanId: l.id, month: r.month });
   const removed = data.removed || [];
+  const cashProps = { data, send, busy, onPaid: settle, onEdit: editLoan, onRemove: removeLoan, onError: oops };
 
   return (
     <div className="lo">
@@ -1020,7 +1023,7 @@ export default function Loans() {
       {data.loans.length === 0 && !form && !upload ? (
         <section className="lo-card lo-start">
           <h3>No loan in the book yet</h3>
-          <p>Upload a loan’s documents together (agreement, sanction letter, account statement, repayment schedule): the details are read and filled in for you, and each month shows its principal and interest. A loan without papers, or cash from a person, can be typed in.</p>
+          <p>Add its agreement, sanction letter, account statement or repayment schedule. A loan without papers, or cash from a person, can be typed in.</p>
           <span className="lo-acts">
             <button type="button" className="adm-btn adm-btn--solid" onClick={() => openUpload()}>
               Upload your loan documents
@@ -1076,13 +1079,13 @@ export default function Loans() {
             {register.rows.length > 0 && <Rows mode="month" items={register.rows} totals={register.totals} today={data.today} busy={busy} onPaid={setPaid} onSave={saveRow} onEdit={onEdit} onOpen={openSchedule} />}
           </section>
         )}
-        {tab === "month" && people.length > 0 && <CashLoans data={data} send={send} busy={busy} onPaid={settle} onEdit={editLoan} onRemove={removeLoan} onAdd={() => setForm({ ...BLANK, type: "cash" })} onError={(e) => snack(e.message, { tone: "error" })} />}
+        {tab === "month" && people.length > 0 && <CashLoans {...cashProps} onAdd={() => setForm({ ...BLANK, type: "cash" })} />}
       </PagePart>
 
       <PagePart id="schedule" tab={tab}>
         {picked ? (
           <>
-            <div className="lo-pick" role="group" aria-label="Which loan">
+            <div className="lo-chips" role="group" aria-label="Which loan">
               {data.loans.map((l) => (
                 <button key={l.id} type="button" className={`xp-chip ${picked.id === l.id ? "is-on" : ""}`} aria-pressed={picked.id === l.id} onClick={() => openSchedule(l.id)}>
                   {l.name}
@@ -1090,7 +1093,7 @@ export default function Loans() {
               ))}
             </div>
             {picked.type === "cash" ? (
-              tab === "schedule" && <CashLoans key={picked.id} data={data} only={picked.id} send={send} busy={busy} onPaid={settle} onEdit={editLoan} onRemove={removeLoan} onError={(e) => snack(e.message, { tone: "error" })} />
+              tab === "schedule" && <CashLoans key={picked.id} {...cashProps} only={picked.id} />
             ) : (
               <Schedule key={picked.id} loan={picked} data={data} busy={busy} onPaid={setPaid} onSave={saveRow} onEdit={onEdit} onUpTo={markUpTo} onUpload={openUpload} onRemoveDoc={removeDocument} onData={(d) => setState({ data: d, error: "" })} />
             )}
@@ -1099,131 +1102,7 @@ export default function Loans() {
       </PagePart>
 
       <PagePart id="loans" tab={tab}>
-        <div className="lo-list">
-          {people.map((l) => (
-            <article key={l.id} className={`lo-card lo-loan ${l.summary.closed ? "is-closed" : ""}`} aria-label={l.name}>
-              <header>
-                <div>
-                  <h3>{l.name}</h3>
-                  <small>
-                    Cash from a person · taken {dayName(l.openingDate)}
-                    {l.summary.closed ? " · paid in full" : ""}
-                  </small>
-                </div>
-                <span className="lo-acts">
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => openSchedule(l.id)}>
-                    Repayments
-                  </button>
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => editLoan(l)} aria-label={`Edit ${l.name}`}>
-                    Edit
-                  </button>
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => removeLoan(l)} aria-label={`Remove ${l.name}`}>
-                    Remove
-                  </button>
-                </span>
-              </header>
-              <dl>
-                <div>
-                  <dt>Outstanding</dt>
-                  <dd>{rupees(l.summary.outstanding)}</dd>
-                </div>
-                <div>
-                  <dt>Amount</dt>
-                  <dd>{rupees(l.totalAmount)}</dd>
-                </div>
-                <div>
-                  <dt>Paid back</dt>
-                  <dd>{rupees(l.summary.paidAmount)}</dd>
-                </div>
-              </dl>
-              <Bar pct={l.summary.repaidPct} label={`${l.name}: share repaid`} tone="is-good" />
-              <p className="lo-note">
-                {l.remarks ? `${l.remarks} · ` : ""}saved {when(l.updatedAt)}
-              </p>
-            </article>
-          ))}
-          {banks.map((l) => (
-            <article key={l.id} className={`lo-card lo-loan ${l.summary.closed ? "is-closed" : ""}`} aria-label={l.name}>
-              <header>
-                <div>
-                  <h3>{l.name}</h3>
-                  <small>
-                    {(data.kinds.find((k) => k.id === l.kind) || {}).label} · opened {dayName(l.openingDate)}
-                    {l.summary.closed ? " · closed" : ""}
-                  </small>
-                </div>
-                <span className="lo-acts">
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => openSchedule(l.id)}>
-                    Schedule
-                  </button>
-                  {(l.documents || []).length > 0 && (
-                    <button
-                      type="button"
-                      className="adm-btn adm-btn--ghost adm-btn--sm"
-                      onClick={() => {
-                        openSchedule(l.id);
-                        setTimeout(() => {
-                          const el = document.querySelector(`[aria-label="Documents of ${l.name.replace(/["\\]/g, "")}"]`);
-                          if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
-                        }, 60);
-                      }}
-                      aria-label={`Documents of ${l.name}: view or download`}
-                    >
-                      Documents ({l.documents.length})
-                    </button>
-                  )}
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => openUpload(l.id)} aria-label={`Upload a document for ${l.name}`}>
-                    Upload
-                  </button>
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => editLoan(l)} aria-label={`Edit ${l.name}`}>
-                    Edit
-                  </button>
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => removeLoan(l)} aria-label={`Remove ${l.name}`}>
-                    Remove
-                  </button>
-                </span>
-              </header>
-              <dl>
-                <div>
-                  <dt>Principal remaining</dt>
-                  <dd>{rupees(l.summary.outstanding)}</dd>
-                </div>
-                <div>
-                  <dt>Interest remaining</dt>
-                  <dd>{l.summary.interestRemaining === null ? "not split" : rupees(l.summary.interestRemaining)}</dd>
-                </div>
-                <div>
-                  <dt>Total amount</dt>
-                  <dd>{rupees(l.totalAmount)}</dd>
-                </div>
-                <div>
-                  <dt>Interest rate</dt>
-                  <dd>{rateText(l.rate)}</dd>
-                </div>
-                <div>
-                  <dt>EMI amount</dt>
-                  <dd>
-                    {rupees(l.emiAmount)} <small>on day {l.emiDay}</small>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Next EMI</dt>
-                  <dd>{l.summary.next ? dayName(l.summary.next.date) : "—"}</dd>
-                </div>
-                <div>
-                  <dt>Ends about</dt>
-                  <dd>{l.summary.closed ? "closed" : shortMonth(l.summary.endMonth)}</dd>
-                </div>
-              </dl>
-              <Bar pct={l.summary.repaidPct} label={`${l.name}: share repaid`} tone="is-good" />
-              <p className="lo-note">
-                {rateText(Math.round(l.summary.repaidPct * 10) / 10)} repaid · {l.method === "schedule" ? "on the lender’s schedule" : l.method === "emi" ? "the whole EMI comes off" : "split worked out from the rate"}
-                {(l.documents || []).length ? ` · ${l.documents.length} document${l.documents.length === 1 ? "" : "s"}` : ""}
-                {l.remarks ? ` · ${l.remarks}` : ""} · saved {when(l.updatedAt)}
-              </p>
-            </article>
-          ))}
-        </div>
+        {data.loans.length > 0 && <LoanList data={data} onSort={sortLoan} onOpen={openSchedule} onDocs={openDocs} onUpload={openUpload} onEdit={editLoan} onRemove={removeLoan} />}
         {removed.length > 0 && (
           <section className="lo-card">
             <SectionHead title="Removed loans" sub="Off the page and the totals, still in the database" />
@@ -1233,7 +1112,7 @@ export default function Loans() {
                   <span>
                     {r.name} <small>removed {when(r.deletedAt)}</small>
                   </span>
-                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => send(`${URL_}/${r.id}/restore`, { method: "POST" }).then(() => snack(`${r.name} is back.`, { tone: "ok" })).catch((e) => snack(e.message, { tone: "error" }))} aria-label={`Bring back ${r.name}`}>
+                  <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => send(`${URL_}/${r.id}/restore`, { method: "POST" }).then(() => snack(`${r.name} is back.`, { tone: "ok" })).catch(oops)} aria-label={`Bring back ${r.name}`}>
                     Bring back
                   </button>
                 </li>

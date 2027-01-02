@@ -1,5 +1,15 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Loans as a list, by category (the owner asked for it)
+
+**The Loans tab shows cards or a list,** remembered on the device. Loans stand under Bank, NBFC, Credit card, Friends & relatives or To check, sorted by
+fixed rules on the server (no AI); category and type can be changed on the spot and the owner's choice stays. Fully paid loans wait below in Closed
+loans, folded, with their count. The last EMI's heading and month are red. How: docs/architecture/86.
+
+**Repaired on the way:** the loan buttons on Schedules stood one under another instead of in a row; four statements in the guide that were no longer true.
+
+**No change** to any loan's figures, or to any model, call, order or limit.
+
 ## 2 January 2027 · The calendar fills itself (the owner asked for it)
 
 **Every date now says what can move it:** results and board meetings, ex-dates, IPOs, data and policy in India, the US, Europe and Japan, US holidays,
