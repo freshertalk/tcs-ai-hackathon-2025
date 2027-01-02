@@ -27,10 +27,19 @@ inventory found 33 suspected faults. 26 were confirmed and fixed, each with a te
 
 *Also:* quarter-hour VWAP and its "running" mark, the minute still forming in the one-minute volume, part-day volume set against whole days in the
 daily score, prices off the exchange's step on the call card and the position sizer, the scanner's "% to target" without timed-out calls,
-the sniper's stand-down reset each night, sniper odds from before a stock joined the index, a call waiting for ever for a close that never comes.
+the sniper's stand-down reset each night, sniper odds from before a stock joined the index, a saved headline's
+AI explanation paid for at each press, a call waiting for ever for a close that never comes.
 
 **Built into DrishtiAI.** The page Record → Health and accuracy; a message when the evening's measure has dropped by more than chance, and when the server
-fails more than one request in twenty; the last five versions of every model; the same checks on GitHub every night.
+fails more than one request in twenty; the last five versions of every model; which version of the code ran from when, so
+every call can be traced to its rules; the same checks on GitHub every night.
+
+**Security.** The MongoDB driver is now 7.10.1: the old one had two published faults (a connection led to another host, a sign-in token sent to the
+wrong one). The server's packages have no known vulnerability left, and GitHub looks every night.
+
+**One check failed on GitHub after the first release:** the browser test read TradeAI's answer as "a closed market is not said" on one of five screens. It did
+not happen again in eight tries here. Most likely the test counted the chat before it had come back after a reload; it now waits for that, and prints
+what was answered if it fails again.
 
 **Before and after.** The baseline is in `metrics-history.json`. These are corrections of inputs and labels: **no gain in accuracy is claimed**. Whether
 the live calls get better shows only in the sessions to come.
@@ -38,7 +47,7 @@ the live calls get better shows only in the sessions to come.
 | | Before | After |
 |---|---|---|
 | All JavaScript (KB, gzip; limit 1569) | 1566 | 1558 |
-| Server tests | 2,833 | 2,861 |
+| Server tests | 2,833 | 2,863 |
 | Screen tests | 1,247 | 1,250 |
 
 **Nothing on this desk is proven yet.** After charges the set-ups lose 0.12R a trade, Stocks of the Day 0.10R, the Desk's live call 0.11%. The

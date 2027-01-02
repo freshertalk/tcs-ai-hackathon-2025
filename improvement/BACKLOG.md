@@ -21,7 +21,7 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 | # | Gap | The change |
 |---|---|---|
 | B1 | The last five versions of each model are kept, but going back to one is by hand | After a promotion, if the forecast's `drift.down` holds on two evenings, put the earlier version back and say so |
-| B2 | A suggestion does not carry the version of the rules that made it (scanner calls, day picks) | Stamp `rules` on `server/market/scan.js` calls and `server/daypicks.js` rows; the scorecard then splits by it |
+| B2 | Since 2 January the server writes down which version of the code ran from when (`champions/code.json`), so each call's moment names its rules; the scorecard does not split by it yet | Split the Health and accuracy page by version once a version has 20 sessions |
 | B3 | Scanner days and forecasts are deleted after 45 days | Keep a daily summary by set-up for good |
 | B4 | A promoted trailing-stop model needs 40 trades but no number of sessions and no significance, and has no way back | Ask for 20 sessions and t ≥ 2, and undo by the same rule. Order path: flag and shadow |
 | B5 | A drop is told, but no set-up is switched to "no trade" by it | With A2 |
@@ -34,7 +34,6 @@ and no other measure gets worse. Order-path items go behind a flag and run in sh
 | # | What | The change |
 |---|---|---|
 | C1 | 14 of 586 holdout messages lead to a card with a wrong detail (2.4%; the goal is none) | General rules only: ask back when two readings of a number or a name are both possible. The holdout is never opened |
-| C2 | An AI explanation of a saved headline that has left the feed is paid for at each press | Keep it with the saved mark (`server/social/service.js`) |
 | C3 | Reddit sources answer 404 or 429, YouTube 503 on and off | The owner's own older sources: they rest by themselves; offer to remove them on the page |
 
 ## D. Execution and risk (flag and shadow)

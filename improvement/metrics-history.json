@@ -92,5 +92,17 @@
       "serverTests": 2833,
       "clientTests": 1247
     }
+  },
+  {
+    "date": "2027-01-02",
+    "run": "first improvement run",
+    "note": "Corrections of inputs and labels; accuracy can only be measured in the sessions to come.",
+    "accuracy": "not measured yet",
+    "system": {
+      "serverTests": 2863,
+      "clientTests": 1250,
+      "allJsKb": 1558,
+      "knownVulnerabilitiesInServerPackages": 0
+    }
   }
 ]

@@ -2644,6 +2644,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // ?part=trust (31 Dec 2026): only what each engine has been worth, by the one rule of the record (market/trustboard.js), for the home page
   const { trustBoard } = require("./market/trustboard");
   const champions = new (require("./champions").Champions)({ docs: store.docs, now: opts.now });
+  champions.started(require("./build-mark").buildMark());
   const trustNow = () => trustBoard({ call: () => (/** @type {Trusted} */ (market).callTrust && /** @type {Trusted} */ (market).callTrust?.()) || CALL_RECORD, bench: () => bench.view(), daypicks: () => daypicks.record(), ten: () => morningTen.measured(), autopilot: () => autopilot.record() });
   app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => {
     if (req.query.part === "trust") return { trust: trustNow() };

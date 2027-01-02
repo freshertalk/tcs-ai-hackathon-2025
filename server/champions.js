@@ -8,6 +8,7 @@
 const { createHash } = require("node:crypto");
 
 const INDEX = "champions/index.json";
+const CODE = "champions/code.json"; // the rules: which version of the code has run since when
 const KEEP = 5;
 const MODELS = {
   horizon: ["15-minute forecaster", "market/horizon-model.json"],
@@ -58,6 +59,24 @@ class Champions {
     index.at = new Date(this.now()).toISOString();
     this.docs.write(INDEX, index);
     return { kept };
+  }
+
+  /** The server has started with this version of the code. Every call keeps its own moment, so this list says which rules made it. */
+  started(/** @type {string} */ mark) {
+    const rows = this.code();
+    if (!mark || (rows[0] && rows[0].mark === mark)) return;
+    this.docs.write(CODE, { rows: [{ mark, at: new Date(this.now()).toISOString() }, ...rows].slice(0, 500) });
+  }
+
+  /** @returns {{ mark: string, at: string }[]} newest first */
+  code() {
+    return (this.docs.read(CODE, null) || { rows: [] }).rows;
+  }
+
+  /** The version of the code in force at a moment, or "" from before the list began. */
+  rulesAt(/** @type {number} */ t) {
+    const row = this.code().find((x) => Date.parse(x.at) <= t);
+    return row ? row.mark : "";
   }
 
   /** Was this session's learning copied? */

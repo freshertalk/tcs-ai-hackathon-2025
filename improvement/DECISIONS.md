@@ -47,4 +47,6 @@
 25. **Models are copied, not rolled back.** The last five versions are kept from now on. Going back by itself waits until there is a record of what a
     normal evening's change looks like.
 26. **A call that can never be scored is set aside** a fortnight after its horizon and counts neither way.
-27. **The database driver's upgrade goes out on its own,** after the server's MongoDB version has been read, and the nightly vulnerability check with it.
+27. **The database driver went from 6.22.0 to 7.10.1 on its own,** after the live server's versions were read (MongoDB 8.0, Node 22.14) and the store was run
+    against a real MongoDB 8.0: write, read back, remove, the chats, a wrong password, and a write made while the database was down. Version
+    8.0.0 of the driver is newer and can wait.

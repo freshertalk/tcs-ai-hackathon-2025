@@ -670,6 +670,10 @@ class SocialService extends EventEmitter {
       const root = it.dup || it.id;
       const join = new Set(same);
       this._keep(this._all().filter((x) => x.id === id || join.has(x.id) || (x.dup && join.has(x.dup))).map((x) => (x.id === id ? { ...x, more } : { ...x, dup: root })));
+      // also beside the saved copies: a headline that has left the feed was asked, and paid for, again at each press (2 Jan 2027)
+      const marks = /** @type {Record<string, any>} */ (this.docs.read(MARKS, {}) || {});
+      const who = Object.keys(marks).filter((k) => (marks[k].saved || []).some((/** @type {ReadItem} */ x) => x.id === id));
+      if (who.length) this.docs.write(MARKS, { ...marks, ...Object.fromEntries(who.map((k) => [k, { ...marks[k], saved: marks[k].saved.map((/** @type {ReadItem} */ x) => (x.id === id ? { ...x, more } : x)) }])) });
       return more;
     })().finally(() => this._explaining.delete(id));
     this._explaining.set(id, job);

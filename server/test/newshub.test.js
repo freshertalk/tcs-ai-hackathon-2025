@@ -318,6 +318,21 @@ test("the AI adds to one headline only when asked, once, and may join stories th
   await assert.rejects(boot().social.explain(ril.id), /no longer/);
 });
 
+test("a saved headline that has left the feed is explained, and paid for, once", async () => {
+  let asked = 0;
+  const ai = { social: { ready: () => true, explain: async () => ((asked += 1), { summary: "s", translation: "अ", sentiment: "neutral", impact: "low", why: "w", same: [], model: "M" }) } };
+  const { social } = boot({ ai });
+  social.startHub();
+  await social.poll();
+  const ril = find(social.feed({ limit: 200 }), /Reliance Industries offloads/);
+  social.setMarks("asha@example.test", { save: ril.id });
+  social._items = social._all().filter((/** @type {any} */ x) => x.id !== ril.id);
+  await social.explain(ril.id);
+  await social.explain(ril.id);
+  assert.equal(asked, 1);
+  assert.equal(social.marks("asha@example.test").saved[0].more.summary, "s");
+});
+
 test("with no AI at all everything but those two lines works", async () => {
   const { social } = boot();
   social.startHub();

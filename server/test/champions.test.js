@@ -30,3 +30,19 @@ test("each changed model is copied once, the last five are kept, and the copy is
   assert.equal(c.behind("2027-01-05"), true);
   assert.deepEqual(docs.read(doc, null), { W: [7], to: "2026-12-07" }, "the learner's own record is left alone");
 });
+
+test("which version of the code made a call: written at a start with a new version, and read by the call's own moment", () => {
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-code-")));
+  let now = Date.parse("2027-01-04T03:00:00Z");
+  const c = new Champions({ docs, now: () => now });
+  c.started("aaaaaaaaaa");
+  now += 3600000;
+  c.started("aaaaaaaaaa"); // a restart of the same code
+  c.started(""); // a folder without git
+  now += 3600000;
+  c.started("bbbbbbbbbb");
+  assert.deepEqual(c.code().map((x) => x.mark), ["bbbbbbbbbb", "aaaaaaaaaa"]);
+  assert.equal(c.rulesAt(now - 1), "aaaaaaaaaa");
+  assert.equal(c.rulesAt(now), "bbbbbbbbbb");
+  assert.equal(c.rulesAt(Date.parse("2027-01-04T02:00:00Z")), "");
+});

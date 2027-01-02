@@ -35,6 +35,18 @@ jobs:
       - run: npm test
         working-directory: server
 
+  audit: # known vulnerabilities in what runs on the server (the pages' build tools never reach it: listed, not judged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: server
+      - run: npm audit --omit=dev --audit-level=critical || true
+
   types: # TypeScript's strict rules over the plain JavaScript of server/ (docs/architecture/65); nothing is built from it
     runs-on: ubuntu-latest
     timeout-minutes: 10

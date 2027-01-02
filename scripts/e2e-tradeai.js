@@ -191,8 +191,11 @@ async function visit({ browser, day, jar, size: [name, width, height], theme }) 
   day.setTime("17:30");
   await p.reload({ waitUntil: "domcontentloaded" });
   await p.waitForSelector(".tai-comp textarea");
+  // the chat in the address opens again first: counted before it is back, its old answers were taken for the new one
+  check(await p.waitForSelector(".tai-msg--ai", { timeout: 8000 }).then(() => true, () => false), `${tag}: the chat did not come back after a reload`);
   const closed = await ask("Is the market open?");
-  check(/clos/i.test((await closed.innerText()) || ""), `${tag}: a closed market is not said`);
+  const said = (await closed.innerText()) || "";
+  check(/clos/i.test(said), `${tag}: a closed market is not said: ${said.replace(/\s+/g, " ").slice(0, 120)}`);
   await layout("market closed");
   await snap("closed");
   await ctx.close();
