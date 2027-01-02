@@ -28,7 +28,6 @@ import Shell from "./Shell";
 import TipLayer from "./help/TipLayer";
 import { DialogProvider } from "./dialog/DialogProvider";
 import { PrefsProvider } from "./prefs";
-import { TempleProvider } from "./temple/Temple";
 
 
 import Login from "./Login";
@@ -292,8 +291,6 @@ export default function AdminApp() {
         {/* your preferences (/vdesk → Customize): the look, the workspaces, the Desk's start — read once signed in */}
         <PrefsProvider enabled={Boolean(value.user)}>
         <DialogProvider>
-        {/* the Mandir: devotional audio on every private page, once signed in */}
-        <TempleProvider>
         {/* what an automatic feature would like the AI for: a popup for the superadmin, "Allow once" or "Not now" */}
         {value.user && value.user.role === "superadmin" && <AiAsks />}
         {/* the Exit Guard (5 Dec 2026): a position in profit has turned — a live popup on every private page proposes closing
@@ -343,7 +340,6 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/academy`} element={<Gate><OnDemand><Academy /></OnDemand></Gate>} />
           <Route path="*" element={<Navigate to={ADMIN_BASE} replace />} />
         </Routes>
-        </TempleProvider>
         </DialogProvider>
         </PrefsProvider>
       </AuthContext.Provider>

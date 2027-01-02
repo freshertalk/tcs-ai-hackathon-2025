@@ -217,8 +217,8 @@
     margin-left: auto;
   }
 }
-/* a phone's terminal bar holds the logo and name, the search, the live dot, the trading switch, the bells, the Mandir and
-   the photo: measured at 390 px it ran 30 px over, so on narrow phones everything sits a little closer */
+/* a phone's terminal bar holds the logo and name, the search, the live dot, the trading switch, the bells and the
+   photo: measured at 390 px it ran 30 px over, so on narrow phones everything sits a little closer */
 @media (max-width: 420px) {
   .adm .tm--bnav .tm-top {
     column-gap: 6px;

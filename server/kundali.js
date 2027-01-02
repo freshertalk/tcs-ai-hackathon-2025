@@ -7,7 +7,7 @@
 //                  visitor's browser downloads: it lives in the record store (and so in the daily backup), it is put
 //                  there by a superadmin (the page's "import"), and it leaves only through a superadmin's session.
 //   THE PAPERS     The documents the reading comes from — the horoscope's PDF, a scan of a handwritten one: kept as
-//                  files beside the temple's media, shown on the page and downloadable, to superadmins only. A file is
+//                  files in server/data/media, shown on the page and downloadable, to superadmins only. A file is
 //                  checked by its first bytes (a PDF, a JPEG, a PNG or a WEBP), never by the name it arrives with.
 //
 //   OTHERS         Kundalis made on the page from a birth's details, with a reading by the AI the owner picks

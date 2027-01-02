@@ -552,7 +552,7 @@ const ENTRIES = [
   [["Entry", "Stop", "Targets", "Reward : risk"], "The plan for this direction, taken from the stock's own levels.", ".dir"],
   [["Time zone converter"], "Pick a date and time in one zone and see it in another. Every zone in the world, with daylight saving."],
 
-  /* ---- AI Engine, Mandir, new tools */
+  /* ---- AI Engine, new tools */
   [["AI Engine"], "Everything about the AI: every feature, rule and condition — and, for the superadmin, the AI brains, the real instructions and the skills file. Word download."],
   [["Brains", "+ Add a brain"], "Standing instructions for the AI. From the next request on, every AI feature a brain belongs to follows it. The default AI model writes and places each one; only the superadmin sees them."],
   [["Real instructions"], "Word for word, what each AI feature sends the AI now — its own instructions, then the brains added to it."],
@@ -604,10 +604,6 @@ const ENTRIES = [
   [["Keep at least"], "Once the day has been up 1% of your margin, at least half of the day's best should be kept. Falling below it raises a reminder to book and stop.", ".dg"],
   [["Of the target"], "Today's P&L as a share of the daily target. At 80% a reminder says to trail the stops and add nothing new.", ".dg"],
   [["Today"], "Today's P&L on all positions, open and closed, as Zerodha reports it (before charges).", ".dg"],
-
-  /* ---- the Mandir's list */
-  [["The list"], "Every uploaded bhajan, in the order they play. Tap one to play it. With Auto ON they play one after another and start again after the last; with Auto OFF the one playing repeats.", ".mdr"],
-  [["Show video", "Hide video"], "Show the picture of the video playing, here in the card only. Without it, a video plays as sound in the background like the rest.", ".mdr"],
 
   /* ---- world markets and the NSE forecast */
   [["What the cues say"], "Every overseas and Indian cue, with which way it points and why: GIFT Nifty, the US, Asia, Europe, the rupee, crude, both VIXes, FII flows, the Nifty option chain and the world-news mood.", ".gm"],

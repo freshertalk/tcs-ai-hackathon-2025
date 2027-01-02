@@ -74,15 +74,15 @@ export default function WhatsAppCard() {
       </header>
 
       <div className="wa__switches">
-        <label className="mdr-check">
+        <label className="set-check">
           <input type="checkbox" checked={st.enabled} disabled={Boolean(busy) || !st.configured} onChange={(e) => run("en", () => api("/api/admin/whatsapp", { method: "PUT", body: { enabled: e.target.checked } }), e.target.checked ? "WhatsApp Trading is on." : "WhatsApp Trading is off.")} /> <b>WhatsApp service on</b>
         </label>
         <ControlsLink on={Boolean(st.allowTrading)} label="Orders from WhatsApp" />
       </div>
-      <p className="mdr-dim">
+      <p className="set-dim">
         {st.configured ? `Owner ${st.owner} · ${st.windowOpen ? "chat window open (24 h)" : "chat window closed — send HI to the bot to open it for 24 hours"}${st.lastSent ? ` · last sent ${new Date(st.lastSent).toLocaleString("en-IN")}` : ""}${st.lastReceived ? ` · last command ${new Date(st.lastReceived).toLocaleString("en-IN")}` : ""}${st.lockedUntil ? " · trading locked after wrong PINs" : ""}` : "Fill in the fields below to set it up."}
       </p>
-      {st.lastError && <p className="mdr__err">Last problem: {st.lastError}</p>}
+      {st.lastError && <p className="set-err">Last problem: {st.lastError}</p>}
 
       <details className="ntf__how">
         <summary>How to set it up (the official WhatsApp Cloud API, about 15 minutes)</summary>
@@ -98,44 +98,44 @@ export default function WhatsAppCard() {
       </details>
 
       <div className="ntf__grid">
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Phone number ID</span>
           <input value={f.phoneNumberId} onChange={set("phoneNumberId")} inputMode="numeric" placeholder="e.g. 123456789012345" />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Access token {st.tokenHint && <small>(saved: {st.tokenHint})</small>}</span>
           <input type="password" autoComplete="off" value={f.token} onChange={set("token")} placeholder={st.tokenHint ? "•••• (saved — blank keeps it)" : "EAAG…"} />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>App secret {st.appSecretSet && <small>(saved)</small>}</span>
           <input type="password" autoComplete="off" value={f.appSecret} onChange={set("appSecret")} placeholder={st.appSecretSet ? "•••• (saved)" : "hex code"} />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Verify token {st.verifyTokenSet && <small>(saved)</small>}</span>
           <input type="password" autoComplete="off" value={f.verifyToken} onChange={set("verifyToken")} placeholder={st.verifyTokenSet ? "•••• (saved)" : "any phrase you choose"} />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Your WhatsApp number {st.owner && <small>(saved: {st.owner})</small>}</span>
           <input value={f.owner} onChange={set("owner")} inputMode="tel" placeholder="919876543210" />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Trading PIN {st.pinSet && <small>(set — blank keeps it)</small>}</span>
           <input type="password" autoComplete="off" inputMode="numeric" value={f.pin} onChange={set("pin")} placeholder="4–8 digits" />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Update every (minutes)</span>
           <input type="number" min="10" max="120" value={f.every} onChange={set("every")} />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Template name (optional)</span>
           <input value={f.template} onChange={set("template")} placeholder="e.g. drishtiai_update" />
         </label>
       </div>
-      <p className="mdr-dim">
+      <p className="set-dim">
         Webhook URL for Meta: <code>{hook}</code>
       </p>
       <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
-      <span className="mdr-actions">
+      <span className="set-actions">
         <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => save()}>
           {busy === "save" ? "Saving…" : "Save"}
         </button>
@@ -177,7 +177,7 @@ export default function WhatsAppCard() {
             </div>
           ))}
         </dl>
-        <p className="mdr-dim">Anything that moves money is never done on the first message: the reply states it and asks for YES, a 6-digit code and your PIN within 2 minutes. Three wrong PINs lock WhatsApp trading for 30 minutes. Orders still pass the trading switch, your limits, the risk guard and the duplicate guard, and are audited as “whatsapp”.</p>
+        <p className="set-dim">Anything that moves money is never done on the first message: the reply states it and asks for YES, a 6-digit code and your PIN within 2 minutes. Three wrong PINs lock WhatsApp trading for 30 minutes. Orders still pass the trading switch, your limits, the risk guard and the duplicate guard, and are audited as “whatsapp”.</p>
       </details>
     </section>
   );

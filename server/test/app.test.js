@@ -544,7 +544,7 @@ test("site health: every part is checked, the page never breaks, and only signed
   const r = await s.request("GET", "/api/admin/health", /** @type {any} */ ({ cookie: boss }));
   assert.equal(r.status, 200, r.text);
   const ids = r.json.checks.map((/** @type {{ id: any; }} */ c) => c.id);
-  for (const id of ["server", "database", "https", "signin", "zerodha", "stream", "universe", "alerts", "ai", "chain", "brains", "research", "trading", "analysis", "paper", "telegram", "whatsapp", "mandir"]) assert.ok(ids.includes(id), `checks ${id}`);
+  for (const id of ["server", "database", "https", "signin", "zerodha", "stream", "universe", "alerts", "ai", "chain", "brains", "research", "trading", "analysis", "paper", "telegram", "whatsapp"]) assert.ok(ids.includes(id), `checks ${id}`);
   assert.ok(r.json.checks.every((/** @type {{ status: string; detail: any; }} */ c) => ["ok", "warn", "error", "off"].includes(c.status) && c.detail), JSON.stringify(r.json.checks.filter((/** @type {{ detail: any; }} */ c) => !c.detail)));
   assert.equal(r.json.checks.find((/** @type {{ id: string; }} */ c) => c.id === "database").status, "ok");
   assert.equal(r.json.checks.find((/** @type {{ id: string; }} */ c) => c.id === "signin").status, "ok");
@@ -553,7 +553,6 @@ test("site health: every part is checked, the page never breaks, and only signed
   assert.equal(chain.status, "off", "no AI key saved");
   assert.match(chain.detail, /Anthropic · Claude Sonnet 5\.5/, "the default model is named");
   assert.ok(!r.json.checks.some((/** @type {{ title: any; detail: any; }} */ c) => /NVIDIA/i.test(`${c.title || ""} ${c.detail}`)), "nothing about the removed free models");
-  assert.equal(r.json.checks.find((/** @type {{ id: string; }} */ c) => c.id === "mandir").status, "warn", "only a YouTube link: no background audio until a file is uploaded");
   assert.ok(["ok", "warn", "error"].includes(r.json.overall));
 });
 

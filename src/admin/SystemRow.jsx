@@ -1,4 +1,4 @@
-// The system cards of /vdesk — Site health, Automation, Data & backups, WhatsApp Trading, Alerts on your phone (Telegram) and the Mandir — as one
+// The system cards of /vdesk — Site health, Automation, Data & backups, WhatsApp Trading and Alerts on your phone (Telegram) — as one
 // row of compact tiles. Each tile shows the live state in a glance; pressing one opens the full card (the same card as
 // before, with all its settings) in a panel under the row, one at a time. Nothing was removed: the row is only a more
 // compact front for the cards.
@@ -11,7 +11,7 @@ import MaintenanceCard from "./MaintenanceCard";
 import RealtimeCard from "./RealtimeCard"; // 6 Dec 2026: the real-time rebuild's numbers and switches
 import WhatsAppCard from "./WhatsAppCard";
 import NotifyCard from "./NotifyCard";
-import TempleCard from "./temple/TempleCard";
+import "./settings-cards.css";
 import AutomationCard from "./AutomationCard";
 import DataCard from "./DataCard";
 
@@ -19,7 +19,6 @@ const ICON = {
   health: "M3 12h4l2-6 4 12 2-6h6",
   whatsapp: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
   telegram: "M21 3L3 11l7 3 3 7zM10 14l11-11",
-  mandir: "M12 3l8 5H4zM6 8v10M18 8v10M4 21h16M10 21v-5h4v5",
   data: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
   auto: "M12 3v3M12 18v3M4.6 6.6l2.1 2.1M17.3 15.3l2.1 2.1M3 12h3M18 12h3M4.6 17.4l2.1-2.1M17.3 8.7l2.1-2.1M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 };
@@ -63,7 +62,6 @@ export default function SystemRow({ isSuper }) {
     const put = (k) => (v) => alive && setD((x) => ({ ...x, [k]: v }));
     const load = () => {
       api("/api/admin/health").then(put("health")).catch(() => {});
-      api("/api/admin/temple").then(put("temple")).catch(() => {});
       api("/api/admin/automation").then(put("auto")).catch(() => {});
       api("/api/admin/recorder").then(put("rec")).catch(() => {});
       if (isSuper) {
@@ -108,16 +106,6 @@ export default function SystemRow({ isSuper }) {
         ? { tone: "warn", value: "Connected", sub: `last message failed: ${String(tg.lastError).slice(0, 60)}` }
         : { tone: "ok", value: "Connected", sub: `${mail ? (mail.lastError ? "last e-mail failed; it is tried again" : `and by e-mail, next ${mail.next}`) : "price alerts · risk guard · day report"}${tg.lastSent ? ` · last ${ago(tg.lastSent)}` : ""}` };
 
-  const t = d.temple && d.temple.source ? d.temple : null;
-  const files = t && Array.isArray(t.library) ? t.library.length : 0;
-  const mandir = !t
-    ? { tone: "off", value: "…", sub: "Shri Hanuman Chalisa audio" }
-    : t.missing
-      ? { tone: "warn", value: "A file is missing", sub: "upload it again" }
-      : t.source.kind === "youtube"
-        ? { tone: "warn", value: "Link only", sub: "YouTube cannot play in the background" }
-        : { tone: "ok", value: t.source.kind === "library" ? `${files} file${files === 1 ? "" : "s"}` : "Audio link", sub: `volume ${Math.round((t.volume || 0) * 100)}%${t.autoplay ? " · starts by itself" : ""}` };
-
   const au = d.auto && Array.isArray(d.auto.duties) ? d.auto : null;
   const auOn = au ? au.systems.filter((x) => ["on", "learning", "standing-by", "click-only"].includes(x.state)).length : 0;
   const auBehind = au ? au.duties.filter((x) => x.state !== "ok") : [];
@@ -148,16 +136,15 @@ export default function SystemRow({ isSuper }) {
 
   const toggle = (id) => setOpen((o) => (o === id ? "" : id));
   // Site health carries the maintenance switches for superadmins (phase 6): one door for settings and diagnostics
-  const panels = { health: isSuper ? <><HealthCard /><RealtimeCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
+  const panels = { health: isSuper ? <><HealthCard /><RealtimeCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard /> };
   return (
     <div className="hm-sys">
-      <ul className="hm-sys__row" data-n={isSuper ? 6 : 4} aria-label="System cards">
+      <ul className="hm-sys__row" data-n={isSuper ? 5 : 3} aria-label="System cards">
         <Tile id="health" icon="health" title="Site health" {...health} open={open === "health"} onToggle={() => toggle("health")} />
         <Tile id="auto" icon="auto" title="Automation" {...auto} open={open === "auto"} onToggle={() => toggle("auto")} />
         <Tile id="data" icon="data" title={"Data & backups"} {...data} open={open === "data"} onToggle={() => toggle("data")} />
         {isSuper && <Tile id="wa" icon="whatsapp" title="WhatsApp Trading" {...whatsapp} open={open === "wa"} onToggle={() => toggle("wa")} />}
         {isSuper && <Tile id="tg" icon="telegram" title="Alerts on your phone" {...telegram} open={open === "tg"} onToggle={() => toggle("tg")} />}
-        <Tile id="mandir" icon="mandir" title="मंदिर · Mandir" {...mandir} open={open === "mandir"} onToggle={() => toggle("mandir")} />
       </ul>
       {open && (
         <div className="hm-sys__panel" id={`hm-sys-${open}`} role="region" aria-label="The full card">

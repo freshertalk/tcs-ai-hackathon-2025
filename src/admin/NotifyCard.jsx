@@ -83,31 +83,31 @@ export default function NotifyCard() {
         </ol>
       </details>
       <div className="ntf__grid">
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Bot token {st.tokenHint && <small>(saved: {st.tokenHint} — leave blank to keep it)</small>}</span>
           <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={st.tokenHint ? "•••••••• (saved)" : "123456789:AA…"} />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Chat id</span>
           <input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="e.g. 123456789" inputMode="numeric" />
         </label>
-        <label className="mdr-field">
+        <label className="set-field">
           <span>Your name in every message</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="From your sign-in" maxLength={40} />
         </label>
       </div>
       <div className="ntf__kinds" role="group" aria-label="Which messages">
         {KIND_TEXT.map(([k, label]) => (
-          <label key={k} className="mdr-check">
+          <label key={k} className="set-check">
             <input type="checkbox" checked={kinds[k] !== false} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} /> {label}
             {k === "calls" && !st.callsProven ? " (these calls are not proven after costs)" : ""}
           </label>
         ))}
       </div>
-      {st.lastError && <p className="mdr__err">Last attempt failed: {st.lastError}</p>}
-      {st.lastSent && <p className="mdr-dim">Last message sent {new Date(st.lastSent).toLocaleString("en-IN")}.</p>}
+      {st.lastError && <p className="set-err">Last attempt failed: {st.lastError}</p>}
+      {st.lastSent && <p className="set-dim">Last message sent {new Date(st.lastSent).toLocaleString("en-IN")}.</p>}
       <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
-      <span className="mdr-actions">
+      <span className="set-actions">
         <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => run("save", () => api("/api/admin/notify", { method: "PUT", body: { token, chatId: chat, kinds: changed, ...(name.trim() !== (st.name || "") ? { name } : {}) } }), "Saved.")}>
           {busy === "save" ? "Saving…" : "Save"}
         </button>
@@ -122,24 +122,24 @@ export default function NotifyCard() {
       </span>
       {mail && (
         <div className="ntf__kinds" role="group" aria-label="E-mail updates">
-          <label className="mdr-check">
+          <label className="set-check">
             <input type="checkbox" checked={mail.on} disabled={Boolean(busy)} onChange={(e) => run("mail", () => api("/api/admin/notify", { method: "PUT", body: { mail: { on: e.target.checked } } }), "Saved.")} /> <span><b>E-mail updates</b>: everything above in one e-mail, with the market, your positions, news and NSE filings. Every hour from 8 AM to 4 PM, at 7:30 PM, and at once when something is urgent</span>
           </label>
-          <p className={mail.lastError ? "mdr__err" : "mdr-dim"}>
+          <p className={mail.lastError ? "set-err" : "set-dim"}>
             {!mail.ready
               ? "No e-mail goes out yet: fill in the mail server under Email & sign-in."
               : mail.lastError
                 ? `The last e-mail was not taken: ${mail.lastError} It is tried again at ${at(mail.tryAgain)}, with all ${mail.waiting} waiting messages in it.`
                 : `${mail.lastSent ? `Last sent ${at(mail.lastSent)}.` : "None sent yet."} ${mail.on ? `Next: ${mail.next}.` : "Switched off."}`}
           </p>
-          <span className="mdr-actions">
+          <span className="set-actions">
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy) || !mail.ready} onClick={() => run("now", () => api("/api/admin/notify/test", { method: "POST", body: { channel: "email" } }), "Sent. Look in your inbox.")}>
               {busy === "now" ? "Sending…" : "E-mail me now"}
             </button>
           </span>
         </div>
       )}
-      <p className="mdr-dim">Telegram receives only the text of each message. Nothing here can trade.</p>
+      <p className="set-dim">Telegram receives only the text of each message. Nothing here can trade.</p>
     </section>
   );
 }

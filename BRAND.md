@@ -2,7 +2,7 @@
 
 The whole system built in this repository — the private area at `/me`, the trading terminal (Stock
 Report), the AI Engine and its brains, TradeAI, Social Media, the Journal and its analytics, WhatsApp
-Trading, Telegram alerts, the Mandir, the Document — is called **DrishtiAI**.
+Trading, Telegram alerts, the Document — is called **DrishtiAI**.
 
 | What | How it is written |
 |---|---|
@@ -27,7 +27,7 @@ Where the name comes from in code — change it there, and only there:
   3:45 PM report).
 
 Feature names stay as they are: **TradeAI** (the chat), **Social Media**, **AI Engine**, **AI brains**, **Stock Report**
-(the trading terminal), **Trade Analysis**, **Journal**, **WhatsApp Trading**, **Mandir**.
+(the trading terminal), **Trade Analysis**, **Journal**, **WhatsApp Trading**.
 
 The public website at `/` (vinaytiwari.org) is the owner's personal site and keeps its own name, photo and icons.
 
@@ -60,7 +60,7 @@ page on 15 November 2026. Rules that keep it so:
   `.adm {}` in `src/admin/stock/analyzer/analyzer.css`; dark ones in `.adm[data-desk="dark"]`.
 - Text on a filled accent uses `--on-accent` (white on the light theme's Zerodha blue, near-black on the dark
   theme's light blue). Never hard-code white text on `--accent`.
-- Gold (Mandir) is `#8a6100` / `#7a5600` on light and `#d9a93a` / `#e8b84a` on dark.
+- Gold is `#8a6100` / `#7a5600` on light and `#d9a93a` / `#e8b84a` on dark.
 - Numbers drawn on a coloured cell (calendar days, heatmap values) sit on a small surface-coloured
   pill so they read whatever the cell's colour.
 - `.adm a { color: inherit }` beats a single class: a link styled as a button needs a `.adm …`

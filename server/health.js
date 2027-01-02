@@ -449,16 +449,6 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     });
   }
 
-  /* ---------------------------------------------------------------- the Mandir */
-  await check("mandir", "Mandir", "Shri Hanuman Chalisa audio", () => {
-    const s = ctx.temple.settings();
-    if (s.missing) return { status: "warn", detail: "An uploaded file is missing from this server and was left out of the list.", hint: "Upload it again in the Mandir card." };
-    if (s.source.kind === "youtube") return { status: "warn", detail: "Only a YouTube link is set: it cannot play as background audio.", hint: "Add audio or video files in the Mandir card." };
-    const n = (s.library || []).length;
-    const what = s.source.kind === "library" ? `${n} uploaded file${n === 1 ? "" : "s"}${n > 1 ? (s.auto ? " · Auto: one after another" : " · Auto off: one repeats") : ""}` : `${s.source.label} · audio link`;
-    return { status: "ok", detail: `${what} · volume ${Math.round(s.volume * 100)}%${s.autoplay ? " · starts by itself" : ""}.` };
-  });
-
   /** @type {Record<string, number>} */ const rank = { error: 3, warn: 2, ok: 1, off: 0 };
   const worst = out.reduce((/** @type {string} */ w, /** @type {HealthCheck} */ c) => (rank[c.status] > rank[w] ? c.status : w), "ok");
   return {
@@ -494,14 +484,13 @@ module.exports = { buildHealth, ago };
 /** @typedef {InstanceType<typeof import("./robot/service").PaperRobot>} PaperRobot */
 /** @typedef {InstanceType<typeof import("./setup").TradeSetup>} TradeSetup */
 /** @typedef {InstanceType<typeof import("./supervisor").Supervisor>} Supervisor */
-/** @typedef {InstanceType<typeof import("./temple").Temple>} Temple */
 /** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
 /** @typedef {InstanceType<typeof import("./vault").Vault>} Vault */
 /** @typedef {InstanceType<typeof import("./whatsapp").WhatsAppService>} WhatsAppService */
 /** @typedef {import("./types/records").Stored} ReadEveningRow */
 /** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
 /** @typedef {import("./market/indexlist").StatusOut} StatusOut */
-/** @typedef {{ riskGuardian?: { pulse: () => { mode: string, sends: boolean, market: boolean, lookedAt: number | null, standby: boolean, bare: number, refused: { at: number, code: string } | null } } | null, scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ riskGuardian?: { pulse: () => { mode: string, sends: boolean, market: boolean, lookedAt: number | null, standby: boolean, bare: number, refused: { at: number, code: string } | null } } | null, scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
 /** @typedef {{ status: string, detail: string, hint?: string }} Verdict */

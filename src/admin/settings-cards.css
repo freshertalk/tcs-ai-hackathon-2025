@@ -1,0 +1,261 @@
+/* the cards under Settings & system: Site health, WhatsApp Trading, Alerts on your phone */
+.set-err {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--down);
+}
+.set-dim {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+.set-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--t-small);
+}
+.set-field input[type="text"],
+.set-field input:not([type]),
+.set-field input[inputmode] {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-4);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}
+.set-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--t-small);
+}
+.set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------- Telegram card (NotifyCard.jsx) */
+.ntf {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+}
+.ntf__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+.ntf__head h3 {
+  margin: 0;
+  font-size: var(--t-title);
+}
+.ntf__head p {
+  margin: 4px 0 0;
+  max-width: 80ch;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  line-height: 1.5;
+  text-align: justify;
+}
+.ntf__chip {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--rd-full);
+  border: 1px solid var(--line);
+  font-size: var(--t-tag);
+  color: var(--ink-3);
+}
+.ntf__chip.is-on {
+  border-color: #2ebd85;
+  color: #2ebd85;
+}
+.ntf__how summary {
+  cursor: pointer;
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+.ntf__how ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.ntf__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.ntf__grid input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-4);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}
+.ntf__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* ---------------------------------------------------------------- WhatsApp card (WhatsAppCard.jsx) */
+.wa {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, #25d366 35%, var(--line));
+  border-radius: var(--rd-6);
+  background: var(--surface);
+}
+.wa__switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.wa__preview {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--rd-5);
+  background: color-mix(in srgb, #25d366 8%, var(--surface-2));
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: var(--t-small);
+  line-height: 1.5;
+  max-height: 420px;
+  overflow: auto;
+}
+.wa__cmds {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+.wa__cmds > div {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 8px;
+  font-size: var(--t-small);
+}
+.wa__cmds dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+@media (max-width: 640px) {
+  .wa__cmds > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- Site health (HealthCard.jsx) */
+.hlth {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--up, #2ebd85);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+}
+.hlth.is-warn {
+  border-left-color: var(--warn, #e0a030);
+}
+.hlth.is-error {
+  border-left-color: var(--down, #e5484d);
+}
+.hlth__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: flex-start;
+}
+.hlth__head h3 {
+  margin: 0;
+  font-size: var(--t-title);
+}
+.hlth__head p {
+  margin: 2px 0 0;
+  font-size: var(--t-small);
+  color: var(--ink-3);
+}
+.hlth__tools {
+  display: flex;
+  gap: 6px;
+}
+.hlth__fine {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.hlth__group h4 {
+  margin: 6px 0 4px;
+  font-size: var(--t-tag);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.hlth__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hlth__row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 7px 10px;
+  border-radius: var(--rd-4);
+  background: var(--surface-2);
+}
+.hlth__dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: var(--t-small);
+  font-weight: 800;
+  color: #fff;
+  background: var(--ink-3);
+}
+.hlth__row.is-ok .hlth__dot {
+  background: var(--up, #2ebd85);
+}
+.hlth__row.is-warn .hlth__dot {
+  background: var(--warn, #e0a030);
+  color: #1a0f03;
+}
+.hlth__row.is-error .hlth__dot {
+  background: var(--down, #e5484d);
+}
+.hlth__body {
+  display: grid;
+  gap: 1px;
+  font-size: var(--t-small);
+  min-width: 0;
+}
+.hlth__body span {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.hlth__body small {
+  color: var(--ink-3);
+}

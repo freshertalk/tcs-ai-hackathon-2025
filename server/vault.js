@@ -13,7 +13,7 @@
 //               it is done with the server stopped —  node server/restore.js <file>  (see that file).
 //
 // What a backup holds and does not: your settings and accounts are in it (secrets inside them stay encrypted, and the
-// two key files are NOT in it); caches that download again (candles, instrument lists) and the temple's audio are not.
+// two key files are NOT in it); caches that download again (candles, instrument lists) are not.
 // Owner only, every route. Nothing here reaches the broker or an AI model.
 
 const fs = require("fs");
@@ -814,7 +814,7 @@ class Vault {
         : null,
       restore: "A restore is done with the server stopped, from a terminal on it:  node server/restore.js data/backups/<file>   (add --dry-run to see what a file holds without changing anything).",
       holds:
-        "Everything in the database: every record, list and log, and every recorded session. Your settings and accounts are in it too — the secrets inside stay encrypted and the key files are not in the backup — so keep the file private. Caches that download again and the temple's audio are left out.",
+        "Everything in the database: every record, list and log, and every recorded session. Your settings and accounts are in it too — the secrets inside stay encrypted and the key files are not in the backup — so keep the file private. Caches that download again are left out.",
       error: this.lastError,
     };
   }
