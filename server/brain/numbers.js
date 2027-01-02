@@ -46,6 +46,12 @@ function numberAt(w, i, isUnit) {
   const DOZEN = /^(dozen|dozens|darjan|darzan|दर्जन)$/;
   if (DOZEN.test(t)) return { value: 12, used: 1, words: true };
   if (w[i + 1] && DOZEN.test(w[i + 1]) && (ONES[word(t)] || /^(half|aadha|aadhe|आधा|आधे)$/.test(t))) return { value: 12 * (ONES[word(t)] || 0.5), used: 2, words: true };
+  // "half a lakh", "aadha lakh", "आधा करोड़"
+  if (/^(half|aadha|aadhe|adha|आधा|आधे)$/.test(t)) {
+    const a = /^(a|an)$/.test(w[i + 1] || "") ? 1 : 0;
+    const s = SCALE[word(w[i + 1 + a] || "")];
+    if (s >= 1000 && (w[i + 1 + a] || "").length > 2) return { value: s / 2, used: 2 + a, words: true };
+  }
   let total = 0;
   let cur = 0;
   let used = 0;

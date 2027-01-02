@@ -11,7 +11,9 @@
 // Each request carries the person's own sign-in, so the permissions, limits and logs are those of the screens.
 
 const crypto = require("crypto");
-const { parse } = require("./parse");
+const { MORE, DO } = require("./more");
+const { settingOf, jobOf } = require("./settings");
+const { parse, items, tokens } = require("./parse");
 const stocks = require("./stocks");
 const W = require("./words");
 const { READS, switches, open, PENDING } = require("./reads");
@@ -43,7 +45,7 @@ const FIELDS = {
   usd: (v) => v >= 0 && v <= 100, tightness: (v) => ["tighter", "standard", "looser"].includes(v), targetPct: (v) => v > 0 && v <= 100, stopPct: (v) => v > 0 && v <= 100, dailyLoss: (v) => v >= 0 && v < 1e9, profitLock: (v) => v >= 0 && v < 1e9,
   maxOrders: (v) => Number.isInteger(v) && v >= 0 && v < 1e4, maxOpen: (v) => Number.isInteger(v) && v >= 0 && v < 1e3, maxQty: (v) => Number.isInteger(v) && v > 0 && v <= 1e7, maxValue: (v) => v > 0 && v <= 1e9, dir: (v) => ["above", "below", "up", "down"].includes(v),
   key: (v) => ["theme", "language", "voice", "quantity", "risk", "privacy"].includes(v), filter: (v) => /^[a-z_]{2,12}$/.test(String(v)), which: (v) => ["pending", "all"].includes(v), period: (v) => ["today", "yesterday", "week", "month", "all"].includes(v),
-  screen: (v) => /^[a-z]{2,12}$/.test(String(v)), q: (v) => typeof v === "string" && v.length <= 200, time: (v) => /^\d{2}:\d{2}$/.test(String(v)), ask: (v) => typeof v === "string" && v.length <= 300,
+  screen: (v) => /^[a-z]{2,12}$/.test(String(v)), q: (v) => typeof v === "string" && v.length <= 200, setting: (v) => Boolean(settingOf(v)), job: (v) => Boolean(jobOf(v)), time: (v) => /^\d{2}:\d{2}$/.test(String(v)), ask: (v) => typeof v === "string" && v.length <= 300,
 };
 const PREF = /** @type {Record<string, (v: any) => boolean>} */ ({ theme: (v) => v === "dark" || v === "light", language: (v) => ["en", "hi", "hinglish", "auto"].includes(v), voice: (v) => typeof v === "boolean", privacy: (v) => typeof v === "boolean", quantity: (v) => Number.isInteger(v), risk: (v) => typeof v === "number" });
 /** The input with only what is allowed in it, or null when something in it is wrong. */
@@ -53,6 +55,8 @@ function checked(/** @type {string} */ action, /** @type {Data} */ input) {
     if (v === undefined) continue;
     if (k === "value" && action === "pref.set") {
       if (!PREF[input.key] || !PREF[input.key](v)) return null;
+    } else if (k === "to" && action === "setting.set") {
+      if (!["boolean", "number", "string"].includes(typeof v) || String(v).length > 20) return null; // what the setting may hold is checked on its card
     } else if (!FIELDS[k] || !FIELDS[k](v)) return null;
     out[k] = v;
   }
@@ -60,6 +64,8 @@ function checked(/** @type {string} */ action, /** @type {Data} */ input) {
 }
 
 /** Every action TradeAI has: its name, what it does, who may use it, whether it changes something and how that is confirmed. */
+Object.assign(READS, MORE);
+Object.assign(CHANGES, DO);
 const REGISTRY = Object.freeze({
   ...Object.fromEntries(Object.entries(READS).map(([id, a]) => [id, { id, title: a.title, group: a.group, kind: "read", role: a.role || "admin", confirm: "none", say: a.say }])),
   ...Object.fromEntries(Object.entries(CHANGES).map(([id, a]) => [id, { id, title: a.title, group: a.group, kind: "change", role: a.role || "admin", confirm: "card", say: a.say }])),
@@ -181,6 +187,25 @@ class Brain {
     return { ...out, result: r, mem: { lang, talk: input.symbol || before.talk } };
   }
 
+  /** With the AI off, words nobody read and that name no stock get one short question back, never an answer to something else. */
+  unsure(/** @type {Who} */ who, /** @type {{ conv: string | null, text: string, history?: Data[] }} */ { conv, text, history = [] }) {
+    const r = parse(text, {}, this.index());
+    if (!r.open || r.rule === "concept" || items(tokens(text), this.index()).some((x) => x.list)) return null;
+    const before = this._before(conv, history);
+    const pref = this.prefs(who.email) || {};
+    const lang = pref.chat && pref.chat.language !== "auto" ? pref.chat.language : W.langOf(text, before.lang);
+    const { t } = this.say(lang, pref);
+    const opt = (/** @type {string} */ label, /** @type {string} */ say) => ({ label, say });
+    return {
+      reply: {
+        say: t("I did not understand this. With the AI off, I answer from DrishtiAI's own data. Which one is it?", "Ye samajh nahi aaya. AI OFF hone par main DrishtiAI ke apne data se jawab deta hoon. Inme se kya dekhna hai?", "यह समझ नहीं आया। AI बंद होने पर जवाब DrishtiAI के अपने डेटा से आते हैं। इनमें से क्या देखना है?"),
+        ask: { about: "what", options: [opt(t("Market now", "Market abhi", "बाज़ार अभी"), "How is the market?"), opt(t("My positions", "Meri positions", "मेरी पोज़िशन"), "Show my positions"), opt(t("What you can do", "Aap kya kar sakte hain", "आप क्या कर सकते हैं"), "What can you do?"), opt(t("Turn AI on", "AI ON karein", "AI चालू करें"), "Turn AI on")] },
+      },
+      result: r,
+      mem: { lang, talk: before.talk },
+    };
+  }
+
   /** What the chat was about: kept in memory, or read from its last answers after a restart. */
   _before(/** @type {string | null} */ conv, /** @type {Data[]} */ history) {
     const m = conv ? this.talks.get(conv) : undefined;
@@ -230,7 +255,7 @@ class Brain {
     const extra = r.unread && r.unread.length ? { unread: r.unread } : {};
     if (READS[id]) {
       if (READS[id].role === "trader" && who.role !== "superadmin" && !who.cookie) return null;
-      const d = await this.read(who, READS[id].reads(i));
+      const d = await this.read(who, READS[id].reads(i, this.now()));
       // the quotes of a list are read once the list is known
       if (id === "watchlist.show" && d[0].lists) {
         const a = d[0].lists.find((/** @type {Data} */ l) => l.id === d[0].active) || d[0].lists[0];
@@ -487,6 +512,7 @@ class Brain {
 
 /** @returns {Record<string, string>} */
 const DECLINE = (/** @type {Say} */ c) => ({
+  flows: c.t("DrishtiAI does not keep FII and DII figures, so I will not guess them. NSE publishes them after the close.", "DrishtiAI me FII aur DII ke aankde nahi hain, isliye andaza nahi dunga. NSE inhe close ke baad batata hai.", "DrishtiAI में FII और DII के आँकड़े नहीं हैं, इसलिए अंदाज़ा नहीं दिया जाएगा। NSE इन्हें बाज़ार बंद होने के बाद बताता है।"),
   delivery: c.t("DrishtiAI trades intraday (MIS) only. For delivery use the Kite app.", "DrishtiAI sirf intraday (MIS) trade karta hai. Delivery ke liye Kite app use karein.", "DrishtiAI सिर्फ़ इंट्राडे (MIS) ट्रेड करता है। डिलीवरी के लिए Kite ऐप इस्तेमाल करें।"),
   fno: c.t("Futures and options are not traded here: NSE shares, intraday only.", "Yahan futures aur options nahi hote: sirf NSE shares, intraday.", "यहाँ फ़्यूचर्स और ऑप्शंस नहीं होते: सिर्फ़ NSE शेयर, इंट्राडे।"),
   bse: c.t("Orders go to NSE only.", "Order sirf NSE par jaate hain.", "ऑर्डर सिर्फ़ NSE पर जाते हैं।"),

@@ -73,6 +73,12 @@ Lists and reports
 The chat itself
 - `chat.new` · `chat.search` `{q}` · `chat.export` · `prompt.save` (save this question) · `schedule.add` `{time:"HH:MM", ask}` (ask a question by itself at a time) · `schedule.list`
 
+More of the same kind (added 2 Jan 2027)
+- `autopilot.show` · `exitguard.show` · `automation.show` (what runs by itself) · `warning.list` (urgent notices) · `ai.asks` (AI requests waiting for a yes) ·
+  `calendar.events` (events of the coming days) · `paper.show` (practice trades and their record) · `stock.history` `{symbol}` (how it behaved over a year) ·
+  `expense.show` · `loan.show`
+- `setting.show` `{setting?}` and `setting.set` `{setting, to}`: every setting of `brain/settings.js`, by its name · `job.run` `{job}`: a job of the same file
+
 ## Rules both sides keep
 
 1. Never guess. `hdfc`, `tata`, `adani`, `bajaj`, `icici`, `mahindra`, `birla`, `jindal` alone fit several companies: ask `symbol`. `sbi` is `SBIN`, `reliance` is `RELIANCE`, `airtel`

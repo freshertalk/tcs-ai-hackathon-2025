@@ -29,7 +29,8 @@ const CHATS = {
     answer: (i, c, { link }) => {
       const l = link({ screen: i.screen, symbol: i.symbol }) || (PAGES[i.screen] ? { label: i.screen, href: PAGES[i.screen] } : null);
       if (!l) return { say: c.t("There is no such screen.", "Aisi koi screen nahi hai.", "ऐसी कोई स्क्रीन नहीं है।") };
-      return { say: c.t(`Opening ${l.label}.`, `${l.label} khol rahe hain.`, `${l.label} खोल रहे हैं।`), do: { open: l.href }, href: l.href, ...(i.symbol ? { symbol: i.symbol } : {}) };
+      const name = l.label.replace(/^(the|your) /i, "");
+      return { say: c.t(`Opening ${l.label}.`, `${name} khol rahe hain.`, `${name} खोल रहे हैं।`), do: { open: l.href }, href: l.href, ...(i.symbol ? { symbol: i.symbol } : {}) };
     },
   },
   "chat.new": { title: "New chat", group: "chat", say: ["New chat"], reads: () => [], answer: (_i, c) => ({ say: c.t("A new chat is open.", "Nayi chat khul gayi.", "नई चैट खुल गई।"), do: { chat: "new" } }) },

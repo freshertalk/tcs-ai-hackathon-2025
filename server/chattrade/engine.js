@@ -822,7 +822,7 @@ class ChatTrade {
       this._saveCard(res.card);
       cards.push(res.card);
     }
-    const said = [other ? other.text : "", ...notes].filter(Boolean).join(" ");
+    const said = [other ? other.text : "", ...(cards.length ? notes : [])].filter(Boolean).join(" ");
     const control = cards.length > 0 && cards.every((c) => c.kind === "control");
     const reply = this._say(chat, "assistant", said, {
       ...(cards.length ? { cards: cards.map((c) => c.id) } : {}),

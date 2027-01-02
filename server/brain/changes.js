@@ -55,7 +55,8 @@ const CHANGES = {
     },
     run: (i) => [{ method: "PUT", path: `trading/controls/${enc(i.id)}`, body: { on: i.on } }],
     done: (i, c, [r]) => {
-      if (i.id === "all" && r && Array.isArray(r.left) && r.left.length) return { say: c.t(`Still ON: ${r.left.map((/** @type {Data} */ x) => x.label || x).join(", ")}.`, `Ab bhi ON: ${r.left.map((/** @type {Data} */ x) => x.label || x).join(", ")}.`, `अब भी चालू: ${r.left.map((/** @type {Data} */ x) => x.label || x).join(", ")}।`) };
+      const left = (i.id === "all" && r && r.all && r.all.missed) || [];
+      if (left.length) return { say: c.t(`Still ON: ${left.map((/** @type {Data} */ x) => x.label).join(", ")}.`, `Ab bhi ON: ${left.map((/** @type {Data} */ x) => x.label).join(", ")}.`, `अब भी चालू: ${left.map((/** @type {Data} */ x) => x.label).join(", ")}।`) };
       return { say: i.id === "all" ? done(c, c.t("every switch is OFF", "saare switch OFF", "सभी स्विच बंद")) : done(c, `${NAMES[i.id] || i.id} ${on(i.on)}`), refresh: "controls" };
     },
   },

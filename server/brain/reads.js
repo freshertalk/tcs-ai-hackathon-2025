@@ -27,7 +27,7 @@ const sideWord = (/** @type {Say} */ c, /** @type {any} */ s) => (/^(long|up|buy
 const open = (/** @type {Data} */ list) => (Array.isArray(list) ? list : []).filter((/** @type {Data} */ p) => p.quantity && p.product === "MIS");
 const PENDING = /^(OPEN|TRIGGER PENDING|AMO REQ RECEIVED|VALIDATION PENDING|PUT ORDER REQ RECEIVED|OPEN PENDING|MODIFY PENDING|MODIFY VALIDATION PENDING)$/;
 
-/** @type {Record<string, { title: string, group: string, role?: string, reads: (i: Data) => string[], answer: (d: Data[], i: Data, c: Say) => Out, say: string[] }>} */
+/** @type {Record<string, { title: string, group: string, role?: string, reads: (i: Data, now?: number) => string[], answer: (d: Data[], i: Data, c: Say) => Out, say: string[] }>} */
 const READS = {
   /* ------------------------------------------------------------------------------------------------- the market */
   "market.status": {
