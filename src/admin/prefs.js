@@ -65,7 +65,7 @@ export function fillPrefs(p) {
 /** A change laid over the present set, part by part. */
 export function mergePrefs(cur, patch) {
   const p = patch || {};
-  return fillPrefs({ ...cur, ...p, nav: { ...cur.nav, ...(p.nav || {}) }, desk: { ...cur.desk, ...(p.desk || {}) }, home: { ...cur.home, ...(p.home || {}) } });
+  return fillPrefs({ ...cur, ...p, nav: { ...cur.nav, ...(p.nav || {}) }, desk: { ...cur.desk, ...(p.desk || {}) }, home: { ...cur.home, ...(p.home || {}) }, ...(p.chat ? { chat: { ...cur.chat, ...p.chat } } : {}) });
 }
 
 /**

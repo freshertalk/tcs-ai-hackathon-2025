@@ -300,8 +300,13 @@ class TradeAI {
   async get(/** @type {string} */ id, /** @type {string} */ owner) {
     const c = await this.chats.need(id, owner);
     const running = [...this.jobs.values()].find((j) => j.conv === c.id && !j.finishedAt);
-    // the pages get the names of the attached files, not their text
-    const messages = (c.messages || []).map((/** @type {ReadMessage} */ m) => (m.files ? { ...m, files: m.files.map((/** @type {{ text: string }} */ { text, ...f }) => f) } : m));
+    // the pages get the names of the attached files, not their text, and how long a waiting card still has (the device's clock may be wrong)
+    const messages = (c.messages || []).map((/** @type {ReadMessage} */ m) => {
+      const r = /** @type {any} */ (m).reply;
+      const card = r && r.brain && r.brain.confirm;
+      const out = card && card.status === "waiting" ? { ...m, reply: { ...r, brain: { ...r.brain, confirm: { ...card, left: Math.max(0, Date.parse(card.until) - this.ai.now()) } } } } : m;
+      return m.files ? { ...out, files: m.files.map((/** @type {{ text: string }} */ { text, ...f }) => f) } : out;
+    });
     return { ...c, messages, job: running ? running.id : null };
   }
   /* ------------------------------------------------ one chat for the analyst and the order desk (11 Dec 2026) */
@@ -377,6 +382,10 @@ class TradeAI {
     Object.assign(m.reply.brain.confirm, patch);
     await this.chats.put(c);
     return true;
+  }
+  /** Whether these words, naming no stock, have an answer from the desk's own data here (a briefing, a watchlist scan…): no model is needed. */
+  atOnce(/** @type {string} */ q) {
+    return classify(LINGO.gloss(q).slice(0, MAX_Q) || q).tier === "instant";
   }
   /** Out of the list without being deleted, or back in it. */
   async archive(/** @type {string} */ id, /** @type {string} */ owner, /** @type {unknown} */ on) {

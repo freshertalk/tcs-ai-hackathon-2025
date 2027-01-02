@@ -73,3 +73,8 @@ jobs:
         env:
           CI: "false"
           GENERATE_SOURCEMAP: "false"
+      # TradeAI's chat in a real browser, on the simulated trading day: console errors, layout on three sizes, every state
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.63.0
+          node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node scripts/e2e-tradeai.js

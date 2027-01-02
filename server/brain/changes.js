@@ -6,6 +6,7 @@
 
 const { label, rs, count, ok } = require("./words");
 const { switches, at, view } = require("./reads");
+const { CHAT } = require("../prefs");
 
 /** @typedef {any} Data */
 /** @typedef {import("./reads").Say} Say */
@@ -170,7 +171,7 @@ const CHANGES = {
     card: (i, c, [p]) => {
       const q = p?.prefs;
       if (!q) return unread(c);
-      const was = i.key === "theme" || i.key === "privacy" ? q[i.key] : q.chat[i.key];
+      const was = i.key === "theme" || i.key === "privacy" ? q[i.key] : { ...CHAT, ...q.chat }[i.key];
       const show = (/** @type {any} */ v) => (v === true ? "ON" : v === false ? "OFF" : i.key === "language" ? /** @type {any} */ ({ auto: c.t("as I write", "jaise main likhun", "जैसे मैं लिखूँ"), en: "English", hi: "हिन्दी", hinglish: "Hinglish" })[v] || String(v) : i.key === "risk" ? `${v}%` : i.key === "quantity" ? num(c, v) : String(v));
       const name = { theme: c.t("Theme", "Theme", "थीम"), language: c.t("Language of replies", "Jawab ki bhasha", "जवाब की भाषा"), voice: c.t("Spoken replies", "Bolkar jawab", "बोलकर जवाब"), quantity: c.t("Usual quantity", "Aam quantity", "सामान्य क्वांटिटी"), risk: c.t("Risk per trade", "Har trade ka risk", "हर ट्रेड का रिस्क"), privacy: c.t("Hide amounts", "Amount chhupana", "राशि छिपाना") }[/** @type {"theme"} */ (i.key)];
       if (was === i.value) return same(c, `${name}: ${show(was)}`);

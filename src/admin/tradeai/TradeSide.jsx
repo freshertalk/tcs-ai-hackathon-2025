@@ -10,7 +10,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { LOGO_SRC } from "../DrishtiLogo";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { ActionCard, DeskLinks, REASONS } from "../chattrade/ChatTrade";
@@ -103,11 +102,11 @@ export function useTradeSide(conv, enabled) {
   }, [waiting]);
 
   /** The owner's words (or a pressed button: `action`) to the order desk's own door. → the server's answer ({ chat, reply, conv, title, trade }) */
-  const say = useCallback(async (text, convId, temp, action = "") => {
+  const say = useCallback(async (text, convId, temp, action = "", run = "") => {
     const id = `local${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     setLocal((l) => [...l, { id, role: "owner", text, at: new Date(Date.now() + skew.current).toISOString(), local: true }]);
     try {
-      const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", ...(action ? { action } : { text }), ...(temp ? { temp: true } : {}) } });
+      const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", ...(action ? { action } : { text }), ...(run ? { run } : {}), ...(temp ? { temp: true } : {}) } });
       if (d) show(d.chat, (turn.current += 1));
       setNow(Date.now() + skew.current);
       return d;
@@ -175,7 +174,6 @@ export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember, onPres
   }
   return (
     <article className={`tai-msg tai-msg--ai tai-msg--desk ${server ? "is-server" : ""}`}>
-      <img className="tai-avatar" src={LOGO_SRC} alt="" width="30" height="30" />
       <div className="tai-ans">
         <div className={`ct ct--in ${anyOpen ? "has-open" : ""}`}>
           <p className="tai-desk-head">
@@ -257,7 +255,6 @@ export function DeskWorking() {
   }, []);
   return (
     <article className="tai-msg tai-msg--ai is-working" aria-live="polite">
-      <img className="tai-avatar is-spin" src={LOGO_SRC} alt="" width="30" height="30" />
       <div className="tai-ans">
         <p className="tai-shimmer">
           The order desk is reading your instruction

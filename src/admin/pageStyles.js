@@ -73,6 +73,5 @@ import "./stock/terminal/compact.css";
 import "./stock/terminal/pages.css";
 import "./stock/chart/chart.css";
 import "./tradeai/tradeai.css";
-import "./tradeai/tradeai-chat.css";
 import "./chattrade/chattrade.css";
 import "./social/social.css";

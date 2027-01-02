@@ -333,7 +333,7 @@ const READS = {
     },
   },
   "risk.show": {
-    title: "My limits and guards", group: "risk", role: "trader", reads: () => ["trading/risk", "trading/status"], say: ["Show my risk settings"],
+    title: "My limits and guards", group: "risk", role: "trader", reads: () => ["trading/risk", "trading/status"], say: ["Show my risk limits"],
     answer: ([r, s], _i, c) => {
       if (!r?.config) return notNow(c);
       const g = r.config;

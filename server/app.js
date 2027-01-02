@@ -2881,7 +2881,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         /** @type {any} */ (req).brainReading = reading || null;
         if (reading && ["order", "control", "screen"].includes(reading.kind)) out = await brain.interpret(brainWho(req), { conv: b.conv ? String(b.conv) : null, text, history }, (system, user, schema) => ai.tradeai.readForm(system, user, schema));
       }
-      if (!out && !(ai.master && ai.master.on())) out = brain.unsure(brainWho(req), { conv: b.conv ? String(b.conv) : null, text, history });
+      if (!out && !(ai.master && ai.master.on()) && !ai.tradeai.atOnce(text)) out = brain.unsure(brainWho(req), { conv: b.conv ? String(b.conv) : null, text, history });
       if (!out) return next();
       res.json(out.handoff || (await brainKeep(req, out, text)));
     } catch (err) {

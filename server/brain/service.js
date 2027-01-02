@@ -281,7 +281,7 @@ class Brain {
     if (this.cards.size > 200) this.cards.delete(/** @type {string} */ (this.cards.keys().next().value));
     return {
       say: k.final ? x.c.t("Check this. Type the word on the card to confirm.", "Ise dekhein. Confirm karne ke liye card par likha shabd type karein.", "इसे देखें। पुष्टि के लिए कार्ड पर लिखा शब्द टाइप करें।") : k.loosens ? x.c.t("This loosens a protection. Check it, then type the new value to confirm.", "Isse suraksha dheeli hoti hai. Dekh kar naya value likhein, tab confirm karein.", "इससे सुरक्षा ढीली होती है। देखकर नया मान लिखें, फिर पुष्टि करें।") : x.c.t("Check this and confirm.", "Dekh kar confirm karein.", "देखकर पुष्टि करें।"),
-      confirm: { id: card.id, title: k.title, rows: k.rows, note: k.note || "", ...(k.loosens ? { word: String(k.word) } : {}), until: new Date(card.at + CARD_MS).toISOString(), status: "waiting" },
+      confirm: { id: card.id, title: k.title, rows: k.rows, note: k.note || "", ...(k.loosens ? { word: String(k.word) } : {}), until: new Date(card.at + CARD_MS).toISOString(), left: CARD_MS, status: "waiting" },
     };
   }
 

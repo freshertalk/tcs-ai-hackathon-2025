@@ -36,9 +36,11 @@ const DEFAULTS = Object.freeze({
   nav: { order: [], hidden: [] }, // [] = the built-in order, nothing hidden
   start: "analyzer", // the workspace the terminal opens on
   desk: { board: true, dock: "auto" },
-  chat: { language: "auto", voice: false, quantity: 0, risk: 0.5 }, // TradeAI (2 Jan 2027): the language of its replies, spoken replies, the usual quantity (0 = none) and the risk per trade in percent, both only offered, never filled in
   home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true }, // the blocks of /vdesk (bench + cockpit: 11 Dec 2026 — "bench" was missing here, so that switch was never kept)
 });
+// TradeAI (2 Jan 2027): the language of its replies, spoken replies, the usual quantity (0 = none) and the risk per trade in percent,
+// both only offered, never filled in. Kept apart: a person's record holds `chat` only once one of these was set.
+const CHAT = Object.freeze({ language: "auto", voice: false, quantity: 0, risk: 0.5 });
 
 const DENSITY_V = 2; // records from before compact became the default have no "v" (see Prefs.get)
 // 27 Nov 2026: the owner set the terminal's order (Desk, Positions, Screener, Trade setup, Advisor, Research, Indices, Trade
@@ -63,7 +65,7 @@ function clean(/** @type {Input | null} */ input) {
   const nav = p.nav && typeof p.nav === "object" ? p.nav : /** @type {Partial<NonNullable<Input["nav"]>>} */ ({});
   const desk = p.desk && typeof p.desk === "object" ? p.desk : /** @type {Partial<NonNullable<Input["desk"]>>} */ ({});
   const home = p.home && typeof p.home === "object" ? p.home : /** @type {Partial<Home>} */ ({});
-  const chat = p.chat && typeof p.chat === "object" ? p.chat : /** @type {Partial<NonNullable<Input["chat"]>>} */ ({});
+  const chat = p.chat && typeof p.chat === "object" ? p.chat : null; // there only for someone who has set one of TradeAI's (the defaults fill the rest)
   const hidden = uniqViews(nav.hidden).filter((v) => v !== "analyzer"); // the Desk is the way in: it cannot be hidden
   const start = pick(MOVED[String(p.start)] || p.start, VIEWS, DEFAULTS.start);
   return {
@@ -76,7 +78,7 @@ function clean(/** @type {Input | null} */ input) {
     nav: { order: uniqViews(nav.order), hidden },
     start: hidden.includes(start) ? DEFAULTS.start : start, // a hidden workspace cannot be where the terminal opens
     desk: { board: bool(desk.board, DEFAULTS.desk.board), dock: pick(desk.dock, OPTIONS.dock, DEFAULTS.desk.dock) },
-    chat: { language: pick(chat.language, OPTIONS.language, DEFAULTS.chat.language), voice: bool(chat.voice, DEFAULTS.chat.voice), quantity: within(chat.quantity, 0, 100000, DEFAULTS.chat.quantity, 0), risk: within(chat.risk, 0.1, 2, DEFAULTS.chat.risk, 2) },
+    ...(chat ? { chat: { language: pick(chat.language, OPTIONS.language, CHAT.language), voice: bool(chat.voice, CHAT.voice), quantity: within(chat.quantity, 0, 100000, CHAT.quantity, 0), risk: within(chat.risk, 0.1, 2, CHAT.risk, 2) } } : {}),
     home: /** @type {Home} */ (/** @type {unknown} */ (Object.fromEntries(Object.entries(DEFAULTS.home).map(([k, v]) => [k, bool(home[/** @type {keyof Home} */ (k)], v)])))),
   };
 }
@@ -89,7 +91,7 @@ function merge(/** @type {CleanOut} */ cur, /** @type {Patch} */ patch) {
     ...p,
     nav: { ...cur.nav, ...(p.nav && typeof p.nav === "object" ? p.nav : {}) },
     desk: { ...cur.desk, ...(p.desk && typeof p.desk === "object" ? p.desk : {}) },
-    chat: { ...cur.chat, ...(p.chat && typeof p.chat === "object" ? p.chat : {}) },
+    ...(cur.chat || p.chat ? { chat: { ...cur.chat, ...(p.chat && typeof p.chat === "object" ? p.chat : {}) } } : {}),
     home: { ...cur.home, ...(p.home && typeof p.home === "object" ? p.home : {}) },
   });
 }
@@ -141,7 +143,7 @@ class Prefs {
   }
 }
 
-module.exports = { Prefs, clean, merge, DEFAULTS, OPTIONS, VIEWS };
+module.exports = { Prefs, clean, merge, DEFAULTS, CHAT, OPTIONS, VIEWS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */

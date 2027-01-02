@@ -15,7 +15,7 @@ const path = require("node:path");
 const { boot } = require("./chattrade-helpers");
 const { surely } = require("./helpers/surely");
 const { parse } = require("../brain/parse");
-const { Brain } = require("../brain/service");
+const { Brain, REGISTRY } = require("../brain/service");
 
 const DIR = path.join(__dirname, "..", "brain", "corpus");
 const TUNED = ["orders", "questions", "doubtful", "fresh", "fresh2", "fresh3", "fresh4"];
@@ -43,6 +43,12 @@ function unseen() {
   const words = new Set(TUNED.flatMap(rows).map((c) => c.text));
   return rows("holdout").filter((c) => !words.has(c.text));
 }
+
+test("what an action gives as its own example comes out as that action: the help, the command list and the sidebar say these words", () => {
+  const off = Object.values(REGISTRY).flatMap((/** @type {any} */ a) => (a.say || []).map((/** @type {string} */ t) => ({ t, want: a.id, got: /** @type {any} */ (parse(t, {})).action })));
+  assert.ok(off.length > 60);
+  assert.deepEqual(off.filter((x) => x.got !== x.want), []);
+});
 
 test("the corpus has more than a thousand messages, each once, and a fifth of them is held out", () => {
   const held = rows("holdout");

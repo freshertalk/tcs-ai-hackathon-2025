@@ -1,242 +1,96 @@
-/* TradeAI (TradeAI.jsx, markdown.jsx): a calm, modern AI-chat layout — chats on the left, one
-   centred column of conversation, the composer at the foot. Soft surfaces, the app's one
-   accent colour (1 Jan 2027; it was gold, saffron and violet), gentle motion (all of it off under prefers-reduced-motion), and a drawer on a
-   phone. Colours come from the site's tokens so light and dark themes both work. */
+/* TradeAI: one calm column of conversation, a question box at its foot, a sidebar that closes.
+   One file for the page (2 January 2027). Colours, radii and motion are DrishtiAI's own tokens, so light, dark and the accent follow. */
 
+/* ------------------------------------------------------------------ the page */
 html.tai-lock,
 html.tai-lock body {
   overflow: hidden;
 }
-
-.tai-app {
-  --tai-glow: color-mix(in srgb, var(--accent) 10%, transparent);
-  --tai-col: 780px;
+.adm .tai-app {
+  --tai-col: 760px;
+  --tai-soft: color-mix(in srgb, var(--ink) 7%, var(--surface));
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: auto 0 0;
   z-index: 5;
   display: grid;
   grid-template-columns: 0 minmax(0, 1fr);
   background: var(--paper);
+  color: var(--ink);
   transition: grid-template-columns var(--mo-3) var(--mo-ease);
 }
-.tai-app.is-side {
-  grid-template-columns: 272px minmax(0, 1fr);
+.adm .tai-app.is-side {
+  grid-template-columns: 268px minmax(0, 1fr);
 }
-
-/* ---------------------------------------------------------------------------- sidebar */
-.tai-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(8px);
-}
-.tai-app:not(.is-side) .tai-side {
-  visibility: hidden;
-}
-.tai-side__top {
-  display: flex;
-  gap: 6px;
-  padding: 12px 12px 8px;
-}
-.tai-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 8px 8px;
-  overscroll-behavior: contain;
-}
-.tai-list__empty {
-  padding: 10px 8px;
-}
-.tai-group h5 {
-  margin: 12px 8px 4px;
-  font-size: var(--t-tag);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-.tai-group ul,
-.tai-skel {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.tai-skel li {
-  height: 30px;
-  margin: 6px 4px;
-  border-radius: var(--rd-4);
-  background: linear-gradient(90deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 40%, var(--line)), var(--surface-2));
-  background-size: 200% 100%;
-  animation: tai-skel 1.2s linear infinite;
-}
-@keyframes tai-skel {
-  to {
-    background-position: -200% 0;
-  }
-}
-.tai-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  border-radius: var(--rd-5);
-  transition: background var(--mo-2) var(--mo-ease);
-}
-.tai-item:hover {
-  background: var(--surface-2);
-}
-.tai-item.is-on {
-  background: var(--surface-2);
-}
-.tai-item__go {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 7px 8px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-.tai-item__t {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--t-mid);
-}
-.tai-item__pin {
-  flex: none;
-  color: var(--accent);
-  display: inline-flex;
-}
-.tai-item__more {
-  flex: none;
-  display: inline-flex;
-  padding: 5px;
-  margin-right: 2px;
-  border: 0;
-  border-radius: var(--rd-3);
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
-  opacity: 0;
-}
-.tai-item:hover .tai-item__more,
-.tai-item.is-on .tai-item__more,
-.tai-item__more:focus-visible,
-.tai-item__more[aria-expanded="true"] {
-  opacity: 1;
-}
-.tai-item.is-edit input {
-  width: 100%;
-  margin: 2px 0;
-  padding: 6px 8px;
-  border: 1px solid var(--accent);
-  border-radius: var(--rd-4);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--t-mid);
-}
-.tai-menu {
-  position: absolute;
-  right: 4px;
-  top: calc(100% - 2px);
-  z-index: 20;
-  display: grid;
-  min-width: 150px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--rd-5);
-  background: var(--surface);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
-  animation: tai-pop var(--mo-2) var(--mo-ease);
-}
-.tai-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--rd-4);
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--t-mid);
-  text-align: left;
-  cursor: pointer;
-}
-.tai-menu button:hover {
-  background: var(--surface-2);
-}
-.tai-menu .is-danger {
-  color: var(--down);
-}
-@keyframes tai-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-.tai-scrim {
-  display: none;
-}
-
-/* ------------------------------------------------------------------------------- main */
-.tai-main {
+.adm .tai-main {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.tai-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  min-height: 50px;
+.adm .tai-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
 }
-.tai-title,
-.tai-title-in {
-  min-width: 0;
-  max-width: min(520px, 60vw);
-  padding: 5px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--rd-4);
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--t-base);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
+.adm .tai-thread {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  width: 100%;
+  max-width: var(--tai-col);
+  margin: 0 auto;
+  padding: 18px 18px 30px;
 }
-.tai-title:not(:disabled) {
-  cursor: pointer;
+.adm .tai-foot {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  max-width: var(--tai-col);
+  margin: 0 auto;
+  padding: 4px 18px 10px;
 }
-.tai-title:not(:disabled):hover {
-  border-color: var(--line);
+.adm .tai-foot > .adm:has(.tai-app) .ux-top {
+  display: none;
 }
-.tai-title-in {
-  border-color: var(--accent);
-  background: var(--surface);
-  outline: 0;
+.adm:has(.tai-app) .ux-snacks {
+  bottom: 170px;
 }
-.tai-grow {
+.adm .tai-dim {
+  margin: 0;
+  text-align: center;
+}
+.adm .tai-scrim,
+.adm .tai-tabs {
+  display: none;
+}
+.adm .tai-grow {
   flex: 1;
 }
-.tai-icon {
+.adm .tai-dim {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.adm .tai-app .is-up {
+  color: var(--up);
+}
+.adm .tai-app .is-down {
+  color: var(--down);
+}
+.adm .tai-icon {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 32px;
   height: 32px;
+  padding: 0;
   border: 0;
   border-radius: var(--rd-4);
   background: transparent;
@@ -244,40 +98,632 @@ html.tai-lock body {
   cursor: pointer;
   transition: background var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
-.tai-icon:hover:not(:disabled) {
-  background: var(--surface-2);
+.adm .tai-icon:hover:not(:disabled) {
+  background: var(--tai-soft);
   color: var(--ink);
 }
-.tai-icon:disabled {
+.adm .tai-icon:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.tai-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-behavior: smooth;
+
+/* ------------------------------------------------------------------ the top line */
+.adm .tai-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
 }
-.tai-thread {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr); /* never wider than the window */
-  gap: 22px;
-  width: 100%;
-  max-width: var(--tai-col);
-  margin: 0 auto;
-  padding: 14px 18px 28px;
+.adm .tai-title,
+.adm .tai-title-in {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(520px, 60vw);
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adm .tai-title:not(:disabled) {
+  cursor: pointer;
+}
+.adm .tai-title:not(:disabled):hover {
+  border-color: var(--line);
+}
+.adm .tai-title-in {
+  border-color: var(--accent);
+  background: var(--surface);
+  outline: 0;
+}
+.adm .tai-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.adm .tai-status i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.adm .tai-status.is-on i {
+  background: var(--up);
+}
+.adm .tai-status.is-off i {
+  background: var(--down);
+}
+.adm .tai-mkt {
+  display: inline-flex;
+  min-width: 0;
+  font-size: 13px;
+}
+.adm .tai-mkt__i {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.adm .tai-mkt__i small {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-mkt__i b {
+  font-weight: 600;
+}
+.adm .tai-mkt__i em {
+  font-style: normal;
+}
+.adm .tai-mkt__i.is-up,
+.adm .tai-mkt__i.is-down {
+  color: var(--ink);
+}
+.adm .tai-mkt__i.is-up em {
+  color: var(--up-ink, var(--up));
+}
+.adm .tai-mkt__i.is-down em {
+  color: var(--down-ink, var(--down));
+}
+.adm .tai-ghost.is-on,
+.adm .tai-ghost.is-on:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--surface);
 }
 
-/* ---------------------------------------------------------------------------- welcome */
-/* 1 Jan 2027 (the owner: "clean, minimalistic, only required things on screen"): a greeting, the box, four suggestions and the way
-   to all the other prompts, in the middle of the window */
-.tai-welcome {
+/* ------------------------------------------------------------------ the sidebar */
+.adm .tai-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.adm .tai-app:not(.is-side) .tai-side {
+  visibility: hidden;
+}
+.adm .tai-side__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px 6px 14px;
+}
+.adm .tai-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.adm .tai-brand img {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 23%;
+  object-fit: contain;
+}
+.adm .tai-brand b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.adm .tai-nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 8px 0;
+}
+.adm .tai-side__scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 6px -8px 0;
+  padding: 0 8px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.adm .tai-side__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 0 8px;
+}
+.adm .tai-side__head h4,
+.adm .tai-group h5 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .tai-group h5 {
+  padding: 8px 8px 2px;
+  font-weight: 400;
+}
+.adm .tai-group ul,
+.adm .tai-skel {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-side .tai-dim {
+  padding: 4px 8px;
+}
+.adm .tai-nav__i,
+.adm .tai-grp__h,
+.adm .tai-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--mo-2) var(--mo-ease);
+}
+.adm .tai-nav__i > svg,
+.adm .tai-grp__h > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.adm .tai-nav__i:hover:not(:disabled),
+.adm .tai-nav__i.is-on,
+.adm .tai-grp__h:hover,
+.adm .tai-line:hover,
+.adm .tai-viewall:hover {
+  background: var(--tai-soft);
+}
+.adm .tai-nav__i:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.adm .tai-nav__search {
+  cursor: text;
+}
+.adm .tai-nav__search:focus-within {
+  background: var(--tai-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.adm .tai-nav__search input,
+.adm .tai-nav__search input:focus {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0 !important;
+  outline: 0;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--ink);
+  font: inherit;
+}
+.adm .tai-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--rd-4);
+}
+.adm .tai-item:hover,
+.adm .tai-item.is-on {
+  background: var(--tai-soft);
+}
+.adm .tai-item__go {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-item__t {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.adm .tai-item__pin {
+  flex: none;
+  display: inline-flex;
+  color: var(--accent);
+}
+.adm .tai-item__more {
+  flex: none;
+  display: inline-flex;
+  margin-right: 2px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--rd-3);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.adm .tai-item:hover .tai-item__more,
+.adm .tai-item.is-on .tai-item__more,
+.adm .tai-item__more:focus-visible,
+.adm .tai-item__more[aria-expanded="true"] {
+  opacity: 1;
+}
+.adm .tai-item.is-edit input {
+  width: 100%;
+  margin: 2px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.adm .tai-viewall {
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-groups {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.adm .tai-grp__h {
+  list-style: none;
+}
+.adm .tai-grp__h::-webkit-details-marker {
+  display: none;
+}
+.adm .tai-grp__h > span {
+  flex: 1;
+}
+.adm .tai-grp__h > svg:last-child {
+  color: var(--ink-3);
+  transform: rotate(-90deg);
+  transition: transform var(--mo-2) var(--mo-ease);
+}
+.adm .tai-grp.is-open > .tai-grp__h > svg:last-child,
+.adm details.tai-grp[open] > .tai-grp__h > svg:last-child {
+  transform: none;
+}
+.adm .tai-grp__b {
   display: grid;
-  grid-template-columns: minmax(0, 1fr); /* a one-line hint must not widen the page */
+  gap: 1px;
+  padding: 0 0 8px 27px;
+}
+.adm .tai-grp__b[hidden] {
+  display: none;
+}
+.adm .tai-line {
+  min-height: 30px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.adm .tai-line.is-sell {
+  color: var(--down);
+}
+.adm .tai-line.is-add {
+  color: var(--accent);
+}
+.adm .tai-line.is-state {
+  justify-content: space-between;
+}
+.adm .tai-line.is-state b {
+  font-weight: 600;
+  font-size: 12px;
+}
+.adm .tai-line.is-state b.is-on {
+  color: var(--up);
+}
+.adm .tai-line.is-state b.is-off {
+  color: var(--ink-2);
+}
+.adm .tai-line.is-state b.is-bad {
+  color: var(--down);
+}
+.adm .tai-line input[type="checkbox"] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.adm .tai-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.adm .tai-row .tai-line {
+  flex: 1;
+  min-width: 0;
+}
+.adm .tai-row .tai-icon {
+  width: 28px;
+  height: 28px;
+}
+.adm .tai-timed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 8px 2px;
+}
+.adm .tai-timed button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.adm .tai-timed input,
+.adm .tai-pref input,
+.adm .tai-pref select {
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.adm .tai-pref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 8px;
+  font-size: 13px;
+}
+.adm .tai-pref label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adm .tai-pref input {
+  width: 58px;
+  text-align: right;
+}
+.adm .tai-pref select {
+  max-width: 130px;
+}
+.adm .tai-keys {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.adm .tai-keys > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adm .tai-keys dt {
+  color: var(--ink-2);
+}
+.adm .tai-keys dd {
+  margin: 0;
+}
+.adm .tai-keys kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-3);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------------ menus */
+.adm .tai-filter,
+.adm .tai-plus,
+.adm .tai-mm,
+.adm .tai-setwrap {
+  position: relative;
+  flex: none;
+}
+.adm .tai-pop,
+.adm .tai-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 1px;
+  min-width: 200px;
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  text-align: left;
+  animation: tai-in var(--mo-2) var(--mo-ease);
+}
+.adm .tai-menu {
+  left: auto;
+  right: 2px;
+  top: calc(100% - 2px);
+  min-width: 150px;
+}
+.adm .tai-pop--up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.adm .tai-pop--right {
+  left: auto;
+  right: 0;
+}
+.adm .tai-pop h6 {
+  margin: 6px 8px 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .tai-pop button,
+.adm .tai-menu button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-pop button:hover,
+.adm .tai-menu button:hover {
+  background: var(--tai-soft);
+}
+.adm .tai-pop button > svg,
+.adm .tai-menu button > svg {
+  color: var(--ink-2);
+}
+.adm .tai-pop button small {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-pop button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.adm .tai-pop button[aria-checked="true"] > span::after {
+  content: " ✓";
+  color: var(--accent);
+}
+.adm .tai-menu button.is-danger {
+  color: var(--down);
+}
+.adm .tai-plus .tai-pop {
+  min-width: min(290px, calc(100vw - 24px));
+}
+.adm .tai-set {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: 76vh;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-7);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  text-align: left;
+}
+.adm .tai-set h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.adm .tai-set h5 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .tai-set__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.adm .tai-set__row select,
+.adm .tai-set__row input[type="number"] {
+  width: 110px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.adm .tai-set__check {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.adm .tai-set__check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.adm .tai-set__fast {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+.adm .tai-set__fast small {
+  color: var(--ink-2);
+}
+
+/* ------------------------------------------------------------------ an empty chat */
+.adm .tai-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
   max-width: var(--tai-col);
   min-height: 100%;
@@ -285,46 +731,44 @@ html.tai-lock body {
   padding: 24px 18px 8vh;
   text-align: center;
 }
-.tai-welcome h1 {
+.adm .tai-welcome h1 {
+  margin: 0;
+  color: var(--ink);
   font-size: clamp(1.5rem, 3vw, 2rem) !important;
   font-weight: 400 !important;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
-.tai-welcome__sub {
+.adm .tai-welcome__sub {
+  margin: -4px 0 4px !important;
   color: var(--ink-2);
-  margin-top: -8px !important;
 }
-.tai-sugg {
+.adm .tai-sugg {
   width: 100%;
-  margin-top: 10px;
+  margin-top: 8px;
   text-align: left;
 }
-.tai-sugg header {
+.adm .tai-sugg header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-left: 14px;
 }
-.tai-sugg h2 {
-  font-size: var(--t-small) !important;
-  font-weight: 600 !important;
+.adm .tai-sugg h2 {
+  margin: 0;
   color: var(--ink-2);
+  font-size: 13px !important;
+  font-weight: 600 !important;
 }
-.tai-sugg__list {
+.adm .tai-sugg__list {
   display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.tai-sugg__list li + li {
+.adm .tai-sugg__list li + li {
   border-top: 1px solid var(--line);
-}
-.tai-sugg__list.is-loading li {
-  height: 44px;
-  background: linear-gradient(90deg, transparent, var(--surface-2), transparent);
-  background-size: 200% 100%;
-  animation: tai-skel 1.2s linear infinite;
 }
 .adm .tai-sugg__list button {
   display: flex;
@@ -342,25 +786,37 @@ html.tai-lock body {
   text-align: left;
   cursor: pointer;
 }
-.adm .tai-sugg__list button:hover {
-  background: var(--surface-2);
+.adm .tai-sugg__list button:hover,
+.adm .tai-morep:hover {
+  background: var(--tai-soft);
 }
-.tai-sugg__t {
+.adm .tai-sugg__t {
   min-width: 0;
   font-size: 14px;
   line-height: 1.4;
 }
-.tai-sugg__why {
+.adm .tai-sugg__why {
   flex: none;
   max-width: 45%;
+  color: var(--ink-2);
   font-size: 12px;
   text-align: right;
-  color: var(--ink-2);
+}
+.adm .tai-sugg__list.is-loading li,
+.adm .tai-skel li {
+  height: 44px;
+  background: linear-gradient(90deg, transparent, var(--tai-soft), transparent);
+  background-size: 200% 100%;
+  animation: tai-skel 1.2s linear infinite;
+}
+.adm .tai-skel li {
+  height: 30px;
+  margin: 4px;
 }
 .adm .tai-morep {
   display: block;
   min-height: 36px;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding: 6px 14px;
   border: 0;
   border-radius: var(--rd-4);
@@ -371,981 +827,141 @@ html.tai-lock body {
   font-weight: 600;
   cursor: pointer;
 }
-.adm .tai-morep:hover {
-  background: var(--surface-2);
+.adm .tai-state {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.adm .tai-state a {
+  color: var(--accent);
+}
+.adm .tai-state.is-off {
+  color: var(--down);
 }
 
-/* --------------------------------------------------------------------------- composer */
-.tai-foot {
+/* ------------------------------------------------------------------ the question box */
+.adm .tai-cw {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.adm .tai-comp {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   width: 100%;
-  max-width: var(--tai-col);
-  margin: 0 auto;
-  padding: 0 18px 12px;
-}
-.tai-foot > .tai-dim {
-  text-align: center;
-}
-.tai-aioff {
-  margin-bottom: 8px;
-  text-align: center;
-  font-size: 13px;
-}
-.tai-aioff a {
-  font-weight: 600;
-  text-decoration: underline;
-}
-.tai-comp {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-  border: 1px solid var(--line);
+  padding: 10px 8px 6px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-8);
   background: var(--surface);
-  background-clip: padding-box; /* the gradient ring shows through the border */
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
   transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
-.tai-comp::before {
-  /* a quiet ring while you type */
-  content: "";
-  position: absolute;
-  inset: -1px;
-  z-index: -1;
-  border-radius: var(--rd-8);
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity var(--mo-3) var(--mo-ease);
+.adm .tai-comp:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 3px 18px rgba(0, 0, 0, 0.08);
 }
-.tai-comp:focus-within {
-  border-color: transparent;
-}
-.tai-comp:focus-within::before {
-  opacity: 1;
-}
-@keyframes tai-flow {
-  to {
-    background-position: 300% 0;
-  }
-}
-.tai-comp--big {
-  padding: 14px 12px 10px 18px;
-  border-radius: var(--rd-8);
-}
-.tai-comp--big::before {
-  border-radius: var(--rd-8);
-}
-.tai-comp textarea {
+.adm .tai-comp textarea,
+.adm .tai-comp textarea:hover,
+.adm .tai-comp textarea:focus,
+.adm .tai-comp textarea:focus-visible,
+.adm .tai-comp textarea:active {
+  appearance: none;
+  display: block;
   width: 100%;
   min-height: 26px;
+  max-height: none;
+  padding: 4px 2px;
   resize: none;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
   color: var(--ink);
-  font-size: var(--t-lead);
+  font-size: 16px;
   line-height: 1.55;
+  transition: height var(--mo-2) var(--mo-ease);
 }
-.tai-comp--big textarea {
-  min-height: 52px;
+.adm .tai-comp--big textarea {
+  min-height: 44px;
 }
-.tai-comp__row {
-  display: flex;
-  align-items: center;
-}
-.tai-comp__count {
-  font-size: var(--t-tag);
+.adm .tai-comp textarea::placeholder {
   color: var(--ink-3);
 }
-.tai-send {
+.adm .tai-comp__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-height: 34px;
+}
+.adm .tai-comp__spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.adm .tai-comp__count {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-comp .tai-attach {
+  margin-left: -6px;
+  border-radius: 50%;
+}
+.adm .tai-send {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--accent);
   color: #fff;
   cursor: pointer;
-  transition: transform var(--mo-2) var(--mo-ease), opacity var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
-.tai-send:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-.tai-send:disabled {
+.adm .tai-send:disabled {
   opacity: 0.35;
   cursor: default;
 }
-.tai-send.is-stop {
+.adm .tai-send.is-stop {
   background: var(--ink);
   color: var(--paper);
-  animation: tai-breathe 1.6s ease-in-out infinite;
 }
-@keyframes tai-breathe {
-  50% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink) 15%, transparent);
-  }
+.adm .tai-mic.is-on {
+  color: var(--down);
+  animation: tai-pulse 1.2s ease-in-out infinite;
 }
-.tai-down {
-  position: absolute;
-  left: 50%;
-  bottom: 118px;
-  z-index: 4;
+.adm .tai-mm__btn {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin-left: -18px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
-  cursor: pointer;
-  animation: tai-rise var(--mo-2) var(--mo-ease);
-}
-
-/* ---------------------------------------------------------------------------- messages */
-.tai-msg {
-  animation: tai-rise var(--mo-3) var(--mo-ease) both;
-}
-@keyframes tai-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-.tai-msg--me {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-}
-.tai-q {
-  max-width: min(620px, 88%);
-  padding: 10px 15px;
-  border-radius: var(--rd-7) var(--rd-7) var(--rd-2) var(--rd-7);
-  background: var(--surface-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
-}
-.tai-edit {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  width: min(620px, 100%);
-}
-.tai-edit textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--rd-6);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--t-base);
-  resize: vertical;
-}
-.tai-edit > span {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.tai-msg--ai {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-.tai-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  object-fit: contain;
-  background: transparent;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.tai-avatar.is-spin {
-  animation: tai-halo 1.6s ease-in-out infinite;
-}
-@keyframes tai-halo {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 18px var(--tai-glow);
-  }
-}
-.tai-ans {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  min-width: 0;
-}
-.tai-proc {
-  justify-self: start;
-  max-width: 100%;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-.tai-proc summary {
-  display: flex;
   align-items: center;
   gap: 6px;
   min-height: 30px;
-  cursor: pointer;
-  list-style: none;
-}
-.tai-proc summary::-webkit-details-marker {
-  display: none;
-}
-.tai-proc summary::after {
-  content: "›";
-  margin-left: 2px;
-  transition: transform var(--mo-2) var(--mo-ease);
-}
-.tai-proc[open] summary::after {
-  transform: rotate(90deg);
-}
-.tai-proc__t {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.tai-proc__body {
-  display: grid;
-  gap: 6px;
-  padding: 2px 0 8px;
-  animation: tai-rise var(--mo-2) var(--mo-ease);
-}
-.tai-proc__body ol,
-.tai-proc__body ul {
-  margin: 0;
-  padding-left: 16px;
-}
-.tai-proc__models {
-  list-style: none;
-  padding-left: 0 !important;
-}
-.tai-proc__models .is-ok {
-  color: var(--up);
-}
-.tai-proc__models .is-bad {
-  color: var(--down);
-}
-.tai-proc__models small {
-  color: var(--ink-3);
-}
-.tai-proc__body p {
-  color: var(--ink-3);
-}
-
-/* the answer's extras appear one after another */
-.tai-extra {
-  display: grid;
-  gap: 12px;
-  animation: tai-rise var(--mo-3) var(--mo-ease) both;
-}
-.tai-dp {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-}
-.tai-dp > div {
-  display: grid;
-  gap: 1px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--rd-6);
-  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface-2) 70%, var(--surface)));
-  animation: tai-rise var(--mo-3) var(--mo-ease) both;
-}
-.tai-dp span {
-  font-size: var(--t-tag);
-  color: var(--ink-3);
-}
-.tai-dp b {
-  font-size: var(--t-lead);
-  font-variant-numeric: tabular-nums;
-}
-.tai-app .is-up {
-  color: var(--up);
-}
-.tai-app .is-down {
-  color: var(--down);
-}
-.tai-fc {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--rd-6);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
-}
-.tai-fc.is-up {
-  border-color: color-mix(in srgb, var(--up) 40%, var(--line));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--up) 12%, var(--surface)), var(--surface));
-}
-.tai-fc.is-down {
-  border-color: color-mix(in srgb, var(--down) 40%, var(--line));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--down) 12%, var(--surface)), var(--surface));
-}
-.tai-fc__arrow {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--rd-6);
-  background: var(--surface);
-  font-size: 1.1rem;
-}
-.tai-fc.is-up .tai-fc__arrow {
-  color: var(--up);
-}
-.tai-fc.is-down .tai-fc__arrow {
-  color: var(--down);
-}
-.tai-fc b small {
-  font-weight: 400;
-  color: var(--ink-3);
-}
-.tai-fc ul {
-  margin: 4px 0;
-  padding-left: 18px;
-}
-.tai-conf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--t-tag);
-  color: var(--ink-3);
-}
-.tai-conf i {
-  width: 16px;
-  height: 5px;
-  border-radius: var(--rd-2);
-  background: var(--line);
-}
-.tai-conf i.is-on {
-  background: var(--accent);
-}
-.tai-conf small {
-  margin-left: 4px;
-}
-.tai-acts {
-  display: grid;
-  gap: 8px;
-}
-.tai-acts__g {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: var(--rd-6);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--ink-3);
-  background: var(--surface);
-}
-.tai-acts__g.is-corrective {
-  border-left-color: var(--down);
-}
-.tai-acts__g.is-proactive {
-  border-left-color: var(--up);
-}
-.tai-acts__g.is-watch {
-  border-left-color: var(--accent);
-}
-.tai-acts__k {
-  font-size: var(--t-tag);
-  font-weight: 700;
-  color: var(--ink-2);
-}
-.tai-acts ul {
-  margin: 0;
-  padding-left: 18px;
-}
-.tai-acts li {
-  font-size: var(--t-mid);
-}
-.tai-bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--ink-3);
-}
-.tai-bar .tai-icon {
-  width: 28px;
-  height: 28px;
-}
-.tai-bar__note {
-  margin-left: 6px;
-  font-size: var(--t-tag);
-}
-.tai-bar--me {
-  opacity: 0;
-  transition: opacity var(--mo-2) var(--mo-ease);
-}
-.tai-msg--me:hover .tai-bar--me,
-.tai-bar--me:focus-within {
-  opacity: 1;
-}
-.tai-rel h4 {
-  margin: 0 0 4px;
-  font-size: var(--t-small);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.tai-rel ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-.tai-rel li {
-  border-bottom: 1px solid var(--line);
-  animation: tai-rise var(--mo-3) var(--mo-ease) both;
-}
-.tai-rel button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 9px 4px;
+  padding: 3px 8px;
   border: 0;
+  border-radius: var(--rd-4);
   background: transparent;
   color: var(--ink);
-  font-size: var(--t-mid);
-  text-align: left;
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
-  transition: color var(--mo-2) var(--mo-ease), padding var(--mo-2) var(--mo-ease);
 }
-.tai-rel button > span:nth-child(2) {
-  flex: 1;
+.adm .tai-mm__btn:hover {
+  background: var(--tai-soft);
 }
-.tai-rel button svg {
-  opacity: 0;
-  transform: translateX(-4px);
-  transition: opacity var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
-}
-.tai-rel button:hover:not(:disabled) {
-  color: var(--accent);
-  padding-left: 8px;
-}
-.tai-rel button:hover:not(:disabled) svg {
-  opacity: 1;
-  transform: none;
-}
-.tai-rel__i {
-  color: var(--accent);
-}
-.tai-rel button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* while it works */
-.tai-shimmer {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  font-weight: 600;
-  background: linear-gradient(90deg, var(--ink-3), var(--ink), var(--accent), var(--ink-3));
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: tai-flow 2.4s linear infinite;
-}
-.tai-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-.tai-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: tai-dot 1.2s ease-in-out infinite;
-}
-.tai-dots i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.tai-dots i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes tai-dot {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.4;
-  }
-  40% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
-}
-.tai-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--rd-6);
-  color: var(--ink-2);
-  font-size: var(--t-mid);
-}
-.tai-note .adm-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.tai-err {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--rd-6);
-  background: color-mix(in srgb, var(--down) 12%, transparent);
-  color: var(--down);
-}
-.tai-err--welcome {
-  max-width: var(--tai-col);
-  margin: 0 auto 12px;
-}
-.tai-dim {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-}
-
-/* ------------------------------------------------------------------------------ markdown */
-.md {
-  display: grid;
-  gap: 10px;
-  line-height: 1.7;
+.adm .tai-mm__name {
   overflow-wrap: anywhere;
 }
-.md.is-typing > :last-child::after {
-  content: "▍";
-  margin-left: 2px;
-  color: var(--accent);
-  animation: tai-blink 0.9s steps(2) infinite;
-}
-@keyframes tai-blink {
-  50% {
-    opacity: 0;
-  }
-}
-.md-h {
-  margin: 6px 0 -2px !important;
-  font-weight: 600 !important;
-  line-height: 1.3 !important;
-}
-h3.md-h {
-  font-size: var(--t-title) !important;
-}
-h4.md-h {
-  font-size: var(--t-lead) !important;
-  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
-}
-h5.md-h {
-  font-size: var(--t-base) !important;
-}
-.md-p {
-  margin: 0;
-}
-.md strong {
-  font-weight: 600;
-  color: var(--ink);
-}
-.md em {
-  color: var(--ink-2);
-}
-.md a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.md-list {
-  margin: 0;
-  padding-left: 22px;
-  display: grid;
-  gap: 4px;
-}
-.md-list li::marker {
-  color: var(--accent);
-}
-.md-list .md-list {
-  margin-top: 4px;
-}
-.md-quote {
-  margin: 0;
-  padding: 6px 14px;
-  border-left: 3px solid var(--accent);
-  border-radius: 0 var(--rd-5) var(--rd-5) 0;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--ink-2);
-}
-.md-hr {
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-.md-pre {
-  margin: 0;
-  padding: 12px;
-  overflow-x: auto;
-  border-radius: var(--rd-5);
-  background: var(--surface-2);
-  font-size: var(--t-small);
-}
-.md-pre code {
-  padding: 0;
-  background: none;
-  color: var(--ink);
-}
-.md-table {
-  max-width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--rd-6);
-  background: var(--surface);
-}
-.md-table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--t-mid);
-  font-variant-numeric: tabular-nums;
-}
-.md-table th,
-.md-table td {
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-.md-table th {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--surface-2)), var(--surface-2));
-  font-weight: 600;
-  font-size: var(--t-small);
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.md-table tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
-}
-.md-table tbody tr {
-  transition: background var(--mo-1) var(--mo-ease);
-}
-.md-table tbody tr:hover {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.md-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.md-table .is-num {
-  text-align: right;
-  white-space: nowrap;
-}
-.md-up,
-.md-table .md-up {
-  color: var(--up);
-  font-weight: 600;
-}
-.md-down,
-.md-table .md-down {
-  color: var(--down);
-  font-weight: 600;
-}
-
-/* ------------------------------------------------------------------------- small screens */
-@media (max-width: 1023px) {
-  .tai-app,
-  .tai-app.is-side {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tai-side {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 30;
-    width: min(300px, 86vw);
-    transform: translateX(-100%);
-    transition: transform var(--mo-3) var(--mo-ease), visibility var(--mo-3);
-    box-shadow: 12px 0 40px rgba(0, 0, 0, 0.35);
-    background: var(--surface);
-  }
-  .tai-app.is-side .tai-side {
-    transform: none;
-    visibility: visible;
-  }
-  .tai-app.is-side .tai-scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 25;
-    border: 0;
-    background: rgba(0, 0, 0, 0.45);
-    animation: tai-fade var(--mo-2) var(--mo-ease);
-  }
-  .tai-main {
-    grid-column: 1;
-  }
-}
-@keyframes tai-fade {
-  from {
-    opacity: 0;
-  }
-}
-@media (max-width: 640px) {
-  .tai-thread,
-  .tai-welcome {
-    padding-inline: 14px;
-  }
-  .tai-foot {
-    padding: 0 10px 8px;
-  }
-  .tai-foot > .tai-dim {
-    display: none;
-  }
-  .tai-msg--ai {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tai-avatar {
-    display: none;
-  }
-  .tai-bar--me {
-    opacity: 1;
-  }
-  .tai-down {
-    bottom: 96px;
-  }
-  .tai-comp textarea {
-    font-size: 16px; /* no zoom on a phone */
-  }
-}
-@media (hover: none) {
-  .tai-item__more,
-  .tai-bar--me {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tai-app,
-  .tai-app *,
-  .tai-app *::before,
-  .tai-app *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-  .tai-scroll {
-    scroll-behavior: auto;
-  }
-}
-
-/* ---------------------------------------------------------------- modes, voice, @stocks, settings */
-.tai-mic.is-on {
-  color: var(--down-ink, #b3261e);
-  animation: tai-pulse 1.2s ease-in-out infinite;
-}
-@keyframes tai-pulse {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--down, #e5484d) 25%, transparent);
-  }
-}
-.tai-mention {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: calc(100% + 6px);
-  z-index: 30;
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  border: 1px solid var(--line-2);
-  border-radius: var(--rd-6);
-  background: var(--surface);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-}
-.tai-mention button {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: var(--rd-5);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.tai-mention [aria-selected="true"] button,
-.tai-mention button:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-}
-.tai-mention small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--ink-2);
-}
-.tai-setwrap {
-  position: relative;
-}
-.tai-set {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  z-index: 40;
-  display: grid;
-  gap: 10px;
-  width: min(360px, calc(100vw - 24px));
-  padding: 14px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--rd-7);
-  background: var(--surface);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
-  color: var(--ink);
-  text-align: left;
-}
-.tai-set h4,
-.tai-set h5 {
-  margin: 0;
-}
-.tai-set h5 {
-  font-size: var(--t-small);
-  color: var(--ink-2);
-}
-.tai-set__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--t-small);
-}
-.tai-set__row select,
-.tai-set__row input[type="number"] {
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--rd-5);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  width: 110px;
-}
-.tai-set__check {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.tai-set__check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-.tai-set__fast {
-  margin: 0;
-  padding-left: 20px;
-  font-size: var(--t-small);
-}
-.tai-set__fast small {
-  color: var(--ink-2);
-}
-
-/* phones: the mode switch and the hint share one row; the composer clears the home bar */
-@media (max-width: 640px) {
-  .tai-comp__row {
-    flex-wrap: wrap;
-  }
-  .tai-foot {
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tai-mic.is-on {
-    animation: none;
-  }
-}
-
-/* ---- the model and the thinking level, beside the question (the trader's control over tokens) */
-.tai-proc__agent {
-  display: grid;
-  gap: 4px;
-  list-style: none;
-  padding-left: 0 !important;
-}
-.tai-proc__agent b {
-  color: var(--ink);
-}
-.tai-proc__agent small {
-  color: var(--ink-3);
-}
-@media (max-width: 720px) {
-  .tai-comp__row {
-    flex-wrap: wrap;
-  }
-}
-
-/* ==========================================================================================================
-   The composer, freed (26 Nov 2026, the owner: "remove this box bounded text input … auto expand smoothly like ChatGPT, Claude";
-   attach pictures, Word, Excel, CSV; paste or drop files). The text is written straight on the soft card — no box of its own, no
-   focus rectangle (the card itself lights up softly while you type) — and the card grows with the text, eased.
-   ========================================================================================================== */
-.tai-comp {
-  gap: 6px;
-  padding: 12px 12px 10px 16px;
-  border-radius: var(--rd-8);
-}
-.tai-comp textarea,
-.tai-comp textarea:focus,
-.tai-comp textarea:focus-visible {
-  max-height: none; /* the height is set by the page from the text, up to 40% of the screen (TradeAI.jsx Composer) */
-  border: 0 !important;
-  outline: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  border-radius: 0;
-}
-.tai-comp textarea {
-  display: block;
-  padding: 4px 2px;
-  overflow-y: hidden;
-  transition: height var(--mo-2) var(--mo-ease);
-  scrollbar-width: thin;
-}
-.tai-comp textarea::placeholder {
-  color: var(--ink-3);
-}
-.tai-comp:focus-within {
-  box-shadow: 0 6px 20px var(--tai-glow);
-}
-
-/* the paperclip and the soft row of controls */
-.tai-attach {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: var(--ink-2);
-}
-.tai-attach:hover:not(:disabled) {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.tai-attach:disabled {
-  opacity: 0.4;
-}
-.tai-comp__row {
-  gap: 6px;
-}
-
-/* the attached files: soft chips above the text */
-.tai-files {
+.adm .tai-files,
+.adm .tai-qfiles {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1353,7 +969,7 @@ h5.md-h {
   padding: 0 0 2px;
   list-style: none;
 }
-.tai-file {
+.adm .tai-file {
   position: relative;
   display: flex;
   align-items: center;
@@ -1363,52 +979,44 @@ h5.md-h {
   padding: 6px 8px 6px 6px;
   border: 1px solid var(--line);
   border-radius: var(--rd-6);
-  background: var(--surface-2);
-  animation: tai-rise var(--mo-2) var(--mo-ease) both;
+  background: var(--tai-soft);
 }
-.tai-file__thumb {
+.adm .tai-file__thumb,
+.adm .tai-file__ico {
   flex: none;
   width: 38px;
   height: 38px;
   border-radius: var(--rd-5);
   object-fit: cover;
 }
-.tai-file__ico {
-  flex: none;
+.adm .tai-file__ico {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--rd-5);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  background: var(--surface);
   color: var(--accent);
 }
-.tai-file__txt {
+.adm .tai-file__txt {
   display: grid;
   min-width: 0;
   max-width: 15rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-.tai-file__txt b {
-  color: var(--ink);
-  font-size: var(--t-small);
+.adm .tai-file__txt b {
+  font-size: 13px;
   font-weight: 600;
-  overflow-wrap: anywhere;
-  line-height: 1.3;
 }
-.tai-file__txt small {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-  overflow-wrap: anywhere;
-  line-height: 1.3;
+.adm .tai-file__txt small {
+  color: var(--ink-2);
+  font-size: 12px;
 }
-.tai-file.is-err {
+.adm .tai-file.is-err {
   border-color: color-mix(in srgb, var(--down) 50%, var(--line));
-  background: color-mix(in srgb, var(--down) 8%, var(--surface));
 }
-.tai-file.is-err small {
+.adm .tai-file.is-err small {
   color: var(--down-ink, var(--down));
 }
-.tai-file__x {
+.adm .tai-file__x {
   flex: none;
   display: grid;
   place-items: center;
@@ -1418,14 +1026,14 @@ h5.md-h {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
   cursor: pointer;
 }
-.tai-file__x:hover {
+.adm .tai-file__x:hover {
   background: var(--line);
   color: var(--ink);
 }
-.tai-file__spin {
+.adm .tai-file__spin {
   flex: none;
   width: 16px;
   height: 16px;
@@ -1434,14 +1042,7 @@ h5.md-h {
   border-radius: 50%;
   animation: tai-spin 0.8s linear infinite;
 }
-@keyframes tai-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* dropping a file on the card */
-.tai-drop {
+.adm .tai-drop {
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -1450,24 +1051,372 @@ h5.md-h {
   border: 2px dashed var(--accent);
   border-radius: inherit;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: var(--ink);
-  font-size: var(--t-base);
   font-weight: 600;
   text-align: center;
   pointer-events: none;
 }
-
-/* the files shown with a question you asked */
-.tai-qfiles {
+.adm .tai-mention,
+.adm .tai-ready {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 32;
+  max-height: min(46vh, 400px);
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  list-style: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-7);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  text-align: left;
+  animation: tai-in var(--mo-2) var(--mo-ease);
+}
+.adm .tai-cw--big .tai-ready {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+.adm .tai-mention button,
+.adm .tai-ready__ask {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  margin: 0 0 6px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--rd-5);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-mention small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.adm .tai-mention [aria-selected="true"] button,
+.adm .tai-mention button:hover,
+.adm .tai-ready li.is-pick,
+.adm .tai-ready li[role="option"]:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.adm .tai-ready ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.tai-qfiles li {
+.adm .tai-ready li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--rd-5);
+}
+.adm .tai-ready li.tai-ready__h {
+  padding: 8px 10px 3px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .tai-ready__t {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm .tai-ready__ask small {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-ready__edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.adm .tai-ready__edit:hover {
+  background: var(--tai-soft);
+  color: var(--ink);
+}
+.adm .tai-ready__syms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.adm .tai-ready__syms > span {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-voicebar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+  font-size: 13px;
+  text-align: left;
+}
+.adm .tai-voicebar > span:nth-child(2) {
+  flex: 1;
+  min-width: 140px;
+}
+.adm .tai-voicebar__wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.adm .tai-voicebar__wave i {
+  width: 3px;
+  height: 6px;
+  border-radius: var(--rd-1);
+  background: var(--accent);
+}
+.adm .tai-voicebar.is-listening .tai-voicebar__wave i {
+  animation: tai-wave 0.9s ease-in-out infinite;
+}
+.adm .tai-voicebar__wave i:nth-child(even) {
+  animation-delay: 0.2s;
+}
+.adm .tai-down {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ small buttons: an order's first words, answers to tap, the switch's pill */
+.adm .tai-quick,
+.adm .tai-act,
+.adm .tai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-quick__b,
+.adm .tai-chip,
+.adm .tai-tpill,
+.adm .tai-ready__syms button,
+.adm .tai-can button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-full);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
+}
+.adm .tai-quick__b:hover:not(:disabled),
+.adm .tai-chip:hover:not(:disabled),
+.adm .tai-can button:hover:not(:disabled),
+.adm .tai-ready__syms button:hover {
+  border-color: var(--ink-3);
+  background: var(--tai-soft);
+}
+.adm .tai-quick__b:disabled,
+.adm .tai-chip:disabled,
+.adm .tai-can button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.adm .tai-quick__b.is-buy {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.adm .tai-quick__b.is-sell {
+  border-color: var(--down);
+  color: var(--down);
+}
+.adm .tai-ready__syms button.is-held {
+  border-color: var(--accent);
+}
+.adm .tai-pop .tai-quick {
+  padding: 5px 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.adm .tai-pop .tai-quick__b {
+  width: auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-full);
+  font-size: 13px;
+}
+.adm .tai-tpill {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-color: currentColor;
+  font-size: 12px;
+}
+.adm .tai-tpill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.adm .tai-tpill b {
+  font-weight: 700;
+}
+.adm .tai-tpill span {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.adm .tai-tpill.is-live {
+  color: var(--down);
+}
+.adm .tai-tpill.is-sim {
+  color: var(--accent);
+}
+.adm .tai-tpill__lock {
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-full);
+}
+
+/* ------------------------------------------------------------------ a turn */
+.adm .tai-msg {
+  min-width: 0;
+}
+.adm .tai-msg.is-fresh {
+  animation: tai-in var(--mo-3) var(--mo-ease);
+}
+.adm .tai-msg--me {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: end;
+  align-items: center;
+  gap: 2px 6px;
+}
+.adm .tai-msg--me > :is(.tai-qfiles, .tai-edit, .tai-desk-tag) {
+  grid-column: 1 / -1;
+}
+.adm .tai-msg--me > .tai-q {
+  grid-column: 2;
+  grid-row: 2;
+}
+.adm .tai-msg--me > .tai-bar--me {
+  grid-column: 1;
+  grid-row: 2;
+}
+.adm .tai-q {
+  max-width: min(600px, 72vw);
+  padding: 10px 15px;
+  border-radius: var(--rd-7);
+  background: var(--tai-soft);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.adm .tai-msg--me.is-sending .tai-q {
+  opacity: 0.75;
+}
+.adm .tai-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+}
+.adm .tai-bar .tai-icon {
+  width: 28px;
+  height: 28px;
+}
+.adm .tai-bar__note {
+  margin-left: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-bar--me {
+  margin: 0;
+  opacity: 0;
+  transition: opacity var(--mo-2) var(--mo-ease);
+}
+.adm .tai-msg--me:hover .tai-bar--me,
+.adm .tai-bar--me:focus-within {
+  opacity: 1;
+}
+.adm .tai-edit {
+  display: grid;
+  gap: 8px;
+  width: min(600px, 100%);
+}
+.adm .tai-edit textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.adm .tai-edit > span {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.adm .tai-qfiles {
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.adm .tai-qfiles li {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1475,131 +1424,1254 @@ h5.md-h {
   padding: 4px 10px 4px 6px;
   border: 1px solid var(--line);
   border-radius: var(--rd-full);
-  background: var(--surface-2);
   color: var(--ink-2);
-  font-size: var(--t-small);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
-.tai-qfiles img {
+.adm .tai-qfiles img {
   width: 26px;
   height: 26px;
   border-radius: 50%;
   object-fit: cover;
 }
-.tai-qfiles span {
-  overflow-wrap: anywhere;
-}
-@media (max-width: 640px) {
-  .tai-file__txt {
-    max-width: 11rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tai-comp textarea,
-  .tai-file__spin {
-    transition: none;
-    animation: none;
-  }
-}
-
-/* the hint line became a small "i": the row stays clean and the words are one hover away */
-.tai-comp__spacer {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-/* ==========================================================================================================
-   Claude-style composer (26 Nov 2026, the owner: "free from box … keep like this Claude setup"): one soft card holding only
-   the files, the words and a "+" (attach) beside the microphone and send; the choices — how to answer, the model, the thinking
-   level — are plain words under the card on the right, with no boxes of their own.
-   ========================================================================================================== */
-.tai-cw {
+.adm .tai-ans,
+.adm .tai-extra,
+.adm .tai-brain {
   display: grid;
-  gap: 6px;
-  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   min-width: 0;
 }
-.adm .tai-comp {
-  padding: 14px 12px 10px 18px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--rd-8);
-  background: var(--surface);
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.07);
+.adm .tai-msg--ai > .tai-bar {
+  margin-top: 6px;
 }
-.adm .tai-comp::before {
-  display: none; /* no animated ring: the card stays calm */
+.adm .tai-from {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 12px;
 }
-.adm .tai-comp:focus-within {
-  border-color: var(--accent); /* the card is the field: its edge is the focus mark, 3:1 or better in both themes */
-  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.1);
+.adm .tai-from::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
 }
-.adm .tai-comp textarea,
-.adm .tai-comp textarea:hover,
-.adm .tai-comp textarea:focus,
-.adm .tai-comp textarea:focus-visible,
-.adm .tai-comp textarea:active {
-  appearance: none;
-  -webkit-appearance: none;
-  border: 0 !important;
-  border-radius: 0 !important;
-  outline: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
+.adm .tai-from.is-ai::before {
+  background: var(--accent);
 }
-.tai-comp__row {
-  min-height: 40px;
+.adm .tai-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
+  color: var(--ink-2);
+  font-size: 14px;
 }
-.tai-comp .tai-attach {
-  width: 36px;
-  height: 36px;
-  margin-left: -6px;
+.adm .tai-note .adm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.adm .tai-err {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--rd-6);
+  background: color-mix(in srgb, var(--down) 9%, transparent);
+  color: var(--down-ink, var(--down));
+  font-size: 14px;
+}
+.adm .tai-err--welcome {
+  max-width: var(--tai-col);
+  margin: 0 auto 12px;
+}
+.adm .tai-shimmer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
   color: var(--ink-2);
 }
-
-/* the market at first sight in the top bar (27 Nov 2026): one quiet line, Kite's way — name, price, change */
-.adm .tai-top .tai-title {
-  flex: none; /* the chat's name is never squeezed into "…" by the market line */
-}
-.adm .tai-mkt {
+.adm .tai-dots {
   display: inline-flex;
-  flex-wrap: nowrap;
-  align-items: baseline;
-  gap: 2px 0;
+  gap: 3px;
+}
+.adm .tai-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: tai-dot 1.2s ease-in-out infinite;
+}
+.adm .tai-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.adm .tai-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.adm .tai-proc {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-proc summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  cursor: pointer;
+  list-style: none;
+}
+.adm .tai-proc summary::-webkit-details-marker {
+  display: none;
+}
+.adm .tai-proc summary::after {
+  content: "›";
+  transition: transform var(--mo-2) var(--mo-ease);
+}
+.adm .tai-proc[open] summary::after {
+  transform: rotate(90deg);
+}
+.adm .tai-proc__t {
   min-width: 0;
-  margin-right: 8px;
-  font-size: var(--t-small);
+  overflow-wrap: anywhere;
 }
-.adm .tai-mkt__i {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 0 12px;
-  white-space: nowrap;
+.adm .tai-proc__body {
+  display: grid;
+  gap: 6px;
+  padding: 2px 0 8px;
 }
-.adm .tai-mkt__i small {
-  color: var(--ink-3);
-  font-size: var(--t-small);
+.adm .tai-proc__body p {
+  margin: 0;
 }
-.adm .tai-mkt__i b {
+.adm .tai-proc__body ol,
+.adm .tai-proc__body ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.adm .tai-proc__body .tai-proc__models,
+.adm .tai-proc__body .tai-proc__agent {
+  padding-left: 0;
+  list-style: none;
+}
+.adm .tai-proc__agent {
+  display: grid;
+  gap: 4px;
+}
+.adm .tai-proc__agent b {
   color: var(--ink);
+}
+.adm .tai-proc__models .is-ok {
+  color: var(--up);
+}
+.adm .tai-proc__models .is-bad {
+  color: var(--down);
+}
+
+/* ------------------------------------------------------------------ an answer from DrishtiAI's own data */
+.adm .tai-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+.adm .tai-facts dt {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-facts dd {
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.adm .tai-mkt__i em {
-  font-style: normal;
+.adm .tai-table,
+.adm .md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
 }
-.adm .tai-mkt__i.is-up em {
-  color: var(--up-ink, var(--up));
+.adm .tai-table table,
+.adm .md-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.adm .tai-mkt__i.is-down em {
+.adm .tai-table :is(th, td),
+.adm .md-table :is(th, td) {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.adm .tai-table th,
+.adm .md-table th {
+  background: var(--tai-soft);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm .tai-table tbody tr:last-child td,
+.adm .md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.adm .tai-table td {
+  white-space: nowrap;
+}
+.adm .tai-table td button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .tai-news {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-news li {
+  display: grid;
+  gap: 1px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.adm .tai-news li:last-child {
+  border-bottom: 0;
+}
+.adm .tai-news a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.adm .tai-news a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.adm .tai-news small {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-can {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.adm .tai-can dt {
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .tai-can dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.adm .tai-card {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 460px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-7);
+  background: var(--surface);
+}
+.adm .tai-card.is-open {
+  border-color: var(--accent);
+}
+.adm .tai-card h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.adm .tai-card dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.adm .tai-card dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 14px;
+}
+.adm .tai-card dt {
+  flex: none;
+  color: var(--ink-2);
+}
+.adm .tai-card dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.adm .tai-card dd span {
+  color: var(--ink-2);
+}
+.adm .tai-card form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.adm .tai-card label {
+  flex-basis: 100%;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.adm .tai-card input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.adm .tai-card__end,
+.adm .tai-card__err {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .tai-card__end.is-done {
+  color: var(--up);
+}
+.adm .tai-card__end.is-stopped,
+.adm .tai-card__end.is-failed,
+.adm .tai-card__err {
   color: var(--down-ink, var(--down));
 }
+
+/* ------------------------------------------------------------------ the parts of an analyst's answer */
+.adm .tai-dp {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px 18px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+.adm .tai-dp > div {
+  display: grid;
+  gap: 1px;
+}
+.adm .tai-dp span {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-dp b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .tai-fc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
+}
+.adm .tai-fc__arrow {
+  font-size: 1.1rem;
+}
+.adm .tai-fc.is-up {
+  color: inherit;
+  border-left: 3px solid var(--up);
+}
+.adm .tai-fc.is-down {
+  color: inherit;
+  border-left: 3px solid var(--down);
+}
+.adm .tai-fc.is-up .tai-fc__arrow {
+  color: var(--up);
+}
+.adm .tai-fc.is-down .tai-fc__arrow {
+  color: var(--down);
+}
+.adm .tai-fc b small {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.adm .tai-fc ul,
+.adm .tai-acts ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+.adm .tai-conf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-conf i {
+  width: 16px;
+  height: 5px;
+  border-radius: var(--rd-2);
+  background: var(--line);
+}
+.adm .tai-conf i.is-on {
+  background: var(--accent);
+}
+.adm .tai-acts {
+  display: grid;
+  gap: 8px;
+}
+.adm .tai-acts__g {
+  padding: 8px 12px;
+  border-left: 3px solid var(--ink-3);
+}
+.adm .tai-acts__g.is-corrective {
+  border-left-color: var(--down);
+}
+.adm .tai-acts__g.is-proactive {
+  border-left-color: var(--up);
+}
+.adm .tai-acts__g.is-watch {
+  border-left-color: var(--accent);
+}
+.adm .tai-acts__k {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .tai-rel h4 {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.adm .tai-rel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.adm .tai-rel li {
+  border-bottom: 1px solid var(--line);
+}
+.adm .tai-rel button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-rel button > span:nth-child(2) {
+  flex: 1;
+}
+.adm .tai-rel button > svg {
+  color: var(--ink-3);
+}
+.adm .tai-rel button:hover:not(:disabled) {
+  color: var(--accent);
+}
+.adm .tai-rel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.adm .tai-rel__i {
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ a desk card */
+.adm .tai-desk {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--ink-3);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.adm .tai-desk.is-up {
+  color: inherit;
+  border-left-color: var(--up);
+}
+.adm .tai-desk.is-down {
+  color: inherit;
+  border-left-color: var(--down);
+}
+.adm .tai-desk__head,
+.adm .tai-desk__foot,
+.adm .tai-desk__ticks {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.adm .tai-desk__sym {
+  font-size: 15px;
+}
+.adm .tai-desk__sym b {
+  font-weight: 600;
+}
+.adm .tai-desk__sym em {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 13px;
+}
+.adm .tai-desk__lean {
+  font-size: 13px;
+  font-weight: 600;
+}
+.adm .tai-desk__lean small {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.adm .tai-desk__hz {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-desk__hz li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--rd-5);
+  background: var(--tai-soft);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-desk__hz b {
+  color: var(--ink);
+  font-size: 14px;
+}
+.adm .tai-desk__hz li.is-up b {
+  color: var(--up);
+}
+.adm .tai-desk__hz li.is-down b {
+  color: var(--down);
+}
+.adm .tai-desk__hz i {
+  font-style: normal;
+}
+.adm .tai-desk__hz i.is-proven {
+  color: var(--up);
+  font-weight: 600;
+}
+.adm .tai-desk__next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 13px;
+}
+.adm .tai-desk__next span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.adm .tai-desk__next b {
+  font-size: 14px;
+}
+.adm .tai-desk__next :is(small, em) {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+}
+.adm .tai-desk__range {
+  display: grid;
+  gap: 4px;
+}
+.adm .tai-desk__bar {
+  position: relative;
+  height: 8px;
+  border-radius: var(--rd-full);
+  background: var(--tai-soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.adm .tai-desk__band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--rd-full);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.adm .tai-desk__now {
+  position: absolute;
+  top: -4px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: var(--rd-1);
+  background: var(--ink);
+}
+.adm .tai-desk__ticks,
+.adm .tai-desk__foot {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-desk__ladder {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-desk__ladder li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(90px, 210px);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.adm .tai-desk__ladder li:first-child {
+  border-top: 0;
+}
+.adm .tai-desk__ladder li.is-resistance b {
+  color: var(--down);
+}
+.adm .tai-desk__ladder li.is-support b {
+  color: var(--up);
+}
+.adm .tai-desk__ladder li.tai-desk__price {
+  border-radius: var(--rd-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-weight: 600;
+}
+.adm .tai-desk__ladder li.tai-desk__price b {
+  color: var(--ink);
+}
+.adm .tai-desk__lbl {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.adm .tai-desk__hold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.adm .tai-desk__hold i {
+  flex: none;
+  height: 6px;
+  max-width: 60px;
+  border-radius: var(--rd-full);
+  background: var(--accent);
+}
+.adm .tai-desk__hold small,
+.adm .tai-note-at {
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.adm .tai-desk__foot button {
+  padding: 5px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.adm .tai-desk__foot button:hover:not(:disabled) {
+  background: var(--tai-soft);
+}
+
+/* ------------------------------------------------------------------ the order desk's turns (its cards are chattrade.css's) */
+.adm .tai-app .ct.ct--in {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  min-height: 0;
+  font-size: 14px;
+}
+.adm .tai-desk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .tai-desk-head b {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.adm .tai-desk-text {
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.adm .tai-desk-text.is-bad {
+  padding: 8px 12px;
+  border-left: 3px solid var(--down);
+  background: color-mix(in srgb, var(--down) 6%, transparent);
+}
+.adm .tai-msg--desk.is-server .tai-desk-text:not(.is-bad) {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .tai-msg--desk.is-note {
+  margin-top: -10px;
+}
+.adm .tai-desk-tag {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* ------------------------------------------------------------------ the library's pages */
+.adm .tai-panel {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 18px 18px 40px;
+}
+.adm .tai-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.adm .tai-panel__head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.adm .tai-panel__head p {
+  margin: 0;
+  max-width: 640px;
+  font-size: 13px;
+}
+.adm .tai-eng,
+.adm .tai-cards,
+.adm .tai-lib {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-eng li,
+.adm .tai-lib section,
+.adm .tai-cards button {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-6);
+  background: var(--surface);
+}
+.adm .tai-eng b,
+.adm .tai-cards__top b {
+  font-size: 14px;
+}
+.adm .tai-eng p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .tai-eng button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-eng button:hover {
+  text-decoration: underline;
+}
+.adm .tai-panel__new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.adm .tai-panel__new input {
+  flex: 1;
+  min-width: 160px;
+  max-width: 280px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--rd-4);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-transform: uppercase;
+}
+.adm .tai-cards li {
+  min-height: 88px;
+}
+.adm .tai-cards.is-loading li {
+  border-radius: var(--rd-6);
+  background: var(--tai-soft);
+}
+.adm .tai-cards button {
+  width: 100%;
+  height: 100%;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-cards button:hover {
+  border-color: var(--accent);
+}
+.adm .tai-cards__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adm .tai-cards__px {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .tai-cards small,
+.adm .tai-lib small {
+  color: var(--ink-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.adm .tai-lib h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.adm .tai-lib ul {
+  display: grid;
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-lib button {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--rd-4);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-lib button:hover {
+  background: var(--tai-soft);
+}
+.adm .tai-lib button small {
+  display: block;
+}
+
+/* ------------------------------------------------------------------ an answer's words */
+.adm .md {
+  display: grid;
+  gap: 10px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.adm .md.is-typing > :last-child::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--accent);
+}
+.adm .md-h {
+  margin: 6px 0 -2px !important;
+  color: var(--ink);
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+}
+.adm .md-p {
+  margin: 0;
+}
+.adm .md strong {
+  font-weight: 600;
+}
+.adm .md em {
+  color: var(--ink-2);
+}
+.adm .md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.adm .md-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
+}
+.adm .md-list .md-list {
+  margin-top: 4px;
+}
+.adm .md-list li::marker {
+  color: var(--ink-3);
+}
+.adm .md-quote {
+  margin: 0;
+  padding: 4px 14px;
+  border-left: 3px solid var(--line-2);
+  color: var(--ink-2);
+}
+.adm .md-hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.adm .md-pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: var(--rd-5);
+  background: var(--tai-soft);
+  font-size: 13px;
+}
+.adm .md-pre code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+.adm .md-table .is-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.adm .md-up,
+.adm .md-table .md-up {
+  color: var(--up);
+  font-weight: 600;
+}
+.adm .md-down,
+.adm .md-table .md-down {
+  color: var(--down);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ tablets and phones: the sidebar slides over, the app bar stays at the foot */
+
 @media (max-width: 1279px) {
   .adm .tai-mkt__i:nth-child(n + 2) {
     display: none;
   }
 }
-@media (max-width: 640px) {
-  .adm .tai-mkt {
+
+@media (max-width: 1023px) {
+  .adm .tai-app,
+  .adm .tai-app.is-side {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .adm .tai-app .tai-main {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .adm .tai-app .tai-side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    grid-row: 1 / 2;
+    grid-column: 1 / 2;
+    z-index: 30;
+    width: min(330px, 88vw);
+    transform: translateX(-100%);
+    transition: transform var(--mo-3) var(--mo-ease), visibility var(--mo-3);
+    box-shadow: 12px 0 40px rgba(0, 0, 0, 0.3);
+  }
+  .adm .tai-app.is-side .tai-side {
+    transform: none;
+    visibility: visible;
+  }
+  .adm .tai-app.is-side .tai-scrim {
+    position: absolute;
+    inset: 0;
+    grid-row: 1 / 2;
+    grid-column: 1 / 2;
+    z-index: 25;
+    display: block;
+    border: 0;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .adm .tai-tabs {
+    position: relative;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px max(4px, env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .adm .tai-tabs.has-trade {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .adm .tai-tabs button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: var(--rd-5);
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .adm .tai-tabs button svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  .adm .tai-tabs button.is-on {
+    background: var(--tai-soft);
+    color: var(--ink);
+  }
+  .adm .tai-app .tai-top {
+    gap: 4px;
+    padding: 2px 6px;
+  }
+  .adm .tai-app .tai-top__side {
     display: none;
+  }
+  .adm .tai-app .tai-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .adm .tai-nav__i,
+  .adm .tai-grp__h,
+  .adm .tai-line,
+  .adm .tai-item__go {
+    min-height: 40px;
+  }
+  .adm .tai-ready__ask,
+  .adm .tai-ready__edit {
+    min-height: 44px;
+  }
+  .adm .tai-chip,
+  .adm .tai-can button,
+  .adm .tai-card .adm-btn {
+    min-height: 38px;
+  }
+  .adm .tai-app .tai-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 18px 12px 0;
+  }
+  .adm .tai-app .tai-welcome > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .adm .tai-app .tai-welcome > .tai-voicebar {
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
+  .adm .tai-app .tai-welcome > .tai-state {
+    order: 59;
+    margin-top: auto;
+  }
+  .adm .tai-app .tai-welcome > .tai-cw--big {
+    order: 60;
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    margin-top: auto;
+    padding: 6px 0 4px;
+    background: linear-gradient(to bottom, transparent, var(--paper) 12px);
+  }
+  .adm .tai-app .tai-welcome > .tai-state + .tai-cw--big {
+    margin-top: 0;
+  }
+  .adm .tai-app .tai-cw--big .tai-ready {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+  .adm .tai-app .tai-foot {
+    padding: 4px 8px;
+  }
+  .adm .tai-app .tai-comp .tai-mm {
+    position: static;
+  }
+  .adm .tai-app .tai-comp .tai-pop--mm {
+    left: 6px;
+    right: 6px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .adm .tai-thread {
+    padding-inline: 14px;
+  }
+  .adm .tai-foot > .tai-dim,
+  .adm .tai-mkt,
+  .adm .tai-app .tai-mm__name {
+    display: none;
+  }
+  .adm .tai-app .tai-comp {
+    padding: 6px 6px 5px 10px;
+    border-radius: var(--rd-7);
+  }
+  .adm .tai-app .tai-comp--big textarea {
+    min-height: 26px;
+  }
+  .adm .tai-app .tai-comp__row {
+    gap: 2px;
+  }
+  .adm .tai-app .tai-comp .tai-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .adm .tai-table :is(th, td) {
+    padding: 6px 8px;
+  }
+  .adm .tai-table table {
+    font-size: 13px;
+  }
+  .adm .tai-file__txt {
+    max-width: 11rem;
+  }
+  .adm .tai-desk__ladder li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .adm .tai-desk__hold {
+    grid-column: 1 / -1;
+  }
+  .adm .tai-sugg__list button {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .adm .tai-sugg__why {
+    max-width: 100%;
+    text-align: left;
+  }
+}
+
+@media (max-width: 360px) {
+  .adm .tai-tabs button svg {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .adm .tai-item__more,
+  .adm .tai-bar--me {
+    opacity: 1;
+  }
+}
+
+@keyframes tai-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes tai-skel {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes tai-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes tai-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes tai-wave {
+  50% {
+    height: 16px;
+  }
+}
+
+@keyframes tai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm .tai-app,
+  .adm .tai-app *,
+  .adm .tai-app *::before,
+  .adm .tai-app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .adm .tai-scroll {
+    scroll-behavior: auto;
   }
 }
