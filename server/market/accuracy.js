@@ -17,14 +17,19 @@ const FORECASTS = ["best:5", "best:15", "horizon:5", "horizon:15", "open"]; // t
 const RECENT = 20; // sessions in "lately"
 const KEEP = 60; // sessions in the trend
 const MIN_N = 30; // trades in a split before it is shown
-const SPLITS = { time: "Time of day", market: "The market at the call", liquidity: "How much it trades", sector: "Sector" };
+const VERSION = 2; // 2 (2 Jan 2027, the second run): the result before charges, and the split by the stop against the charges
+const SPLITS = { time: "Time of day", market: "The market at the call", liquidity: "How much it trades", sector: "Sector", room: "The stop against the charges" };
 
 const TIMES = ["9:15 to 10:00", "10:00 to 12:00", "12:00 to 2:00", "After 2:00"];
 const timeOf = (/** @type {number} */ min) => TIMES[min < 600 ? 0 : min < 720 ? 1 : min < 840 ? 2 : 3];
 /** @param pct NIFTY 100's average move from the open at that bar, in % */
 const marketOf = (/** @type {number | null} */ pct, /** @type {string} */ side) => (!num(pct) ? "Not known" : Math.abs(pct) < 0.25 ? "Flat" : pct > 0 === (side === "long") ? "With the trade" : "Against the trade");
 
-const box = () => ({ n: 0, won: 0, target: 0, sum: 0, mfe: 0, mae: 0 });
+const ROOMS = ["Under 5 times", "5 to 10 times", "10 to 20 times", "Over 20 times"];
+/** How many times the round trip's charges fit between the entry and the stop: known at the entry. @param costR the charges, in R */
+const roomOf = (/** @type {number | undefined} */ costR) => (!num(costR) || !(costR > 0) ? "Not known" : ROOMS[costR > 0.2 ? 0 : costR > 0.1 ? 1 : costR > 0.05 ? 2 : 3]);
+
+const box = () => ({ n: 0, won: 0, target: 0, sum: 0, gross: 0, mfe: 0, mae: 0 });
 /** @returns {Acc} */
 const newAcc = () => ({ days: new Map(), by: new Map() });
 
@@ -35,6 +40,7 @@ function add(/** @type {Acc} */ acc, /** @type {Trade[]} */ trades, /** @type {{
     if (!d) days.set(t.date, (d = box()));
     d.n += 1;
     d.sum += t.R;
+    d.gross += t.R + (num(t.costR) ? t.costR : 0);
     d.won += t.R > 0 ? 1 : 0;
     d.target += t.how === "target" ? 1 : 0;
     d.mfe += t.mfeR;
@@ -42,7 +48,7 @@ function add(/** @type {Acc} */ acc, /** @type {Trade[]} */ trades, /** @type {{
   };
   for (const t of trades) {
     put(acc.days, t);
-    for (const k of [`time|${timeOf(t.min)}`, `market|${marketOf(of.marketAt(t.date, t.min), t.side)}`, `liquidity|${of.liquidity}`, `sector|${of.sector}`]) {
+    for (const k of [`time|${timeOf(t.min)}`, `market|${marketOf(of.marketAt(t.date, t.min), t.side)}`, `liquidity|${of.liquidity}`, `sector|${of.sector}`, `room|${roomOf(t.costR)}`]) {
       let days = acc.by.get(k);
       if (!days) acc.by.set(k, (days = new Map()));
       put(days, t);
@@ -55,10 +61,10 @@ function add(/** @type {Acc} */ acc, /** @type {Trade[]} */ trades, /** @type {{
 function sum(/** @type {Box[]} */ days) {
   const T = box();
   for (const d of days) for (const k of /** @type {(keyof Box)[]} */ (Object.keys(T))) T[k] += d[k];
-  if (!T.n) return { n: 0, sessions: 0, hitPct: null, targetPct: null, avgR: null, mfeR: null, maeR: null, t: null };
+  if (!T.n) return { n: 0, sessions: 0, hitPct: null, targetPct: null, avgR: null, grossR: null, mfeR: null, maeR: null, t: null };
   const mean = T.sum / days.length;
   const sd = days.length > 1 ? Math.sqrt(days.reduce((a, d) => a + (d.sum - mean) ** 2, 0) / (days.length - 1)) : 0;
-  return { n: T.n, sessions: days.length, hitPct: r1((T.won / T.n) * 100), targetPct: r1((T.target / T.n) * 100), avgR: r3(T.sum / T.n), mfeR: r2(T.mfe / T.n), maeR: r2(T.mae / T.n), t: sd > 0 ? r2(mean / (sd / Math.sqrt(days.length))) : null };
+  return { n: T.n, sessions: days.length, hitPct: r1((T.won / T.n) * 100), targetPct: r1((T.target / T.n) * 100), avgR: r3(T.sum / T.n), grossR: r3(T.gross / T.n), mfeR: r2(T.mfe / T.n), maeR: r2(T.mae / T.n), t: sd > 0 ? r2(mean / (sd / Math.sqrt(days.length))) : null };
 }
 
 /** Are the latest sessions below the ones before them by more than chance? Each day's average result is one observation (Welch). */
@@ -85,7 +91,7 @@ function engineOf(/** @type {string} */ id, /** @type {Acc} */ acc) {
     const s = sum([...days.values()]);
     if (s.n >= MIN_N && name) (splits[kind] = splits[kind] || []).push({ id: name, ...s });
   }
-  for (const [kind, list] of Object.entries(splits)) list.sort((a, b) => (kind === "time" ? TIMES.indexOf(a.id) - TIMES.indexOf(b.id) : Number(b.avgR) - Number(a.avgR)));
+  for (const [kind, list] of Object.entries(splits)) list.sort((a, b) => (kind === "time" || kind === "room" ? [...TIMES, ...ROOMS].indexOf(a.id) - [...TIMES, ...ROOMS].indexOf(b.id) : Number(b.avgR) - Number(a.avgR)));
   return {
     id,
     name: /** @type {Record<string, string>} */ (ENGINES)[id] || id,
@@ -118,17 +124,29 @@ function forecastOf(/** @type {string} */ id, /** @type {string} */ name, /** @t
   return { id, name, all: figures(days.map(([, d]) => d)), lately: figures(days.slice(-RECENT).map(([, d]) => d)), drift: drift(days.slice(0, -RECENT).map(gain), days.slice(-RECENT).map(gain)), days: days.slice(-KEEP).map(([date, d]) => ({ date, ...figures([d]) })) };
 }
 
+/**
+ * "No trade" for an engine whose latest sessions fell below its earlier ones by more than chance; null otherwise. Measured anew every evening,
+ * so it ends by itself. @returns {{ text: string } | null}
+ */
+function holdOf(/** @type {{ engines?: ReturnType<typeof engineOf>[] } | null | undefined} */ rep, /** @type {string} */ id) {
+  const e = ((rep && rep.engines) || []).find((x) => x.id === id);
+  // one that still pays after charges has come down, it has not broken
+  if (!e || !e.drift.down || !num(e.lately.avgR) || e.lately.avgR >= 0) return null;
+  const R = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}R`;
+  return { text: `No trade: replayed after charges, such calls made ${R(e.lately.avgR)} each over the last ${e.lately.sessions} sessions (${R(Number(e.all.avgR))} over all ${e.all.sessions}), a fall larger than chance. Measured again every evening.` };
+}
+
 /** Everything for the record. */
 function report(/** @type {Record<string, Acc>} */ accs, /** @type {(ReturnType<typeof forecastOf>)[]} */ forecasts, /** @type {number | null} */ usualPct) {
   const engines = Object.keys(ENGINES).filter((id) => accs[id] && accs[id].days.size).map((id) => engineOf(id, accs[id]));
   const list = forecasts.filter((f) => f !== null);
-  return { version: 1, usualPct: r2(usualPct), names: SPLITS, engines, forecasts: list, falling: [...engines, ...list].filter((x) => x.drift.down).map((x) => x.name) };
+  return { version: VERSION, usualPct: r2(usualPct), names: SPLITS, engines, forecasts: list, falling: [...engines, ...list].filter((x) => x.drift.down).map((x) => x.name) };
 }
 
-module.exports = { ENGINES, FORECASTS, RECENT, newAcc, add, sum, drift, engineOf, forecastOf, report, timeOf, marketOf };
+module.exports = { VERSION, roomOf, ENGINES, FORECASTS, RECENT, newAcc, add, sum, drift, engineOf, forecastOf, holdOf, report, timeOf, marketOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ date: string, min: number, side: string, how: string, R: number, mfeR: number, maeR: number }} Trade */
-/** @typedef {{ n: number, won: number, target: number, sum: number, mfe: number, mae: number }} Box */
+/** @typedef {{ date: string, min: number, side: string, how: string, R: number, costR?: number, mfeR: number, maeR: number }} Trade */
+/** @typedef {{ n: number, won: number, target: number, sum: number, gross: number, mfe: number, mae: number }} Box */
 /** @typedef {{ days: Map<string, Box>, by: Map<string, Map<string, Box>> }} Acc */
 /** @typedef {{ eN: number, eAbs: number, rwAbs: number, bIn: number, bN: number, hits: number, judged: number }} FDay */

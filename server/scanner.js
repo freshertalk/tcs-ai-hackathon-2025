@@ -55,6 +55,7 @@ const FROM_MIN = 540; // 9:00 IST: the buffer is filled before the open
 const TO_MIN = 940; // 15:40 IST
 const SETTINGS = "scanner/settings.json";
 const RECORD = "scanner/record.json";
+const yearDoc = (/** @type {string} */ d) => `scanner/sessions-${d.slice(0, 4)}.json`; // every session's sums, for good (2 Jan 2027): the calls themselves go after 45 days
 const KB_DOC = "scanner/knowledge.json"; // what the knowledge base's vote made, a line a session (31 Dec 2026)
 const dayDoc = (/** @type {string} */ d) => `scanner/day-${d}.json`;
 /** @type {Record<string, string | number>} */ const DEFAULTS = { aiMode: "need", aiDailyCap: 12 };
@@ -744,6 +745,7 @@ class Scanner extends EventEmitter {
       const sum = S.recordSummary(this.rec);
       h.sessions = [...h.sessions.filter((/** @type {Shape4} */ x) => x.date !== /** @type {Record2} */ (this.rec).date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
       this.docs.write(RECORD, h);
+      if (force) this._keepYears(h.sessions);
       if (sum.knowledge) {
         const kb = this.docs.read(KB_DOC, null) || { days: [] };
         kb.days = [...kb.days.filter((/** @type {{ date: string }} */ x) => x.date !== /** @type {Record2} */ (this.rec).date), { date: /** @type {Record2} */ (this.rec).date, ...sum.knowledge }].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-120);
@@ -753,6 +755,17 @@ class Scanner extends EventEmitter {
       this._pruneDays(this.rec.date);
     } catch (err) {
       this.log.error(`[scanner] could not save the record: ${err.message}`);
+    }
+  }
+
+  /** The sessions' sums by set-up, a file a year. All thirty are looked at each time, so a day whose end the server missed is filled in. */
+  _keepYears(/** @type {(Shape4 & { lean?: unknown })[]} */ sessions) {
+    for (const year of new Set(sessions.map((x) => String(x.date).slice(0, 4)))) {
+      const kept = this.docs.read(yearDoc(year), null) || { sessions: [] };
+      const byDate = new Map(kept.sessions.map((/** @type {{ date: string }} */ x) => [x.date, x]));
+      for (const { lean: _lean, ...x } of sessions) if (String(x.date).startsWith(year) && x.calls) byDate.set(x.date, x);
+      const next = [...byDate.keys()].sort().map((d) => byDate.get(d));
+      if (JSON.stringify(next) !== JSON.stringify(kept.sessions)) this.docs.write(yearDoc(year), { sessions: next });
     }
   }
 

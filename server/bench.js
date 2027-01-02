@@ -119,10 +119,10 @@ class Bench {
     return Boolean(this.job && !this.job.finishedAt);
   }
 
-  /** A record made before the accuracy report (2 Jan 2027): measured once more, at a quiet hour, so the System health page has its figures. */
+  /** A record made before the accuracy report (2 Jan 2027), or by an older one: measured once more, at a quiet hour, so the System health page has its figures. */
   lacks() {
     const last = this.docs.read(DOC, null);
-    return Boolean(last && last.at && !last.accuracy && this.hasData());
+    return Boolean(last && last.at && (!last.accuracy || (last.accuracy.version || 1) < ACC.VERSION) && this.hasData());
   }
 
   /** Stored bars to measure? (The robot's history fills itself from Zerodha each evening.) */

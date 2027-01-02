@@ -44,6 +44,26 @@ test("a fall is said only when the last twenty sessions are below the ones befor
   assert.deepEqual(A.drift(wave(19, 0), wave(20, -1)), { known: false, t: null, down: false });
 });
 
+test("before charges, and the stop against the charges: both known at the entry", () => {
+  assert.deepEqual([0.3, 0.15, 0.08, 0.02, 0, undefined].map((c) => A.roomOf(c)), ["Under 5 times", "5 to 10 times", "10 to 20 times", "Over 20 times", "Not known", "Not known"]);
+  const acc = A.newAcc();
+  const of = { sector: "Banks", liquidity: "Most traded third", marketAt: () => 0 };
+  A.add(acc, Array.from({ length: 80 }, (_, i) => trade({ date: day(i % 20), R: -0.1, costR: i % 2 ? 0.25 : 0.04 })), of);
+  const e = A.engineOf("setups", acc);
+  assert.equal(e.all.avgR, -0.1);
+  assert.equal(e.all.grossR, 0.045, "the charges put back");
+  assert.deepEqual(e.splits.room.map((x) => [x.id, x.n, x.grossR]), [["Under 5 times", 40, 0.15], ["Over 20 times", 40, -0.06]], "in the order of the distance");
+});
+
+test("no trade: only for calls that fell beyond chance and lose now, and it ends with the fall", () => {
+  const rep = (/** @type {boolean} */ down, /** @type {number} */ avgR) => /** @type {any} */ ({ engines: [{ id: "daypicks", all: { avgR: -0.1, sessions: 254 }, lately: { avgR, sessions: 20 }, drift: { known: true, t: -2.3, down } }] });
+  assert.match(/** @type {{ text: string }} */ (A.holdOf(rep(true, -0.255), "daypicks")).text, /^No trade: .* −0\.2[56]R each over the last 20 sessions \(−0\.10R over all 254\)/);
+  assert.equal(A.holdOf(rep(false, -0.255), "daypicks"), null);
+  assert.equal(A.holdOf(rep(true, 0.05), "daypicks"), null, "still pays");
+  assert.equal(A.holdOf(rep(true, -0.2), "setups"), null);
+  for (const none of [null, undefined, {}]) assert.equal(A.holdOf(/** @type {any} */ (none), "daypicks"), null);
+});
+
 test("a forecast's miss stands beside no change, and as a share of a usual day's range", () => {
   const days = new Map([[day(0), { eN: 10, eAbs: 2, rwAbs: 3, bIn: 7, bN: 10, hits: 3, judged: 5 }], [day(1), { eN: 0, eAbs: 0, rwAbs: 0, bIn: 0, bN: 0, hits: 0, judged: 0 }]]);
   const f = A.forecastOf("best:15", "x", { days }, 2);

@@ -162,6 +162,32 @@ test("ticker: nothing happens without a session; with one it connects, subscribe
   tk.close();
 });
 
+test("a packet the exchange made before the one held is left out, for three seconds at most (2 Jan 2027)", async () => {
+  const WS = fakeSocket();
+  let now = Date.parse("2026-11-12T05:00:10Z");
+  const tk = make(WS, { now: () => now });
+  tk.subscribe([INFY, NIFTY]);
+  tk.setCredentials("KEY123", "TOKEN456");
+  const sock = await until(() => WS.sockets[0]);
+  await until(() => tk.isLive());
+  const depth = { b: [[99.9, 5, 0]], a: [[100.1, 5, 0]] };
+  const push = (/** @type {number} */ last, /** @type {number} */ behind) => sock.push([{ token: INFY, last, prevClose: 99, volume: 10, exchangeTime: now - behind * 1000, lastTradeTime: now - behind * 1000, depth }]);
+  const last = () => present(tk.get(INFY)).last;
+  push(101, 0);
+  push(100, 2);
+  assert.deepEqual([last(), tk.status().late], [101, 1], "older: left out");
+  push(102, 0);
+  assert.equal(last(), 102, "the same second is not older");
+  now += 3001;
+  push(103, 10);
+  assert.equal(last(), 103, "after three seconds the newest word wins, whatever its stamp");
+  // a stamp far from this server's clock says nothing about order
+  now += 1000;
+  push(104, -3600);
+  push(105, 0);
+  assert.equal(last(), 105, "one wrong stamp from the future stops nothing");
+});
+
 test("ticker: subscriptions are counted, so one page leaving does not blind another", async () => {
   const WS = fakeSocket();
   const tk = make(WS);

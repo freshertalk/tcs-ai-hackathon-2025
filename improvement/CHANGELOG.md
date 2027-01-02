@@ -1,5 +1,42 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Second improvement run
+
+**What the new measure showed on its first evening.** Stocks of the Day has fallen: −0.255R a call after charges over the last 20 sessions, against
+−0.098R over all 254 (t −2.34). The set-ups together lose 0.119R a trade, no better than a coin. Levels hold as often as any other price does (49.3% against
+49.4%, 374,926 tests). The 95% ranges held 95.5 to 97.3% of the time.
+
+**Logic changed.**
+
+- **"No trade" by itself.** When the evening's replay shows that Stocks of the Day has fallen by more than chance and loses after charges, the list
+  says "No trade" with the figures, every row is to watch only, and TradeAI and the AI's brief say the same. The calls go on being recorded, so it
+  ends by itself. Nothing is hidden and nothing in the order path changed.
+- **The scanner says "no trade"** beside a set-up whose own record has lost, where it said "loses".
+- **The record also measures** the result before charges, and the calls by how many times the charges fit into the stop. That tells whether the
+  loss is the charges or the signal. The bench makes the figures on its next run.
+
+**Faults fixed.**
+
+- The Health and accuracy page gave "direction right 60%" from 5 calls. Under 30 judged calls it now says "Too few".
+- A price packet the exchange made before the one held was taken as new. It is left out, for three seconds at most, so a wrong stamp can never
+  stop a price.
+- The scanner's sums by set-up were lost after 30 sessions. They are now kept for good, a file a year.
+
+**Proved.** A new test replaces every bar after a moment by another market and asks all engines of the bench again: not one earlier call changes. No
+engine looks ahead. An engine added later is covered by itself.
+
+**Looked at and left.** "Bar still forming" until 4:00 PM is said of the day's candle only, whose close settles after 3:30. The five-minute bar goes by the clock.
+The duty "a ten for each stock group" last failed on 8 December, but the list has carried its groups since, so there is nothing to run. Slow answers: see E1.
+
+**Parked or undone:** nothing. **For a SEBI review:** nothing in the order path, the limits or the kill switch changed.
+
+**Before and after.** No gain in accuracy is claimed: this run stops a falling list from being followed and measures more.
+
+| | Before | After |
+|---|---|---|
+| Server tests | 2,863 | 2,869 |
+| Client tests | 1,250 | 1,251 |
+
 ## 2 January 2027 · First improvement run
 
 **Bootstrapped.** `INVENTORY.md` (283 rows: every figure on the screens, its formula, inputs, refresh and file), `BACKLOG.md`,

@@ -50,3 +50,8 @@
 27. **The database driver went from 6.22.0 to 7.10.1 on its own,** after the live server's versions were read (MongoDB 8.0, Node 22.14) and the store was run
     against a real MongoDB 8.0: write, read back, remove, the chats, a wrong password, and a write made while the database was down. Version
     8.0.0 of the driver is newer and can wait.
+28. **"No trade" asks for two things:** a fall larger than chance (20 sessions against the ones before, t ≤ −2) and a loss after charges now. A list that
+    came down but still pays is not stopped. It is a word on the page and in the answers; the owner's own press still works.
+29. **A late price packet is refused for three seconds only,** and never when the held stamp is more than a minute from this server's clock. Live
+    prices guard open positions: an old price for a moment does less harm than none.
+30. **The record's version went to 2, not the bench's,** so the year's figures stay on the page until the new ones are made.

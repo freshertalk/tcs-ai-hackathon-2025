@@ -106,7 +106,7 @@ const Said = ({ list, cls }) =>
   );
 
 /** 30 Dec 2026: what decides first (the price, the plan, its odds, the lean, why and what is against it); the rest one press away. */
-function PickCard({ x, live, onOpen }) {
+function PickCard({ x, live, onOpen, hold = null }) {
   const d = x.data;
   const long = x.side === "long";
   const s = long ? 1 : -1;
@@ -125,7 +125,7 @@ function PickCard({ x, live, onOpen }) {
         <button type="button" className="sd-sym" onClick={() => onOpen && onOpen(x.symbol)} data-tip="Open on the Desk">
           {x.symbol}
         </button>
-        <span className={`sd-side ${x.watch || split ? "is-watch": long ? "is-long" : "is-short"}`} data-tip={x.watch ? `The desk's ${x.side} calls of the last 20 sessions lost money beyond chance, so this one is to watch only.` : ""}>
+        <span className={`sd-side ${x.watch || split ? "is-watch": long ? "is-long" : "is-short"}`} data-tip={hold && x.watch ? hold.text : x.watch ? `The desk's ${x.side} calls of the last 20 sessions lost money beyond chance, so this one is to watch only.` : ""}>
           {long ? "LONG" : "SHORT"}
           {split ? " · lists disagree" : x.watch ? " · watch only" : ""}
         </span>
@@ -256,8 +256,12 @@ function Worth({ d }) {
     { k: "Right after 15 minutes", v: isNum(total.up15Pct) ? `${total.up15Pct}%` : "—", note: isNum(total.up5Pct) ? `after 5 minutes ${total.up5Pct}%` : "measured from the first call" },
   ];
   return (
-    <section className={`an-card sd-worth${lost ? " is-lost" : ""}`} aria-label="What such calls have been worth" data-jump="Record">
-      {lost && (
+    <section className={`an-card sd-worth${lost || d.hold ? " is-lost" : ""}`} aria-label="What such calls have been worth" data-jump="Record">
+      {d.hold ? (
+        <p role="status">
+          <b>{d.hold.text}</b>
+        </p>
+      ) : lost && (
         <p>
           <b>A list to watch, not to follow.</b> On past sessions such calls lost money after costs on average: use it to see what is moving, and trade one only for a reason of your own.
         </p>
@@ -550,7 +554,7 @@ export default function DayPicks({ data, error, reload, onOpen, group = "", setG
       {list.length > 0 ? (
         <section className="sd-list" aria-label="Today's candidates" data-jump="Picks">
           {list.map((x) => (
-            <PickCard key={`${x.symbol}${x.side}`} x={x} live={live[x.symbol]} onOpen={onOpen} />
+            <PickCard key={`${x.symbol}${x.side}`} x={x} live={live[x.symbol]} onOpen={onOpen} hold={d.hold} />
           ))}
         </section>
       ) : (

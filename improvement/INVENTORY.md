@@ -212,6 +212,7 @@ Paths are relative to the repository; `m/` = `server/market/`, `s/` = `server/`,
 | Record, by side, band, reason; beyond the market; forecast right % | own calls | mean net R & t by session; call move − market move | last 20 sessions | daily | m/daypicks.js:695-752, :822-844; s/daypicks.js:1090-1113 |
 | Model evaluation | replay | top 3 by model vs by rules on unseen sessions; lead per day ÷ error | 5-min history | nightly | m/daypicks.js:755-803 |
 | Candidates before the open | stored daily | pre-score on daily stats | daily bars | morning | s/daypicks.js:1140-1165 |
+| "No trade" on the whole list | nightly replay | last 20 sessions below the ones before (Welch t ≤ −2) and below zero after charges | bench accuracy record | nightly | server/market/accuracy.js holdOf; s/daypicks.js view() |
 | One list: agree / one / flat / disagree | all lists | Σ side·weight; proven 3, not proven 1, losing .5; 10 rows | the lists' own rows | 5 s cache | m/onelist.js; s/onelist.js |
 
 ### Ten at 8 AM

@@ -104,5 +104,57 @@
       "allJsKb": 1558,
       "knownVulnerabilitiesInServerPackages": 0
     }
+  },
+  {
+    "date": "2027-01-02",
+    "run": "second improvement run",
+    "note": "Live figures before this run's changes, for the sessions to 1 January 2027. No gain in accuracy is claimed.",
+    "accuracy": {
+      "stocksOfTheDay": {
+        "avgR": -0.098,
+        "t": -4.48,
+        "sessions": 254,
+        "last20AvgR": -0.255,
+        "driftT": -2.34
+      },
+      "setups": {
+        "avgR": -0.119,
+        "t": -13.7,
+        "trades": 71282,
+        "last20AvgR": -0.162,
+        "coinR": -0.122
+      },
+      "range95HeldPct": {
+        "m5": 95.49,
+        "m15": 96.17,
+        "h60": 97.02,
+        "rest": 97.32
+      },
+      "range70HeldPct": {
+        "m5": 71.5,
+        "m15": 71.4
+      },
+      "leanRightPct": {
+        "m5": 44.8,
+        "m5Calls": 525,
+        "m15": 48.3,
+        "m15Calls": 743
+      },
+      "opening": {
+        "missPct": 0.54,
+        "noChangeMissPct": 0.48,
+        "directionPct": 64,
+        "directionCalls": 120
+      },
+      "levels": {
+        "holdPct": 49.3,
+        "mirrorPct": 49.4,
+        "tests": 374926
+      }
+    },
+    "system": {
+      "serverTests": 2869,
+      "clientTests": 1251
+    }
   }
 ]

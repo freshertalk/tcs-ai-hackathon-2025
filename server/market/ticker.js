@@ -218,6 +218,7 @@ class KiteTicker extends EventEmitter {
     /** @type {Map<number, number>} */ this.refs = new Map(); // token → how many listeners want it
     /** @type {Map<number, Tick>} */ this.ticks = new Map(); // token → latest merged tick
     /** @type {Map<number, [number, number][]>} */ this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
+    this.late = 0; // packets left out because the exchange made them before the one held (see _late)
     /** @type {Map<number, { n: number, gap: number, at: number }>} */ this.pace = new Map(); // token → { n, gap, at }: ticks heard, the usual pause between two, the last one (kept through a reconnect)
     this.openedAt = 0;
     this.mutes = 0; // reconnects in a row because the stream was silent
@@ -297,11 +298,23 @@ class KiteTicker extends EventEmitter {
   }
 
   /** For Site health: what is streamed, in which modes, and what had to be parked. */
+  /**
+   * A packet the exchange stamped before the one already held says what the price WAS (2 Jan 2027): it is left out. Only for three seconds
+   * after the last good one, so that a wrong stamp from the exchange can never stop an instrument's price.
+   */
+  _late(/** @type {Tick} */ t) {
+    const held = this.ticks.get(t.token);
+    if (!held || !t.exchangeTime || !held.exchangeTime || t.exchangeTime >= held.exchangeTime) return false;
+    if (Math.abs(held.exchangeTime - Number(held.at)) > 60000 || Number(this.lastMessageAt) - Number(held.at) > 3000) return false;
+    this.late += 1;
+    return true;
+  }
+
   status() {
     const s = this.state === "live" ? this.silence() : { quick: 0, silent: [] };
     /** @type {Record<string, number>} */ const byMode = { full: 0, quote: 0, ltp: 0 };
     for (const m of this.active.values()) byMode[m] += 1;
-    return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3, quick: s.quick, silent: s.silent.length, lastTickAt: this.tickAt ? new Date(this.tickAt).toISOString() : null };
+    return { state: this.state, late: this.late, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3, quick: s.quick, silent: s.silent.length, lastTickAt: this.tickAt ? new Date(this.tickAt).toISOString() : null };
   }
 
   /** Give (or take away) the session. A changed session drops the socket and starts again. */
@@ -563,6 +576,7 @@ class KiteTicker extends EventEmitter {
       if (ticks.length) this.tickAt = this.lastTicksAt = this.lastMessageAt;
       for (const t of ticks) {
         if (!this.refs.has(t.token)) continue;
+        if (this._late(t)) continue;
         // a packet without the order book (a lighter mode) does not carry the last one along
         const merged = { ...(this.ticks.get(t.token) || {}), ...("depth" in t || t.index ? null : bookOf(null)), ...t, at: this.lastMessageAt, polled: false };
         this.ticks.set(t.token, merged);

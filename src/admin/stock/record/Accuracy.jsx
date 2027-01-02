@@ -44,6 +44,7 @@ function Calls({ a }) {
       <td>{s.n.toLocaleString("en-IN")}</td>
       <td>{pct(s.targetPct)}</td>
       <td>{pct(s.hitPct)}</td>
+      <td>{R(s.grossR)}</td>
       <td className={tone(s.avgR)}>{R(s.avgR)}</td>
       <td>{R(s.mfeR)}</td>
       <td>{R(num(s.maeR) ? -s.maeR : null)}</td>
@@ -70,7 +71,7 @@ function Calls({ a }) {
         </select>
       </header>
       <LineChart xs={e.days.map((d) => d.date)} series={[{ label: "Average result, five sessions", c: "a", values: smooth(e.days.map((d) => d.avgR)) }]} height={180} fmt={R} valueFmt={R} label={`${e.name}: average result of a call over five sessions`} />
-      <Table label={`${e.name} in parts`} head={["", "Calls", "Target first", "In profit", "A call", "Best moment", "Worst moment"]} rows={[row("All sessions", e.all, true), row("Last 20 sessions", e.lately, true), ...(e.splits[by] || []).map((s) => row(s.id, s))]} />
+      <Table label={`${e.name} in parts`} head={["", "Calls", "Target first", "In profit", "Before charges", "A call", "Best moment", "Worst moment"]} rows={[row("All sessions", e.all, true), row("Last 20 sessions", e.lately, true), ...(e.splits[by] || []).map((s) => row(s.id, s))]} />
     </section>
   );
 }
@@ -86,7 +87,7 @@ const Forecasts = ({ a }) => (
           <th scope="row">{f.name}</th>
           <td className={f.all.missPct < f.all.stillPct ? "is-up" : "is-down"}>{pct(f.all.missPct, 3)}</td>
           <td>{pct(f.all.stillPct, 3)}</td>
-          <td>{pct(f.all.rightPct)}</td>
+          <td data-tip={f.all.judged < 30 ? `Only ${f.all.judged} calls gave a direction.` : ""}>{f.all.judged < 30 ? "Too few" : pct(f.all.rightPct)}</td>
           <td>{pct(f.all.bandPct)}</td>
           <td>
             {pct(f.lately.missPct, 3)} · {trend(f.drift)}

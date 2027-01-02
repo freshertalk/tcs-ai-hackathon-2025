@@ -263,6 +263,15 @@ test("the service: morning history, the minute tape, the scan's list with plans 
   assert.ok(v.snap.list.find((/** @type {{ symbol: string; }} */ x) => x.symbol === "ALPHA").record.n === 1);
   const b = svc.brief();
   assert.ok(b.picks.length >= 2 && b.callsToday.length === n);
+  assert.equal("noTrade" in b, false);
+  // 2 Jan 2027: while the evening's measure is falling the whole list is to watch, in words, and its calls go on being recorded
+  svc.holdOf = () => ({ text: "No trade: it fell." });
+  assert.equal(/** @type {{ text: string }} */ (svc.view().hold).text, "No trade: it fell.");
+  assert.ok(svc.view().snap.list.every((/** @type {{ watch: boolean }} */ x) => x.watch));
+  assert.equal(svc.view().calls.length, n);
+  assert.equal(svc.brief().noTrade, "No trade: it fell.");
+  svc.holdOf = () => null;
+  assert.ok(svc.view().snap.list.some((/** @type {{ watch: boolean }} */ x) => !x.watch));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

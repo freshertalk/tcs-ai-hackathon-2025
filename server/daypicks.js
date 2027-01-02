@@ -134,6 +134,7 @@ class DayPicks {
     this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
     /** @type {((label: string) => unknown) | null} */
     this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
+    /** @type {(() => { text: string } | null) | null} */ this.holdOf = null; // "no trade" while the evening's measure of these calls is falling (market/accuracy.js), set by app.js
     /** @type {((symbol: string) => { text: string } | null) | null} */
     this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.consensus = consensus;
@@ -1240,7 +1241,9 @@ class DayPicks {
     // 30 Dec 2026: the record overrules the score. A side whose calls have lost money beyond chance stands after the other one, to
     // watch only; its calls are still recorded, so it comes back by itself when its record does
     const record = this.record();
-    const loses = { long: record.longs.word === "loses", short: record.shorts.word === "loses" };
+    // 2 Jan 2027: and both sides, while the evening's replay says that such calls have fallen off by more than chance
+    const hold = this.holdOf ? this.holdOf() : null;
+    const loses = { long: Boolean(hold) || record.longs.word === "loses", short: Boolean(hold) || record.shorts.word === "loses" };
     const ranked = (latest ? latest.list : []).map((/** @type {ReadListRow | GroupSnapListRow} */ x) => ({ ...x, watch: loses[/** @type {"long" | "short"} */ (x.side)] })).sort((/** @type {Item} */ a, /** @type {Item} */ b) => Number(a.watch) - Number(b.watch));
     // the one list (30 Dec 2026): each stock with what the other two lists say; where they disagree it loses its rank
     const marked = markWith(this.oneList, ranked, latest ? latest.date : null);
@@ -1258,6 +1261,7 @@ class DayPicks {
       calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
       candidates: p.id === "open" && fresh ? [] : markWith(this.oneList, this.candidates(gDef ? new Set(gDef.symbols) : null)).rows,
       oneList: marked.one,
+      hold,
       group: { chosen: gs ? gid : gDef ? gid : "nifty500", missing: Boolean(gDef && full && full.date === p.date && !gs), choices: this.groupChoices(full) },
       record,
       model: this._modelView(),
@@ -1280,7 +1284,8 @@ class DayPicks {
       asOf: s ? s.at : null,
       market: s ? s.market : null,
       threeLists: v.oneList ? v.oneList.text : null,
-      picks: s ? s.list.slice(0, 10).map((/** @type {ViewSnapListRow} */ x) => ({ symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), ...(x.watch ? { watchOnly: "this side's calls have lost money beyond chance" } : {}), score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((/** @type {{ id: string, pts: number, text: string }} */ r) => r.text), against: x.against.slice(0, 3).map((/** @type {{ id: string, pts: number, text: string }} */ r) => r.text), pastOnThisStock: x.record })) : [],
+      ...(v.hold ? { noTrade: v.hold.text } : {}),
+      picks: s ? s.list.slice(0, 10).map((/** @type {ViewSnapListRow} */ x) => ({ symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), ...(x.watch ? { watchOnly: v.hold ? "no trade while the record of such calls is falling" : "this side's calls have lost money beyond chance" } : {}), score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((/** @type {{ id: string, pts: number, text: string }} */ r) => r.text), against: x.against.slice(0, 3).map((/** @type {{ id: string, pts: number, text: string }} */ r) => r.text), pastOnThisStock: x.record })) : [],
       watchBeforeOpen: v.candidates.slice(0, 10),
       callsToday: v.calls.map((c) => ({ symbol: c.symbol, side: c.side, at: c.clock, entry: c.entry, now: c.live ? c.live.last : null, result: c.outcome ? c.outcome.result : c.live && c.live.hit ? `${c.live.hit} (provisional)` : "open", netR: c.outcome ? c.outcome.netR : null })),
       record: { last20Sessions: v.record.total, longs: v.record.longs, shorts: v.record.shorts, forecast5RightPct: v.record.forecast5.rightPct, forecast15RightPct: v.record.forecast15.rightPct, replayByStrength: v.model ? v.model.bands : null },

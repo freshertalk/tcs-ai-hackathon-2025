@@ -112,3 +112,10 @@ test("30 Dec 2026: the three lists told as one: a stock they disagree on has no 
   expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(agree.text)).toBeTruthy();
   expect(screen.getByText(/has lost money$/).closest("tr").textContent).toMatch(/^Stocks of the Day \(2\) 43%/);
 });
+
+test("while the measure of such calls is falling the list says No trade, first and on every card", () => {
+  const list = DATA.snap.list.map((x) => ({ ...x, watch: true }));
+  render(<DayPicks data={{ ...DATA, hold: { text: "No trade: it fell." }, snap: { ...DATA.snap, list } }} error="" reload={() => {}} onOpen={() => {}} />);
+  expect(screen.getByRole("status").textContent).toBe("No trade: it fell.");
+  expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(/LONG · watch only/)).toBeTruthy();
+});

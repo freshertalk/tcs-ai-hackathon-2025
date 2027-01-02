@@ -246,6 +246,18 @@ test("no Zerodha: off, nothing held; outside the hours: closed, the stream let g
   assert.equal(r2.docs.read("scanner/record.json", null).sessions.length, 1);
 });
 
+test("the sessions' sums by set-up are kept for good, a file a year; a day missed is filled in, one already gone from the thirty stays (2 Jan 2027)", () => {
+  const r = rig();
+  const day = (/** @type {string} */ date, calls = 3) => /** @type {any} */ ({ date, rule: S.FOLLOW, calls, targets: 1, stops: 1, timedOut: 1, lean: { a: 1 }, bySetup: { orb: { calls, avgR: -0.1 } } });
+  r.sc._keepYears([day("2026-12-30"), day("2026-12-31", 0), day("2027-01-01")]);
+  r.sc._keepYears([day("2027-01-04"), day("2027-01-01", 5)]);
+  const y = (/** @type {number} */ n) => r.docs.read(`scanner/sessions-${n}.json`, null).sessions;
+  assert.deepEqual(y(2026).map((/** @type {any} */ x) => x.date), ["2026-12-30"], "a day without a call is not a record");
+  assert.deepEqual(y(2027).map((/** @type {any} */ x) => [x.date, x.calls]), [["2027-01-01", 5], ["2027-01-04", 3]]);
+  assert.deepEqual(y(2027)[0].bySetup, { orb: { calls: 5, avgR: -0.1 } });
+  assert.equal("lean" in y(2027)[0], false);
+});
+
 test("one stock in detail: every reading and its votes; a stock outside the hundred is refused", async () => {
   const r = rig();
   await fill(r);
