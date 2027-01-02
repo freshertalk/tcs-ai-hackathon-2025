@@ -11,6 +11,9 @@
 // The lease is a small file in the data folder: who holds it, since when, and a heartbeat. A holder that stops beating (a
 // crash, a kill -9) is taken over after `ttlMs`. A file that cannot be written is no evidence of a second server, so then this
 // server carries on (and says why in the log) rather than leaving positions unprotected.
+//
+// STANDBY (2 Jan 2027)  a copy that was imported, or a server that was retired (server/clone/standby.js), does not hold the lease either:
+// the live server is on another machine, where this file cannot be seen. A server never imported into has no standby, and asks nothing.
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -22,12 +25,14 @@ class TradingLease {
    * @param file   the lease file (null: no lease at all — every caller holds it, as in a test that builds one engine alone)
    * @param ttlMs  a holder silent for longer than this has gone
    */
-  constructor(/** @type {{ file?: string | null, now?: () => number, ttlMs?: number, log?: Log, id?: string | null }} */ { file = null, now = () => Date.now(), ttlMs = 20000, log = console, id = null } = {}) {
+  constructor(/** @type {{ file?: string | null, now?: () => number, ttlMs?: number, log?: Log, id?: string | null, standby?: (() => string) | null }} */ { file = null, now = () => Date.now(), ttlMs = 20000, log = console, id = null, standby = null } = {}) {
     this.file = file;
     this.now = now;
     this.ttlMs = ttlMs;
     this.log = log;
     this.id = id || `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString("hex")}`;
+    /** Why this server is not the live one; "" when it is (server/clone/standby.js). */
+    this.parked = standby || (() => "");
     this._beat = 0;
     this._other = null;
     this._warned = false;
@@ -50,6 +55,7 @@ class TradingLease {
 
   /** May this server send orders by itself now? Takes the lease when it is free or its holder has gone silent. */
   held() {
+    if (this.parked()) return false;
     if (!this.file) return true;
     const now = this.now();
     const cur = this._read();
@@ -87,6 +93,7 @@ class TradingLease {
 
   /** Words for a screen: why this server is standing by. */
   why() {
+    if (this.parked()) return this.parked();
     const o = this.other();
     if (!o) return "";
     return `Another DrishtiAI server is running on this account (${o.host || "a host"}${o.pid ? `, process ${o.pid}` : ""}${o.since ? `, since ${o.since}` : ""}). This one stands by and sends no automatic orders while the other is alive; it takes over by itself within ${Math.round(this.ttlMs / 1000)} seconds of the other stopping.`;

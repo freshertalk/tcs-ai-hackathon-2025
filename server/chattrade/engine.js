@@ -2052,6 +2052,7 @@ class ChatTrade {
     if (this._locked()) return skip("kill", `${leg.symbol}: the stop-loss was NOT placed: the kill switch was pressed, and it closes positions rather than protecting them. Check the position.`);
     const eod = this._st.eod;
     if (eod && eod.day === this._day() && eod.squared && (card.simulated || this._ownTimeCame(leg.symbol))) return skip("eod", `${leg.symbol}: the stop-loss was NOT placed: today's square-off here has already run. Check the position.`);
+    if (!card.simulated && this.lease && this.lease.parked && this.lease.parked()) return skip("standby", `${leg.symbol}: no stop-loss is placed from the standby copy. The live server looks after its own; if you pressed this order here, place the stop yourself.`);
     if (!card.simulated && this._rgLive()) return skip("guardian", `${leg.symbol}: the stop-loss was left to the Risk Guardian (Live), which places its own; a second stop could fire after the first and open a reverse position.`);
     const book = this._book(mode);
     let held = null;

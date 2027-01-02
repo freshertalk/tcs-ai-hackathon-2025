@@ -189,7 +189,7 @@ test("an account: only for someone on the list whom the owner switched on; its o
 });
 
 /* ------------------------------------------------------------ over HTTP */
-async function boot() {
+async function boot(at = NOW) {
   const dir = tmp();
   const kite = fakeKite();
   let nonce = "";
@@ -206,15 +206,18 @@ async function boot() {
     },
     marketFetch: kite.fetch,
     marketGaps: { quote: 0, historical: 0, other: 0 },
-    now: () => NOW,
+    now: () => at,
+    driveFetch: async () => {
+      throw new Error("no network");
+    },
   });
   const server = await new Promise((res) => {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body, headers } = {}) =>
     new Promise((resolve, reject) => {
-      const h = {};
+      const h = /** @type {Record<string, string | number>} */ ({ ...headers });
       if (cookie) h.cookie = cookie;
       if (method !== "GET") h["x-requested-with"] = "vpt";
       let payload;
@@ -385,11 +388,60 @@ test("the vault (phase 8, 4 Dec 2026): a superadmin who is not the owner sees it
   await s.request("POST", "/api/admin/admins", { cookie: s.owner, body: { email: "meera@example.com", invite: false } });
   assert.equal((await s.request("PUT", "/api/admin/admins/meera%40example.com", { cookie: s.owner, body: { role: "superadmin" } })).status, 200);
   const meera = await s.login("meera@example.com");
-  assert.equal((await s.request("GET", "/api/admin/vault/status", { cookie: meera })).status, 200, "the status stays a superadmin's");
-  for (const [method, url] of [["POST", "/api/admin/vault/backup"], ["PUT", "/api/admin/vault/settings"], ["GET", "/api/admin/vault/backups/x.json.gz"], ["DELETE", "/api/admin/vault/backups/x.json.gz"], ["GET", "/api/admin/vault/collection/expenses"], ["GET", "/api/admin/vault/doc?name=db.json"], ["GET", "/api/admin/vault/log?name=trading%2Faudit"]]) {
+  const seen = await s.request("GET", "/api/admin/vault/status", { cookie: meera });
+  assert.equal(seen.status, 200, "the status stays a superadmin's");
+  assert.equal(seen.json.full, undefined, "but not that there are whole backups, or where their copies are");
+  for (const [method, url] of [["POST", "/api/admin/vault/backup"], ["PUT", "/api/admin/vault/settings"], ["GET", "/api/admin/vault/backups/x.json.gz"], ["DELETE", "/api/admin/vault/backups/x.json.gz"], ["GET", "/api/admin/vault/collection/expenses"], ["GET", "/api/admin/vault/doc?name=db.json"], ["GET", "/api/admin/vault/log?name=trading%2Faudit"], ...["passphrase", "full", "cancel", "send", "drive", "connect", "disconnect", "list", "fetch", "upload", "check", "test", "import", "back", "forget", "live", "retire"].map((x) => ["POST", `/api/admin/vault/do/${x}`]), ["PUT", "/api/admin/vault/piece?at=0&sha=x"]]) {
     const r = await s.request(method, url, { cookie: meera, body: method === "GET" ? undefined : {} });
     assert.equal(r.status, 403, `${method} ${url}`);
     assert.match(r.json.message, /Only the owner/);
   }
   assert.notEqual((await s.request("GET", "/api/admin/vault/doc?name=db.json", { cookie: s.owner })).status, 403, "the owner still can");
+});
+
+test("the whole backup over HTTP (2 Jan 2027): the owner's two buttons, a download that goes on after a break, and Google's way back", async (t) => {
+  const s = await boot(Date.parse("2026-11-14T04:45:00Z")); // a Saturday
+  t.after(s.close);
+  const go = (/** @type {string} */ what, /** @type {any} */ body = {}) => s.request("POST", `/api/admin/vault/do/${what}`, { cookie: s.owner, body });
+  assert.equal((await s.request("POST", "/api/admin/vault/do/full", { body: {} })).status, 401);
+  for (const x of ["nothing", "constructor", "__proto__"]) assert.equal((await go(x)).status, 404);
+  assert.match((await go("full")).json.message, /passphrase/);
+  const pass = "a made-up passphrase";
+  const set = await go("passphrase", { pass, again: pass });
+  assert.equal(set.status, 200);
+  assert.ok(set.json.full.pass && !set.text.includes(pass));
+  assert.equal((await go("full")).status, 200);
+  /** @type {any} */ let st = null;
+  for (let i = 0; i < 100 && !(st && st.job && st.job.ended); i += 1) {
+    await new Promise((r) => setTimeout(r, 50));
+    st = (await s.request("GET", "/api/admin/vault/status", { cookie: s.owner })).json.full;
+  }
+  assert.equal(st.job.error, "");
+  const f = st.files[0];
+  const part = await s.request("GET", f.href, { cookie: s.owner, headers: { Range: "bytes=10-19" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers["content-range"], `bytes 10-19/${f.bytes}`);
+  // Google's page carries a state; coming back without it, or as somebody else, connects nothing
+  await go("drive", { account: "asha@example.com", folder: "https://drive.google.com/drive/folders/FOLDER_backup_0001" });
+  const to = await go("connect");
+  const url = new URL(to.json.url);
+  assert.equal(url.host, "accounts.google.com");
+  assert.equal(url.searchParams.get("redirect_uri")?.endsWith("/api/auth/google/callback"), true);
+  const state = url.searchParams.get("state");
+  const back = (/** @type {string} */ cookie, /** @type {any} */ x = state) => s.request("GET", `/api/auth/google/callback?code=c&state=${x}`, { cookie });
+  assert.match(String((await back(`${s.owner}; ${to.jar}`, "other")).headers.location), /error=state/);
+  const stranger = await back(to.jar);
+  assert.match(String(stranger.headers.location), /error=unauthorized/);
+  assert.ok(!/session/.test(stranger.jar), "nobody is signed in by it");
+  assert.match(String((await back(`${s.owner}; ${to.jar}`)).headers.location), /part=settings#data$/);
+  st = (await s.request("GET", "/api/admin/vault/status", { cookie: s.owner })).json.full;
+  assert.match(st.drive.error, /could not be reached|ended the permission/);
+  // the live switch needs the owner's word, and a retired server says so on every page
+  assert.equal((await go("live")).status, 400);
+  await go("retire");
+  assert.match((await s.request("GET", "/api/admin/build", { cookie: s.owner })).json.standby, /retired/);
+  assert.equal((await go("live", { sure: true })).status, 200);
+  assert.equal((await s.request("GET", "/api/admin/build", { cookie: s.owner })).json.standby, undefined);
+  const del = await s.request("DELETE", f.href, { cookie: s.owner });
+  assert.equal(del.json.full.files.length, 0);
 });

@@ -250,6 +250,16 @@ test("outside WhatsApp's 24-hour window an update needs a template; inside it, p
   assert.equal(s.sent[s.sent.length - 1].body.type, "text");
 });
 
+test("2 Jan 2027: a standby copy sends nothing of its own on WhatsApp; an answer to the owner still goes", async () => {
+  const s = boot({ now: at("2026-11-13T10:30:00") });
+  s.wa.parked = () => "not live";
+  await s.wa.tick();
+  assert.equal((await s.wa.send("x")).reason, "standby");
+  assert.equal(s.sent.length, 0);
+  await say(s, "HI");
+  assert.equal(s.sent.length, 1);
+});
+
 test("the timed update goes out in market hours while a position is open, at most every N minutes", async () => {
   const s = boot({ now: at("2026-11-13T10:30:00") });
   await say(s, "HI");

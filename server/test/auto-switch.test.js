@@ -135,3 +135,17 @@ test("1 Jan 2027: an OFF time of 3:15 kept from before is the old default and be
   assert.equal(t.autoSwitch().off, "15:25");
   assert.equal(t.setAutoSwitch({ off: "15:15" }, "owner@example.com").auto.off, "15:15");
 });
+
+test("2 Jan 2027: a standby copy never turns Trading on by itself; made live in the middle of the day, the owner turns it on", () => {
+  const { t, clock } = boot();
+  t.parked = () => "not live";
+  clock.ms = at(WED, "09:15");
+  assert.equal(t.autoSwitchTick(), "");
+  assert.equal(t.status().enabled, false);
+  t.parked = () => "";
+  clock.ms = at(WED, "11:00");
+  assert.equal(t.autoSwitchTick(), "");
+  assert.equal(t.status().enabled, false);
+  clock.ms = at("2026-12-10", "09:15");
+  assert.equal(t.autoSwitchTick(), "on", "the next trading day as always");
+});

@@ -355,6 +355,17 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
       };
     });
   }
+  if (ctx.clone) {
+    await check("full-backup", "Automation brains", "Whole backup, 11:00 PM", () => {
+      const v = ctx.clone.ops();
+      if (v.standby) return { status: "warn", detail: "This server is in standby: it sends no automatic order, stop, message or copy.", hint: "/vdesk → Data & backups." };
+      if (!v.ready) return { status: "off", detail: "Not set up: it needs a backup passphrase.", hint: "/vdesk → Data & backups → Backup Database." };
+      if (!v.night) return { status: "ok", detail: "On: the first one is made at 11:00 PM." };
+      const late = now - Date.parse(`${v.night.date}T17:30:00Z`) > 34 * 3600000;
+      if (!v.night.ok || late) return { status: "warn", detail: late ? `The last whole backup belongs to ${v.night.date}.` : `The backup of ${v.night.date} is not complete.`, hint: "/vdesk → Data & backups says why." };
+      return { status: "ok", detail: `Made on ${v.night.date}${v.night.drive ? ", and its copy in Google Drive checked" : "; kept on this server only: connect Google Drive for a copy"}.` };
+    });
+  }
   if (ctx.horizon) {
     await check("horizon", "Automation brains", "15-minute forecaster", () => {
       const b = ctx.horizon.board();
@@ -490,7 +501,7 @@ module.exports = { buildHealth, ago };
 /** @typedef {import("./types/records").Stored} ReadEveningRow */
 /** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
 /** @typedef {import("./market/indexlist").StatusOut} StatusOut */
-/** @typedef {{ riskGuardian?: { pulse: () => { mode: string, sends: boolean, market: boolean, lookedAt: number | null, standby: boolean, bare: number, refused: { at: number, code: string } | null } } | null, scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ riskGuardian?: { pulse: () => { mode: string, sends: boolean, market: boolean, lookedAt: number | null, standby: boolean, bare: number, refused: { at: number, code: string } | null } } | null, scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, clone: InstanceType<typeof import("./clone/service").CloneService>, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
 /** @typedef {{ status: string, detail: string, hint?: string }} Verdict */

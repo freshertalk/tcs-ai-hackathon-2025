@@ -323,6 +323,32 @@ class MongoDocs {
     /** @type {Map<string, number>} */ this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
     this.lastError = "";
     this.version = "";
+    /** @type {Map<string, number>} */ this.touched = new Map(); // collection → how many saves have ended: a whole backup reads again only what changed meanwhile
+    /** @type {Promise<void> | null} */ this._gate = null; // while it is there no save starts (hold)
+    this._inDb = 0; // saves the database is working on
+  }
+
+  /**
+   * For a whole backup's last look (server/clone/dump.js): saves wait, in order, until the returned function is called, and at most
+   * `mostMs`. Nothing else waits: every record is in memory, and no order, stop or exit asks the database first.
+   * @returns {Promise<{ still: boolean, letGo: () => boolean }>}  still: nothing was being saved any more. letGo() → was it held until now?
+   */
+  async hold(mostMs = 20000) {
+    /** @type {() => void} */ let open = () => {};
+    let held = true;
+    const gate = new Promise((/** @type {(v?: undefined) => void} */ r) => (open = () => r()));
+    this._gate = gate;
+    const letGo = () => {
+      const was = held;
+      held = false;
+      if (this._gate === gate) this._gate = null;
+      open();
+      return was;
+    };
+    AbortSignal.timeout(mostMs).addEventListener("abort", () => letGo());
+    this._letGo = letGo;
+    for (let i = 0; i < 100 && this._inDb > 0; i += 1) await sleep(50);
+    return { still: this._inDb === 0, letGo };
   }
 
   /** Connect, read everything into memory, and import any records still only on disk. */
@@ -447,8 +473,15 @@ class MongoDocs {
   }
 
   _queue(/** @type {string} */ name, /** @type {() => Promise<void>} */ job) {
+    const col = /^col:/.test(name) ? name.slice(4) : /^log:/.test(name) ? "logs" : /^cold:/.test(name) ? `cold_${name.split(":")[1]}` : "docs";
     const before = this._chain.get(name) || Promise.resolve();
-    const p = before.then(job).catch((/** @type {Error} */ err) => {
+    const p = before.then(() => this._gate).then(() => {
+      this._inDb += 1;
+      return job().finally(() => {
+        this._inDb -= 1;
+        this.touched.set(col, (this.touched.get(col) || 0) + 1);
+      });
+    }).catch((/** @type {Error} */ err) => {
       this._note(name, err);
     });
     this._chain.set(name, p);
@@ -691,6 +724,7 @@ class MongoDocs {
   }
 
   async close() {
+    if (this._letGo) this._letGo(); // a stop never waits for a backup
     await this.flush();
     if (this.client) await this.client.close();
   }

@@ -154,6 +154,7 @@ class TradingService {
     /** @type {((r: unknown) => unknown) | null} */ this.onJournalImport = null; // set by the app: new trades came in
     /** @type {InstanceType<typeof import("./livebook").LiveBook> | null} */ this.liveBook = null; // set by the app: the positions at streamed prices
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
+    /** @type {() => string} */ this.parked = () => ""; // set by the app: why this server is not the live one (server/clone/standby.js); "" on every server never imported into
     /** @type {InstanceType<typeof import("./lease").TradingLease> | null} */ this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     /** @type {Update[]} */ this._updates = []; // the latest order updates from Zerodha's stream
     /** @type {Map<string, Opened>} */ this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
@@ -421,7 +422,7 @@ class TradingService {
     } else if (now >= at(cfg.on)) {
       if (done.on) return "";
       done.on = iso;
-      if (!st.enabled && !byHand(at(cfg.on))) {
+      if (!st.enabled && !byHand(at(cfg.on)) && !this.parked()) {
         this.setSwitch(true, AUTO_BY);
         did = "on";
       }
@@ -1918,6 +1919,8 @@ class TradingService {
     const failed = (/** @type {string} */ why) => this.notice({ kind: "stop-due", entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${send} ${e.symbol} ${send === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
     const quiet = (/** @type {string} */ title, /** @type {string} */ text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
     const order = (/** @type {number} */ n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
+    // a standby copy hears the live server's fills too: a stop from here would be the second one (server/clone/standby.js)
+    if (this.parked()) return quiet("no stop is placed from the standby copy", `The live server looks after it. If you pressed this order here, place a stop for the ${more} that filled yourself.`);
     if (this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`, e.side === "SELL" ? "short" : "long")) return quiet("no further stop is placed", `You cancelled the stop of this position, so none is placed for the ${more} that filled since.`);
     if (this._guardianHolds()) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
     // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
@@ -3271,7 +3274,7 @@ class TradingService {
   _maySweep() {
     // turned off by the schedule (3:25 PM), what this server itself still has at the exchange is looked after until it is over
     if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && (this._looksAfter() || this.closedTrade.held.size))) return "the Trading switch is OFF";
-    if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return "another DrishtiAI server holds the trading lease";
+    if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return (this.lease.parked && this.lease.parked()) || "another DrishtiAI server holds the trading lease";
     return "";
   }
 

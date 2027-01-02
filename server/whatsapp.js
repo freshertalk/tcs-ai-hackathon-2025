@@ -100,6 +100,7 @@ NO — cancel what is waiting`;
 
 class WhatsAppService {
   constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, market, trading, ai, analysis }) {
+    /** @type {() => string} */ this.parked = () => ""; // set by the app: why this server is not the live one (server/clone/standby.js)
     this.docs = docs;
     this.secrets = secrets;
     this.fetch = fetchImpl;
@@ -210,6 +211,7 @@ class WhatsAppService {
   /* ------------------------------------------------------------------------- sending */
   /** @returns {Promise<{ sent: boolean, reason?: string }>} */
   async send(/** @type {string} */ said, /** @type {{ kind?: string, tries?: number }} */ { kind = "update", tries = 0 } = {}) {
+    if (kind !== "reply" && this.parked()) return { sent: false, reason: "standby" };
     const text = address(said, this.who());
     const d = this._load();
     const token = this._secret(d, "tokenEnc");
@@ -639,6 +641,7 @@ Daily: ${v.summary}
 
   async tick() {
     const d = this._load();
+    if (this.parked()) return null;
     if (!d.enabled || this.busy || !this.status().configured) return null;
     const t = ist(this.now());
     if (!isTradingDay(t.date)) return null;

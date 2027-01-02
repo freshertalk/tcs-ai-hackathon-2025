@@ -43,6 +43,7 @@ class AiMaster {
     this.isTradingDay = isTradingDay;
     this.zerodha = zerodha;
     this.enforce = enforce; // false until the app turns it on: tests and tools that call the AI service directly are not held
+    /** @type {() => string} */ this.parked = () => ""; // set by the app: why this server is not the live one (server/clone/standby.js)
     /** @type {Rec | null} */ this._rec = null;
   }
 
@@ -68,7 +69,7 @@ class AiMaster {
   /** Is it ON now? The rules that end it are applied here. */
   on() {
     const r = this._load();
-    if (!r.on) return false;
+    if (!r.on || this.parked()) return false;
     const now = this.now();
     const cut = this._cut(r.at);
     const idle = Math.max(r.at, r.seen) + IDLE_MIN * 60000;

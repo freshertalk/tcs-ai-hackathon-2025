@@ -37,6 +37,7 @@ class Notifier {
     this.voice = new Voice({ now });
     /** @type {number[]} */ this.waits = [3000, 20000]; // a message Telegram did not take is tried again after these
     this.callsProven = () => false; // set by the app: are the live calls proven after costs?
+    /** @type {() => string} */ this.parked = () => ""; // set by the app: why this server is not the live one (server/clone/standby.js)
     /** @type {() => string} */ this.who = () => ""; // set by the app: the name on the owner's sign-in record
     /** @type {Mail | null} */ this.mail = null; // set by the app: the e-mail of the hour (server/mail-digest.js)
   }
@@ -125,6 +126,7 @@ class Notifier {
    * @returns {Promise<{ sent: boolean, reason?: string }>}
    */
   async send(/** @type {string} */ said, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean, tries?: number, only?: string, mail?: boolean, retry?: boolean }} */ { again = false, tries = 0, only = "", mail = true, retry = false } = {}) {
+    if (this.parked()) return { sent: false, reason: "standby" };
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     const text = address(said, this.name());
     // kept for the e-mail of the hour first: it is there also when neither phone message gets through

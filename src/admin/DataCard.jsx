@@ -12,6 +12,7 @@ import UsageCard from "./UsageCard";
 import { useAuth } from "./auth";
 import { everyVisible } from "./visible";
 import { useDialog } from "./dialog/DialogProvider";
+import CloneCard from "./CloneCard";
 
 const when = (iso) =>
   iso
@@ -186,7 +187,7 @@ function Backups({ v, busy, run }) {
   };
   return (
     <>
-      <h4>Backups of everything</h4>
+      <h4>The small daily backups, on this server only</h4>
       <div className="vault__bk">
         <label className="vault__opt">
           <input
@@ -319,6 +320,7 @@ export default function DataCard() {
         </div>
       </header>
       {err && <p className="adm-alert adm-alert--info">{err}</p>}
+      {owner && d.full && <CloneCard full={d.full} />}
       <Recorder rec={rec} />
       <Learner l={rec.learner} owner={superadmin} busy={busy} onLearn={() => run("learn", () => api("/api/admin/recorder/learn", { method: "POST" }))} />
       {owner && d.datasets && <Downloads groups={d.datasets} />}

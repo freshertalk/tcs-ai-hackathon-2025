@@ -52,6 +52,7 @@ class MailDigest {
     this.url = url;
     this.now = now;
     this.log = log;
+    /** @type {() => string} */ this.parked = () => ""; // set by the app: why this server is not the live one (server/clone/standby.js)
     /** @type {Promise<Sent> | null} */ this.busy = null;
     /** @type {State | null} */ this._s = null;
   }
@@ -70,7 +71,7 @@ class MailDigest {
 
   /** Will mail go out: switched on, and the mail server filled in under Email & sign-in? */
   on() {
-    return this._state().on && this.mailer.configured();
+    return this._state().on && this.mailer.configured() && !this.parked();
   }
 
   set(/** @type {{ on?: boolean }} */ { on } = {}) {

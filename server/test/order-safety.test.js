@@ -994,6 +994,26 @@ test("1 Jan 2027: turned off by the schedule, the stop an entry's press approved
   assert.match((await s.t.sweep()).skipped, /switch is OFF/, "then there is nothing more to look after");
 });
 
+test("2 Jan 2027: two servers with the same data: the standby copy hears the same fill and sends nothing, and an exit pressed there still goes", async (t) => {
+  const s = await desk(t);
+  const r = await s.place({ type: "LIMIT", price: 795, quantity: 10, stop: 790, autoStop: true });
+  const copy = restarted(s); // the same records, as an import brings them
+  copy.parked = () => "not live";
+  copy.lease = /** @type {any} */ ({ held: () => false, parked: () => "not live" });
+  /** @type {any[]} */ const heard = [];
+  copy.watchPush((/** @type {any} */ ev) => ev.type === "notice" && heard.push(ev.notice));
+  copy._opened.set(r.orderId, structuredClone(/** @type {any} */ (copy._opened.get(r.orderId)))); // another machine: its own copy of the record
+  s.sim.price("NSE", "SBIN", 795);
+  copy._tellOpened(/** @type {any} */ ({ id: r.orderId, status: "COMPLETE", filled: 10, quantity: 10 })); // Zerodha tells every server signed in
+  await until(() => heard.length > 0, "its word");
+  assert.match(heard[0].title, /standby copy/);
+  await until(() => s.resting().length > 0, "the live server's own stop");
+  assert.equal(s.resting().length, 1, "one stop, the live server's");
+  assert.match((await copy.sweep()).skipped, /not live/);
+  await copy.exit({ confirm: true, exchange: "NSE", symbol: "SBIN", product: "MIS", clientRef: "standbyexit1" }, "test");
+  assert.equal((s.sim.position("SBIN") || { quantity: 0 }).quantity, 0, "a person's exit is never held back");
+});
+
 test("1 Jan 2027: a stop that was on its way when the server stopped is taken up again, once", async (t) => {
   const s = await desk(t);
   const r = await s.place({ type: "LIMIT", price: 795, quantity: 10, stop: 790, autoStop: true });

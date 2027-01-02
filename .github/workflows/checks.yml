@@ -23,6 +23,12 @@ jobs:
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      mongo: # the whole backup is proven on a real database, from one to another (server/test/clone.test.js)
+        image: mongo:7
+        ports: ["27017:27017"]
+    env:
+      MONGO_TEST_URI: mongodb://127.0.0.1:27017
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

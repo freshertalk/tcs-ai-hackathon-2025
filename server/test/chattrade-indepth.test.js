@@ -422,6 +422,22 @@ test("5. one left-over Guardian stop may be cancelled by its id when the Guardia
   }
 });
 
+test("2 Jan 2027: from a standby copy a pressed order goes, its automatic stop does not, and that is said", async () => {
+  const s = await boot({ clockAt: at("14:00") });
+  try {
+    await s.switchOn();
+    s.ct.lease = /** @type {any} */ ({ held: () => false, why: () => "not live", parked: () => "not live" });
+    const c = await cardFor(s, { quantity_value: 10, stop_loss_trigger: 790 }, "buy 10 sbin sl 790");
+    await press(s, c.id);
+    await until(() => surely(surely(s.ct._cards.get(c.id)).legs[0].stop).skipped === "standby");
+    assert.equal(s.sim.position("SBIN").quantity, 10);
+    assert.equal(s.sim.live("SBIN").length, 0);
+    assert.ok(serverLines(s).some((/** @type {string} */ t) => /standby copy/.test(t)));
+  } finally {
+    await s.close();
+  }
+});
+
 test("the square-off is an automatic order: it waits while another server holds the trading lease (and says so once); presses never ask the lease", async () => {
   const s = await boot({ clockAt: at("14:00") });
   try {

@@ -16,6 +16,8 @@
 #   stock-deploy --auto-on   deploy by itself whenever main changes on GitHub (server code: not Mon–Fri 8:55 AM – 3:40 PM)
 #   stock-deploy --auto-off  stop doing that · stock-deploy --auto-status  what it is waiting for
 #   stock-deploy --report-key  a key for the read-only report (server/ops-report.js), shown once · --report-key-off
+#   stock-deploy --import FILE [--check]  bring a whole backup in (the passphrase is asked); --check only looks at it
+#   stock-deploy --new-server  what this machine still needs before the site can be moved to it
 #   stock-deploy --help     this text
 #
 # What it does, in order, stopping at the first thing that fails:
@@ -68,8 +70,10 @@ main() {
     --report-key) mode="report-key" ;;
     --report-key-off) mode="report-key-off" ;;
     --auto-status) mode="auto-status" ;;
+    --import) mode="import" ;;
+    --new-server) mode="new-server" ;;
     -h | --help)
-      sed -n '2,31p' "$self" | sed 's/^# \{0,1\}//'
+      sed -n '2,33p' "$self" | sed 's/^# \{0,1\}//'
       return 0
       ;;
     *) die "unknown option '$1'. Try: stock-deploy --help" ;;
@@ -105,6 +109,7 @@ main() {
     return 0
   fi
 
+  local called_from="$PWD"
   cd "$app_dir"
   [ -d .git ] || die "$app_dir is not a git checkout."
   local need
@@ -862,6 +867,101 @@ NGINX
       return 0
     fi
     return 1
+  fi
+
+  # ---- stock-deploy --import FILE [--check]: a whole backup brought onto this server (server/clone/cli.js). The change-over is
+  # done while the app starts, so that nothing writes meanwhile; until then the data in use is not touched.
+  if [ "$mode" = "import" ]; then
+    local wanted="" only="" a code=0 state
+    for a in "${@:2}"; do
+      case "$a" in --check) only="--check" ;; *) wanted="$a" ;; esac
+    done
+    [ -n "$wanted" ] || die "which file? For example:  stock-deploy --import ~/drishtiai-full-2027-01-02-230000.dbk"
+    case "$wanted" in /*) ;; *) wanted="$called_from/$wanted" ;; esac
+    node server/clone/cli.js "$wanted" $only || code=$?
+    if [ "$code" != 3 ]; then return "$code"; fi
+    say "Changing over: the app starts again"
+    if pm2 describe "$app" > /dev/null 2>&1; then
+      pm2 restart "$app" > /dev/null || die "pm2 could not restart $app. See:  pm2 logs $app --lines 50"
+    else
+      pm2 start deploy/ecosystem.config.cjs > /dev/null || die "pm2 could not start $app. See:  pm2 logs $app --lines 50"
+    fi
+    local i=0
+    while [ "$i" -lt 90 ] && [ "$(probe "http://127.0.0.1:${port}/api/auth/status")" != "json" ]; do
+      sleep 2
+      i=$((i + 1))
+    done
+    state="$(node server/clone/cli.js --state)"
+    case "$state" in
+      *'"state":"done"'*)
+        note "${G}The backup is in use.${N} This server is in standby: it sends no automatic order, stop or message."
+        note "Next: sign in at $origin/vdesk, look around, then press  Make this server live  on the Data & backups card."
+        note "To undo it: the same card, Go back to the data before the import."
+        return 0
+        ;;
+    esac
+    die "the change-over did not finish; the data from before is in use. See:  pm2 logs $app --lines 50"
+  fi
+
+  # ---- stock-deploy --new-server: what a machine still needs before the site is moved to it. It looks, and sets up only the
+  # clock (with root's right); everything else is printed, one thing per line, in the order to do it in.
+  if [ "$mode" = "new-server" ]; then
+    local left=0 x mem disk ip4 named
+    say "Is this machine ready to take the site over?"
+    good() { note "$1 ${G}yes${N}${2:+ ($2)}"; }
+    miss() {
+      note "$1 ${R}NO${N}"
+      note "       $2"
+      left=$((left + 1))
+    }
+    x="$(node -p 'process.versions.node.split(".")[0]' 2> /dev/null || echo 0)"
+    if [ "$x" -ge 22 ]; then good "1.  Node.js 22 or newer" "$(node --version)"; else miss "1.  Node.js 22 or newer" "install it from nodejs.org or nodesource"; fi
+    for x in git npm pm2 nginx certbot; do
+      if command -v "$x" > /dev/null 2>&1 || [ -x "/usr/sbin/$x" ]; then good "2.  $x is installed"; else
+        case "$x" in pm2) miss "2.  pm2 is installed" "sudo npm i -g pm2" ;; npm) miss "2.  npm is installed" "it comes with Node.js" ;; *) miss "2.  $x is installed" "sudo apt install $x" ;; esac
+      fi
+    done
+    mem="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 0)"
+    if [ "$mem" -ge 3800 ]; then good "3.  At least 4 GB of memory" "$mem MB"; else miss "3.  At least 4 GB of memory" "this machine has $mem MB; the evening learning needs up to 2 GB for the app alone"; fi
+    disk="$(df -Pm "$app_dir" | awk 'NR==2 {print $4}')"
+    if [ "$disk" -ge 15000 ]; then good "4.  At least 15 GB free on the disk" "$((disk / 1024)) GB"; else miss "4.  At least 15 GB free on the disk" "only $((disk / 1024)) GB are free"; fi
+    if [ "$(timedatectl show -p NTPSynchronized --value 2> /dev/null || true)" = "yes" ]; then
+      good "5.  The clock is kept right"
+    elif [ "$(id -u)" = 0 ] && timedatectl set-ntp true 2> /dev/null; then
+      note "5.  The clock is kept right ${G}switched on now${N} (look again in a minute)"
+    else
+      miss "5.  The clock is kept right" "sudo timedatectl set-ntp true      (a wrong clock breaks sign-in and every order time)"
+    fi
+    if [ -s server/.env ] && grep -q '^ *\(export \)\{0,1\}MONGO_URI=' server/.env; then
+      if node server/db-check.js > /dev/null 2>&1; then good "6.  MongoDB answers"; else miss "6.  MongoDB answers" "start it, or put MONGO_URI in server/.env right; then:  npm run db:check"; fi
+    else
+      miss "6.  MongoDB answers" "install MongoDB 7, and write MONGO_URI=... in server/.env (the example: server/.env.example)"
+    fi
+    if pm2 describe "$app" > /dev/null 2>&1 && [ "$(probe "http://127.0.0.1:${port}/api/auth/status")" = "json" ]; then good "7.  The app runs and answers"; else miss "7.  The app runs and answers" "stock-deploy --force"; fi
+    # the database and the app must be reachable from this machine alone
+    x="$(ss -ltnH 2> /dev/null | awk '{print $4}' | grep -E ":(27017|${port})\$" | grep -vE '^(127\.|\[::1\])' || true)"
+    if [ -z "$x" ]; then good "8.  The database and the app are closed to the internet"; else miss "8.  The database and the app are closed to the internet" "they listen on $(printf '%s' "$x" | tr '\n' ' '): bind MongoDB to 127.0.0.1 (/etc/mongod.conf) and keep HOST at 127.0.0.1"; fi
+    if command -v ufw > /dev/null 2>&1 && ufw status 2> /dev/null | grep -q '^Status: active'; then good "9.  The firewall is on"; else miss "9.  The firewall is on" "sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable      (needs sudo to be seen here)"; fi
+    if [ -s "${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf" ]; then good "10. nginx has the site's rules and flood limits"; else miss "10. nginx has the site's rules and flood limits" "make the site's nginx file, then:  stock-deploy --nginx-apply"; fi
+    ip4="$(hostname -I 2> /dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' | grep -vE '^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n 1 || true)"
+    named="$(getent ahostsv4 "$host" 2> /dev/null | awk 'NR==1 {print $1}' || true)"
+    if [ -n "$ip4" ] && [ "$named" = "$ip4" ]; then good "11. $host points here" "$ip4"; else miss "11. $host points here" "it points to ${named:-nothing}; this machine is ${ip4:-not known}. Change the DNS A record on moving day, not before"; fi
+    if [ -d "/etc/letsencrypt/live/$host" ]; then good "12. The HTTPS certificate is there"; else miss "12. The HTTPS certificate is there" "after the DNS points here:  sudo certbot --nginx -d $host      (needs sudo to be seen here)"; fi
+    if systemctl is-enabled "pm2-$(id -un)" > /dev/null 2>&1 && crontab -l 2> /dev/null | grep -q 'deploy/watchdog\.sh'; then good "13. It starts again by itself"; else miss "13. It starts again by itself" "stock-deploy --keepalive   prints the lines"; fi
+    if crontab -l 2> /dev/null | grep -q 'deploy/auto-deploy\.sh'; then good "14. New versions deploy by themselves"; else miss "14. New versions deploy by themselves" "stock-deploy --auto-on"; fi
+    case "$(node server/clone/cli.js --state 2> /dev/null || true)" in
+      *'"standby":""'*) note "15. Standby: no. On a new server import the backup first:  stock-deploy --import FILE --check" ;;
+      *) note "15. Standby: ${Y}yes${N}. Press  Make this server live  on the Data & backups card when the old server is stopped." ;;
+    esac
+    note ""
+    note "Only you can do these:"
+    note "  - Kite developer console: enter ${ip4:-the address of this machine} as the app's IP address, or Zerodha refuses the orders."
+    note "  - Sign in to Zerodha on this server (each day, as always)."
+    note "  - If the domain's name changes too: the new redirect addresses in the Google console and in the Kite console, and the"
+    note "    WhatsApp webhook. PUBLIC_ORIGIN in deploy/ecosystem.config.cjs is the name this server uses."
+    note "  - The guide, step by step: docs/moving-to-another-server.md"
+    if [ "$left" = 0 ]; then printf '\n%s    Nothing is missing on this machine.%s\n' "$G" "$N"; else printf '\n%s    %s thing(s) to do, listed above with their command.%s\n' "$Y" "$left" "$N"; fi
+    return 0
   fi
 
   # ---- one deploy at a time. Since 5 Dec 2026 the lock records which process holds it, so a lock left behind by a run that

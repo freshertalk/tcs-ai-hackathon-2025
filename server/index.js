@@ -10,6 +10,8 @@
 // a blocked event loop is logged. pm2 restarts it, the watchdog catches hangs, systemd reboots.
 
 const path = require("path");
+// an import, or the way back, that the owner asked for takes its place before anything is read, server/.env included (server/clone/apply.js)
+require("./clone/apply").atStart(path.join(__dirname, "data"));
 // server/.env first: MONGO_URI and the keys may live there (git-ignored)
 const { loadEnv, badSettings } = require("./env");
 loadEnv();

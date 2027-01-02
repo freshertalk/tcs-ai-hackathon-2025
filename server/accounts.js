@@ -87,6 +87,7 @@ class Accounts {
    * @param isAdmin  (email) => is this person on the admin list right now (and not the owner)?
    */
   constructor(/** @type {ConstructorArgs} */ { docs, secrets, market, dataDir, isAdmin = () => false, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gapMs, makeTrading = null }) {
+    /** @type {() => string} */ this.parked = () => ""; // why this server is not the live one (server/clone/standby.js)
     this.docs = docs;
     this.secrets = secrets;
     this.market = market;
@@ -348,6 +349,7 @@ class Accounts {
       const asDocs = /** @type {FileDocs} */ (/** @type {unknown} */ (docs)); // the same calls, under the account's own names
       const args = { dir: this.dataDir, store: this._storeFor(email, asDocs), market: this._marketFor(email), docs: asDocs, fetchImpl: this.fetch, now: this.now, log: this.log, gapMs: this.gapMs };
       t = this.makeTrading ? this.makeTrading(args) : new TradingService(/** @type {ConstructorParameters<typeof TradingService>[0]} */ (/** @type {unknown} */ (args))); // the store and the market stand in for the site's own, with only what it asks of them
+      if (t) t.parked = () => this.parked();
       /** @type {TradingService2 & { account?: string }} */ (t).account = email;
       this._services.set(email, t);
     }

@@ -4,14 +4,15 @@
 // deploy. This covers a page that stays OPEN across a deploy: it asks the server which build is live every few minutes and
 // whenever the tab comes back into view; when the build has changed it reloads — at once if the tab is out of sight or the
 // moment it comes back, and while you are looking at it only when you press Reload, so nothing you are doing is interrupted.
-import { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import { snack } from "./ux/snack";
 
 const EVERY_MS = 3 * 60000;
 
-/** Watches for a new build of the site; renders nothing. */
+/** Watches for a new build of the site. On a copy that is not the live server it is the band on every page that says so (server/clone/standby.js). */
 export default function FreshBuild({ reload = () => window.location.reload() }) {
+  const [standby, setStandby] = useState("");
   useEffect(() => {
     let first = null;
     let stale = false;
@@ -20,7 +21,9 @@ export default function FreshBuild({ reload = () => window.location.reload() }) 
       if (stopped) return;
       let build = "";
       try {
-        build = String(((await api("/api/admin/build")) || {}).build || "");
+        const r = (await api("/api/admin/build")) || {};
+        build = String(r.build || "");
+        if (!stopped) setStandby(r.standby || "");
       } catch (_) {
         return; // offline or signed out: tried again later
       }
@@ -50,5 +53,9 @@ export default function FreshBuild({ reload = () => window.location.reload() }) 
       window.removeEventListener("focus", onShow);
     };
   }, [reload]);
-  return null;
+  return standby ? (
+    <p className="adm-alert adm-alert--info" role="status">
+      <b>Standby: this copy is not live.</b> {standby} Automatic stops are not placed from here.
+    </p>
+  ) : null;
 }

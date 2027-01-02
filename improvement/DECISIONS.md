@@ -1,5 +1,16 @@
 # Assumptions and decisions (newest first)
 
+## 2 January 2027, the whole backup
+
+1. **The standby mark is the flag.** Standby only holds automatic orders back, and only on a server that was imported into or retired. No such server exists, so there
+   is nothing to run in shadow; on the live one the code does not act.
+2. **A stop that belongs to an entry is held back in standby too,** and that is said. Two servers hearing one fill would place two stops, and the second can open a position.
+3. **Exits pressed by a person are never held back,** on any server.
+4. **Both keys are in the file.** Without them nothing saved could be read elsewhere. So the file is always locked, and there is no unlocked kind.
+5. **Google's small permission first.** The wide one is offered only after the small one has failed on the owner's folder.
+6. **Going back leaves the server in standby.** It may be the new one or the old one; only the owner knows which is live, so the owner says it.
+7. **The change-over is done by a start, not by the running app,** which holds its own copies of the records and would write them back.
+
 ## 2 January 2027, the one-time build
 
 1. **One branch per task, merged here.** Each task is done on its own local branch and merged into the session's branch, then `main`. Only those

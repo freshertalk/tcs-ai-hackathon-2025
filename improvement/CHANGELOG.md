@@ -1,5 +1,29 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · Backup Database, Upload Database, a copy in Google Drive every night, and moving to another server
+
+**Two buttons** on Data & backups, for the owner alone. Backup Database writes everything (records, learning, files, settings, keys) into one file locked with the
+owner's passphrase. Upload Database brings such a file in: checked first, written beside the present data, every record compared, changed over while the app
+starts, with a way back. **Test** does the whole import and removes it again.
+
+**Every night at 11 PM** the same file is made and, once the owner has connected it, copied into Google Drive in a folder named after the day. Nothing in Drive
+is deleted unless the owner sets a number of days.
+
+**An imported copy is in standby:** no automatic order, stop, message, paid AI or Drive copy until the owner makes it live. Found while testing: a second server
+signed in to the same account hears the first one's fills and would have placed a second stop; it no longer does.
+
+**On the server:** `stock-deploy --import FILE [--check]` and `stock-deploy --new-server`. The guide: `docs/moving-to-another-server.md`.
+
+| Measured on made-up data (1.24 million records, 860 MB) | |
+|---|---|
+| Backup | 36 s, 363 MB |
+| Import, every record compared | 51 s |
+| Change-over | 10 ms |
+
+Two servers with a database each were run side by side: after the import the second answered ten pages exactly as the first, with the first one's sign-in.
+
+**No change** to any model, call or limit. The order path changes only where the standby mark stands.
+
 ## 2 January 2027 · The daily backup closes its gaps (first step of Backup Database, which the owner asked for)
 
 **Repaired: each restart lost the headlines.** They were saved in the database, but their list was missing from the ones read at the start (and from the

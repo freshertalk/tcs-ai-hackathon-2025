@@ -56,7 +56,7 @@ function Tile({ id, tone, icon, title, value, sub, open, onToggle }) {
 
 export default function SystemRow({ isSuper }) {
   const [d, setD] = useState({});
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState(() => (window.location.hash === "#data" ? "data" : "")); // back from Google (CloneCard.jsx)
   useEffect(() => {
     let alive = true;
     const put = (k) => (v) => alive && setD((x) => ({ ...x, [k]: v }));

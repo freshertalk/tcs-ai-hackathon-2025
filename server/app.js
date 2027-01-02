@@ -180,6 +180,8 @@ const { mountTrading } = require("./trading/routes");
 const controls = require("./trading/controls"); // 1 Jan 2027: every switch of trading in one list
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
 const { TradingLease } = require("./trading/lease");
+const { Standby, ownAddress } = require("./clone/standby");
+const { CloneService } = require("./clone/service");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
 const { isOurs: isGuardians } = require("./riskguardian/venue");
 const { ChatTrade, ChatTradeError, QUICK_ACTIONS } = require("./chattrade/engine");
@@ -423,7 +425,12 @@ function createApp(/** @type {Opts} */ opts = {}) {
   }
   // 6 Dec 2026 (server/trading/lease.js): one server sends AUTOMATIC orders on this data folder's Zerodha account. A second
   // DrishtiAI started on the same data (an overlapping pm2 restart, a start by hand) stands by and says so. Pressed orders never ask.
-  const tradingLease = opts.tradingLease || new TradingLease({ file: path.join(dataDir, "trading.lease"), now: opts.now, log: opts.log || console });
+  // 2 Jan 2027 (server/clone/standby.js): an imported copy, or a retired server, sends nothing by itself until the owner says it is live
+  const standby = new Standby(dataDir);
+  const parked = () => standby.why();
+  const tradingLease = opts.tradingLease || new TradingLease({ file: path.join(dataDir, "trading.lease"), now: opts.now, log: opts.log || console, standby: parked });
+  if (ai.master) ai.master.parked = parked;
+  if (trading) trading.parked = parked;
 
   // A person's OWN Zerodha account (server/accounts.js): someone on the admin list, switched on by the owner, connects
   // their own Kite ID and trades on it — their key, their switch, their limits, their audit trail. Each gets a trading
@@ -441,6 +448,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       log: opts.log || console,
       gapMs: opts.marketGaps ? 0 : undefined,
     });
+  accounts.parked = parked;
   const prefs = opts.prefs || new Prefs({ docs: store.docs });
 
   // What AI Live and AI Research may know about the trader, READ-ONLY: this stock's position and the
@@ -975,6 +983,15 @@ function createApp(/** @type {Opts} */ opts = {}) {
       return fail("state");
     }
     if (typeof req.query.code !== "string") return fail("google");
+    // the owner's "Connect Google Drive" comes back here too (one address is registered at Google): it starts no session and signs nobody in
+    if (pending.drive) {
+      const u = currentUser(req);
+      if (!u || !u.owner) return fail("unauthorized");
+      const why = await clone.connected(req.query.code, redirectUri(req));
+      audit(req, "backup_drive", u.email, { ok: !why });
+      res.append("Set-Cookie", clear);
+      return res.redirect(`${ADMIN_BASE}?part=settings#data`);
+    }
 
     /** @type {Profile | undefined} */ let profile;
     try {
@@ -1365,6 +1382,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
 
   /* ------------------------------------------------ messages to the owner's phone (Telegram) */
   const notifier = opts.notifier || new Notifier({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(/** @type {string} */ (t), settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(/** @type {string} */ (b), settingsKey) }, fetchImpl: opts.notifyFetch || globalThis.fetch, now: opts.now, log: opts.log || console });
+  notifier.parked = parked;
   mountNotify(app, { notifier, requireSuper, limiter });
   const voice = notifier.voice || new Voice({ now: opts.now }); // the words of every message to the phone (server/messages.js)
   // every message speaks to the signed-in owner by name: the sign-in record's, unless another was typed on the card (notify.js `name`)
@@ -1431,6 +1449,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     now: opts.now,
     log: opts.log || console,
   });
+  mailDigest.parked = parked;
   notifier.mail = mailDigest;
   liveBook.needed = () => {
     try {
@@ -1873,6 +1892,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   whatsappRef = whatsapp;
   whatsapp.who = () => notifier.name();
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
+  whatsapp.parked = parked;
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
   /** @type {{ also?: Function }} */ (notifier).also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" || kind === "trades" || kind === "market" ? whatsapp.send(text, { kind }) : null);
@@ -2501,14 +2521,52 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // the vault's status and the market-data downloads (bars and order-book tapes).
   const vault = opts.vault || new Vault({ docs: store.docs, dataDir, recorder, now: opts.now, log: opts.log || console });
   if (!/** @type {{ options?: object }} */ (vault).options) /** @type {{ options?: object }} */ (vault).options = optionRecorder; // the option tape's downloads (4 Dec 2026)
+  // The whole backup, its way in, and the nightly copy in the owner's Google Drive (server/clone/service.js, 2 Jan 2027)
+  const clone = opts.clone || new CloneService({
+    docs: store.docs,
+    dataDir,
+    keys: { settings: settingsKey, session: sessionKey },
+    google: credentials,
+    now: opts.now,
+    log: opts.log || console,
+    standby,
+    fetchImpl: opts.driveFetch,
+    busy: () => (supervisor.running ? `"${(supervisor.duties.find((/** @type {{ id: string }} */ x) => x.id === /** @type {{ id: string }} */ (supervisor.running).id) || { name: "A job" }).name}" is running now. Try again when it is done.` : ""),
+    tell: (text) => notifier.send(voice.note({ level: "warn", title: "Nightly backup", text }), "ops"),
+    // not connected: nothing can be asked; the screen says to look in Kite first
+    trades: async () => {
+      if (market.mode() !== "kite") return "";
+      const [p, o] = await Promise.all([trading.positions(), trading.orders()]);
+      const open = p.net.filter((x) => x.quantity !== 0).length;
+      const waits = o.filter((x) => /^(OPEN|TRIGGER PENDING|AMO REQ RECEIVED|MODIFY PENDING|VALIDATION PENDING)/.test(String(x.status))).length;
+      return open || waits ? `This waits until nothing is open at Zerodha: ${open} position${open === 1 ? "" : "s"} and ${waits} order${waits === 1 ? "" : "s"} are.` : "";
+    },
+    ...(process.env.NODE_TEST_CONTEXT ? { restart: () => false } : {}),
+  });
   const vWrap = (/** @type {(req: Req, res: Response2) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       await fn(req, res);
     } catch (err) {
-      console.error("[vault]", err && err.message ? err.message : err);
-      if (!res.headersSent) res.status(500).json({ error: "vault_failed", message: err.message || "The download failed." });
+      if (!err.status) console.error("[vault]", err && err.message ? err.message : err);
+      if (!res.headersSent) res.status(err.status || 500).json({ error: err.code || "vault_failed", message: err.message || "The download failed." });
       else res.end();
     }
+  };
+  // the whole backups are the owner's alone; anybody else is not even told that there are some
+  const fullOf = (/** @type {Req} */ req) => (/** @type {Signed} */ (req).user.owner ? { full: { ...clone.status(), ready: standby.on() ? beforeLive() : null } } : {});
+  // what the owner looks at before "Make this server live"
+  const beforeLive = () => {
+    const c = clone.status().plan;
+    const clock = exchangeClock.status();
+    const off = Math.abs(clock.offsetMs || 0);
+    const kite = market.mode() === "kite";
+    const ip = ownAddress();
+    return [
+      ...(c && c.lines ? [{ what: "Clone check", ok: c.lines.every((l) => l.ok), text: c.lines.every((l) => l.ok) ? "passed, every record compared" : "not passed" }] : []),
+      { what: "Zerodha", ok: kite, text: kite ? "signed in" : "not signed in on this server yet" },
+      { what: "Clock", ok: Boolean(clock.syncedAt) && off < 2000, text: clock.syncedAt ? `${(off / 1000).toFixed(1)} s away from the time servers` : "not compared with a time server yet" },
+      { what: "Address", ok: Boolean(ip), text: ip ? `${ip}. The Kite developer console must have this one, or Zerodha refuses the orders.` : "this machine does not show its public address: look in the hosting company's panel, and enter it in the Kite developer console." },
+    ];
   };
   const sendFile = (/** @type {Response2} */ res, /** @type {string} */ name, /** @type {string} */ type, /** @type {string} */ body) => {
     res.set({ "Content-Type": type, "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" });
@@ -2523,8 +2581,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
     for await (const piece of pieces) if (piece && !gz.write(piece)) await new Promise((r) => gz.once("drain", r));
     gz.end();
   };
-  app.get("/api/admin/vault", requireSuper, limiter(60, 60 * 1000), vWrap(async (req, res) => res.json({ ...vault.status(), datasets: await vault.datasets(), recorder: recorder.status() })));
-  app.get("/api/admin/vault/status", requireSuper, limiter(120, 60 * 1000), vWrap(async (req, res) => res.json(vault.status())));
+  app.get("/api/admin/vault", requireSuper, limiter(60, 60 * 1000), vWrap(async (req, res) => res.json({ ...vault.status(), datasets: await vault.datasets(), recorder: recorder.status(), ...fullOf(req) })));
+  app.get("/api/admin/vault/status", requireSuper, limiter(120, 60 * 1000), vWrap(async (req, res) => res.json({ ...vault.status(), ...fullOf(req) })));
   app.put("/api/admin/vault/settings", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     vault.setSettings({ auto: /** @type {boolean} */ (typeof b.auto === "boolean" ? b.auto : undefined), keep: Number.isInteger(b.keep) ? b.keep : undefined });
@@ -2535,15 +2593,60 @@ function createApp(/** @type {Opts} */ opts = {}) {
     res.json(vault.status());
   }));
   app.get("/api/admin/vault/backups/:file", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
+    const whole = clone.pathOf(req.params.file);
+    if (whole) {
+      audit(req, "backup_download", /** @type {Signed} */ (req).user.email, { file: path.basename(whole) });
+      // (sendFile answers a request for a part: a broken download goes on where it stopped)
+      return res.sendFile(whole, { dotfiles: "allow", headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${path.basename(whole)}"`, "Cache-Control": "no-store" } }, () => {});
+    }
     const p = vault.pathOf(String(req.params.file || ""));
     if (!p) return missing(res, "There is no backup with that name.");
     res.set({ "Content-Type": "application/gzip", "Content-Disposition": `attachment; filename="${path.basename(p)}"`, "Cache-Control": "no-store" });
     fs.createReadStream(p).on("error", () => res.end()).pipe(res);
   }));
   app.delete("/api/admin/vault/backups/:file", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
-    if (!vault.remove(String(req.params.file || ""))) return missing(res, "There is no backup with that name.");
-    res.json(vault.status());
+    const f = String(req.params.file || "");
+    if (!clone.remove(f) && !vault.remove(f)) return missing(res, "There is no backup with that name.");
+    res.json({ ...vault.status(), ...fullOf(req) });
   }));
+  // everything the two buttons do, one word each; what takes long goes on in the background and vault/status says how far it is
+  const DO = /** @type {Record<string, (b: any, req: Req, res: Response2) => unknown>} */ ({
+    passphrase: (b) => clone.setPass(b.pass, b.again),
+    full: () => void clone.backup().catch(() => {}),
+    cancel: () => clone.cancel(),
+    send: (b) => void clone.sendNow(String(b.file || "")).catch(() => {}),
+    drive: (b) => clone.setDrive(b),
+    connect: (b, req, res) => {
+      const state = randomToken(18);
+      const url = clone.connectUrl(redirectUri(req), state, b.wide === true);
+      res.append("Set-Cookie", cookie(OAUTH_COOKIE, sign(/** @type {any} */ ({ state, drive: true }), sessionKey, OAUTH_TTL), { maxAge: OAUTH_TTL, path: "/api/auth/google", secure: isSecure(req) }));
+      return { url };
+    },
+    disconnect: () => clone.disconnect(),
+    list: async () => ({ copies: await clone.driveList() }),
+    fetch: (b) => void clone.fetchDrive(String(b.id || "")).catch(() => {}),
+    upload: (b) => clone.uploadBegin(b),
+    check: (b) => void clone.check(b.file, String(b.pass || "")).catch(() => {}),
+    test: (b) => void clone.rehearse(b.file, String(b.pass || "")).catch(() => {}),
+    import: (b) => void clone.importFile(b.file, String(b.pass || ""), b.word).catch(() => {}),
+    back: () => clone.goBack(),
+    forget: () => clone.forget(),
+    remove: (b) => void clone.remove(String(b.file || "")),
+    live: (b) => {
+      if (b.sure !== true) throw Object.assign(new Error("Say first that the other server is stopped or retired."), { status: 400, code: "sure" });
+      standby.live();
+    },
+    retire: () => standby.retire(),
+  });
+  const QUIET = new Set(["list", "upload", "cancel"]);
+  app.post("/api/admin/vault/do/:what", requireOwner, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
+    const what = String(req.params.what);
+    if (!Object.prototype.hasOwnProperty.call(DO, what)) return missing(res, "There is no such action.");
+    const more = await DO[what](req.body || {}, req, res);
+    if (!QUIET.has(what)) audit(req, `backup_${what}`, /** @type {Signed} */ (req).user.email, {});
+    res.json({ ...vault.status(), ...fullOf(req), ...(more && typeof more === "object" ? more : {}) });
+  }));
+  app.put("/api/admin/vault/piece", requireOwner, limiter(3000, 10 * 60 * 1000), express.raw({ type: () => true, limit: "5mb" }), vWrap(async (req, res) => res.json(clone.uploadPiece(Number(req.query.at), String(req.query.sha || ""), req.body))));
   app.get("/api/admin/vault/collection/:name", requireOwner, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
     const name = String(req.params.name || "");
     const items = vault.items(name);
@@ -2567,8 +2670,14 @@ function createApp(/** @type {Opts} */ opts = {}) {
     if (body === null) return missing(res);
     sendFile(res, `${name.replace(/\//g, "-")}.jsonl`, "application/x-ndjson; charset=utf-8", body);
   }));
+  // the big files, every session or stock in one: /tape.csv.gz, /options.csv.gz, /history.csv.gz (one route, the same addresses)
+  const everyOne = /** @type {Record<string, (res: Response2) => Promise<void>>} */ ({});
+  app.get("/api/admin/vault/:which.csv.gz", requireSuper, limiter(18, 10 * 60 * 1000), vWrap(async (req, res) => {
+    const which = String(req.params.which);
+    return Object.prototype.hasOwnProperty.call(everyOne, which) ? everyOne[which](res) : missing(res);
+  }));
   // the recorded tape: one session as a spreadsheet, or every session in one compressed file
-  app.get("/api/admin/vault/tape.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
+  everyOne.tape = async (res) => {
     const dates = recorder.status().days.map((/** @type {{ date: string }} */ d) => d.date).concat(Object.keys(recorder._index().days)).filter((/** @type {string} */ d, /** @type {number} */ i, /** @type {string[]} */ a) => a.indexOf(d) === i).sort();
     await gzStream(res, "recorded-tape.csv.gz", (async function* pieces() {
       let first = true;
@@ -2579,9 +2688,9 @@ function createApp(/** @type {Opts} */ opts = {}) {
         first = false;
       }
     })());
-  }));
+  };
   // the option tape: one session's chain summaries as a spreadsheet, or every session in one compressed file
-  app.get("/api/admin/vault/options.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
+  everyOne.options = async (res) => {
     const dates = optionRecorder.status().days.map((/** @type {{ date: string }} */ d) => d.date).sort();
     await gzStream(res, "recorded-option-chains.csv.gz", (async function* pieces() {
       let first = true;
@@ -2592,7 +2701,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         first = false;
       }
     })());
-  }));
+  };
   app.get("/api/admin/vault/options/:date", requireSuper, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
     const date = String(req.params.date || "");
     const csv = /^\d{4}-\d{2}-\d{2}$/.test(date) ? await optionRecorder.csv(date) : null;
@@ -2606,7 +2715,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     sendFile(res, `recorded-tape-${date}.csv`, "text/csv; charset=utf-8", csv);
   }));
   // the NIFTY 100's stored 5-minute history: one stock as a spreadsheet, or every stock in one compressed file
-  app.get("/api/admin/vault/history.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
+  everyOne.history = async (res) => {
     const symbols = vault.historySymbols();
     await gzStream(res, "nifty100-5minute-history.csv.gz", (async function* pieces() {
       for (let i = 0; i < symbols.length; i += 1) {
@@ -2614,7 +2723,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         await new Promise((r) => setImmediate(r));
       }
     })());
-  }));
+  };
   app.get("/api/admin/vault/history/:symbol", requireSuper, limiter(120, 10 * 60 * 1000), vWrap(async (req, res) => {
     const symbol = String(req.params.symbol || "").toUpperCase().slice(0, 25);
     const csv = vault.historyCsv(symbol);
@@ -3202,7 +3311,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       docs: store.docs,
       publish: () => live.publish("riskguardian", "guardian"),
       notify: (/** @type {string} */ text, /** @type {Told2 | undefined} */ a) => notifier.send(a ? voice.note({ level: a.level, title: `${a.paper ? "Paper: " : ""}${a.title}`, text: a.text }) : text, "risk"),
-      mail: /** @type {(o: unknown) => unknown} */ (/** @type {unknown} */ ((/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailDigest.on() ? mailDigest.note(voice.note({ level: "danger", title: String(subject).replace(/^Risk Guardian: /, ""), text }), "risk") : mailer.configured() ? mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject, text })) : null))),
+      mail: /** @type {(o: unknown) => unknown} */ (/** @type {unknown} */ ((/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailDigest.on() ? mailDigest.note(voice.note({ level: "danger", title: String(subject).replace(/^Risk Guardian: /, ""), text }), "risk") : mailer.configured() && !standby.on() ? mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject, text })) : null))),
       isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       // the week's and the month's limits are the day trader's: a holding of months sold in between is neither their loss nor their gain
       journalDays: (/** @type {{ fromDay: string, toDay: string }} */ { fromDay, toDay }) =>
@@ -4197,6 +4306,16 @@ function createApp(/** @type {Opts} */ opts = {}) {
           run: async () => champions.keep(),
         },
         {
+          // 2 Jan 2027, the owner: "take automatically backup daily once at 11 PM IST" into their Google Drive, a folder for each day
+          id: "full-backup",
+          name: "The whole backup, 11:00 PM",
+          what: "Writes the whole database, its files and keys to one locked file at 11:00 PM every night and puts a copy into the day's own folder in the owner's Google Drive. Waits for a job that is running; a missed night is made up until 8:30 AM.",
+          quietOnly: true,
+          maxMs: 3 * 3600000,
+          due: () => clone.due(),
+          run: () => clone.nightly(),
+        },
+        {
           // last on purpose: the day's backup is made after everything else has caught up
           id: "backup",
           name: "Backup of the whole database",
@@ -4737,7 +4856,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       if (!notifier.on("ops")) return;
       await notifier.send(voice.note({ level: x.over ? "ok" : "warn", title: x.title, text: x.body }), "ops");
       // with the e-mail of the hour on, this is in it, at once: one mail, not two (server/mail-digest.js)
-      if (!mailDigest.on() && mailer.configured()) await mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body }));
+      if (!mailDigest.on() && mailer.configured() && !standby.on()) await mailer.send(/** @type {Parameters<typeof mailer.send>[0]} */ ({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body }));
     }),
   });
   const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
@@ -4921,6 +5040,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     longHistory: () => longHistory.status(),
     jobs: () => supervisor.status(),
     calendar: () => dayCal.health(),
+    backup: () => clone.ops(), // last night's result, and nothing that says where the copies are
     // which records fill the memory: the market's own only, by name, count and size (30 Dec 2026)
     records: () => (typeof /** @type {Sized} */ (store.docs).sizes === "function" ? /** @type {Required<Sized>} */ (/** @type {unknown} */ (store.docs)).sizes().filter((/** @type {{ name: string }} */ x) => !/kundali|loan|expense|journal|own_|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
     // the news hub's own sources (the ones it ships with, never one the owner typed): do their feeds answer, and how fast is a headline here
@@ -5014,7 +5134,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);
   if (opts.liveWatch !== false) live.start();
 
-  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, scanner, market, ai, trading, riskGuardian, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, holidays, nseHolidays, exchangeClock, filings, delivery, setup, googleConfigured: () => credentials().source !== "none" });
+  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, clone, horizon, openForecast, autopilot, robot, scanner, market, ai, trading, riskGuardian, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, holidays, nseHolidays, exchangeClock, filings, delivery, setup, googleConfigured: () => credentials().source !== "none" });
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
       res.json(await buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: /** @type {Signed} */ (req).user.role === "superadmin" }));
@@ -5032,7 +5152,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
       return "";
     }
   };
-  app.get("/api/admin/build", requireAdmin, (req, res) => res.json({ build: buildOf() }));
+  app.get("/api/admin/build", requireAdmin, (req, res) => res.json({ build: buildOf(), ...(standby.on() ? { standby: standby.why() } : {}) }));
 
   app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
 
@@ -5176,6 +5296,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     recorder,
     optionRecorder,
     vault,
+    clone,
     accounts,
     prefs,
     autopilot,
@@ -5245,11 +5366,11 @@ module.exports = {
 /** @typedef {import("./watchboard").LastOfOut} LastOfOut */
 /** @typedef {import("express").NextFunction} NextFunction */
 /** @typedef {import("express").Response} Response2 */
-/** @typedef {{ academy?: InstanceType<typeof import("./academy/service").AcademyService>, academyGapMs?: number, academyResume?: boolean, academySleep?: (ms: number) => Promise<unknown>, accounts?: InstanceType<typeof import("./accounts").Accounts>, ahead?: InstanceType<typeof import("./ahead").Ahead>, ai?: InstanceType<typeof import("./ai/service").AiService>, aiFetch?: () => Promise<void>, aiGuard?: boolean, aiMaster?: boolean, alertWatch?: boolean, alertWatchService?: InstanceType<typeof import("./alert-watch").AlertWatch>, allowDemo?: boolean, analysis?: InstanceType<typeof import("./analysis/service").DayAnalysis>, analysisAuto?: boolean, authNow?: () => number, autoSwitch?: boolean, autopilot?: InstanceType<typeof import("./autopilot").Autopilot>, autopilotWatch?: boolean, benchService?: InstanceType<typeof import("./bench").Bench>, benchWide?: boolean, bestcast?: InstanceType<typeof import("./bestcast").Bestcast>, buildDir?: string, pulse?: boolean, callWatch?: InstanceType<typeof import("./call-watch").CallWatch> | false, callcardService?: InstanceType<typeof import("./callcard").CallCards>, captcha?: boolean | InstanceType<typeof import("./captcha").Captcha>, chatTrade?: InstanceType<typeof import("./chattrade/engine").ChatTrade>, chatTradeClient?: object, chatTradeFetch?: typeof fetch, chatTradeWatch?: boolean, consensus?: InstanceType<typeof import("./consensus").Consensus>, critical?: InstanceType<typeof import("./critical").CriticalAlerts>, daily500Service?: InstanceType<typeof import("./longhistory").LongHistory>, dailyCheck?: InstanceType<typeof import("./dailycheck").DailyCheck>, dataDir?: string, daypicks?: InstanceType<typeof import("./daypicks").DayPicks>, daypicksGapMs?: number, daypicksWatch?: boolean, daypicksWide?: boolean, deepHistoryService?: InstanceType<typeof import("./deephistory").DeepHistory>, delivery?: InstanceType<typeof import("./market/delivery").DeliveryStore>, deliveryFetch?: typeof fetch, deliveryWatch?: boolean, deployRoot?: string, deskNews?: InstanceType<typeof import("./desknews").DeskNews>, disciplineWatch?: boolean, disciplineWatchService?: InstanceType<typeof import("./discipline-watch").DisciplineWatch>, docs?: InstanceType<typeof import("./docs").FileDocs>, env?: Record<string, string | undefined>, evidence?: InstanceType<typeof import("./evidence").Evidence>, evidenceAsk?: (req: any) => Promise<any>, exchangeClock?: InstanceType<typeof import("./clock").ExchangeClock>, exitGuard?: InstanceType<typeof import("./trading/exitguard").ExitGuard>, expenses?: InstanceType<typeof import("./expenses").Expenses>, expiryCalendar?: InstanceType<typeof import("./expiry").ExpiryCalendar>, expiryFetch?: typeof fetch, expiryWatch?: boolean, filings?: InstanceType<typeof import("./filings").Filings>, dayCalendarFetch?: typeof fetch, filingsFetch?: typeof fetch, filingsWatch?: boolean, flags?: InstanceType<typeof import("./flags").Flags>, flightDeck?: InstanceType<typeof import("./flight").FlightDeck>, flightWatch?: boolean, globalFeed?: InstanceType<typeof import("./market/global").GlobalFeed>, globalFetch?: typeof fetch, google?: typeof defaultGoogle, gradeLab?: InstanceType<typeof import("./gradelab").GradeLab>, holidayFetch?: typeof fetch, holidays?: InstanceType<typeof import("./holidays/service").HolidayService>, horizon?: InstanceType<typeof import("./horizon").Horizon>, horizonWatch?: boolean, hours?: boolean, idempotency?: InstanceType<typeof import("./idempotency").Idempotency>, indexFetch?: typeof fetch, indexHistory?: InstanceType<typeof import("./index-history").IndexHistory>, indexWatch?: boolean, journalCapture?: boolean, journalCaptureService?: InstanceType<typeof import("./journal-capture").JournalCapture>, kundali?: InstanceType<typeof import("./kundali").Kundali>, learn?: InstanceType<typeof import("./learn").LearnWatch>, learnWatch?: boolean, learning?: InstanceType<typeof import("./learning/service").LearningService>, learningFetch?: typeof fetch, learningWatch?: boolean, liveBook?: boolean, liveBookService?: InstanceType<typeof import("./trading/livebook").LiveBook>, liveDocs?: boolean, liveHub?: InstanceType<typeof import("./live").LiveHub>, liveWatch?: boolean, loanDesk?: InstanceType<typeof import("./ai/loandesk").LoanDesk>, loanIntake?: InstanceType<typeof import("./loan-intake").LoanIntake>, loanWatch?: boolean, loans?: InstanceType<typeof import("./loans").Loans>, log?: Log, longHistoryService?: InstanceType<typeof import("./longhistory").LongHistory>, mailTransport?: Function, mailer?: InstanceType<typeof import("./mailer").Mailer>, market?: InstanceType<typeof import("./market/service").MarketService>, marketFetch?: (url: string, init?: Init) => Promise<FetchImpl>, marketGaps?: { quote: number, historical: number, other: number }, marketWs?: Function | null, membersService?: InstanceType<typeof import("./members").Members>, memory?: InstanceType<typeof import("./memory").MemoryGovernor>, memoryWatch?: boolean, metricsLoop?: boolean, morning?: InstanceType<typeof import("./morning").Morning>, morningAi?: InstanceType<typeof import("./morning-ai").MorningAI>, morningAiWatch?: boolean, morningTenService?: InstanceType<typeof import("./morningten").MorningTen>, morningWatch?: boolean, needGate?: InstanceType<typeof import("./ai/need").NeedGate>, newsFetch?: typeof fetch, notifier?: InstanceType<typeof import("./notify").Notifier>, notifyFetch?: typeof fetch, now?: () => number, nowcast?: InstanceType<typeof import("./nowcast").Nowcast>, nseHolidays?: InstanceType<typeof import("./holidays/nse-service").NseHolidayService>, oiStudy?: InstanceType<typeof import("./oistudy").OiStudy>, openForecast?: InstanceType<typeof import("./open-forecast").OpenForecast>, openForecastWatch?: boolean, opsWatch?: InstanceType<typeof import("./ops-watch").OpsWatch> | false, optionRecorder?: InstanceType<typeof import("./optrecorder").OptionRecorder>, paper?: InstanceType<typeof import("./paper/service").PaperService>, paperAuto?: boolean, picksWatch?: boolean, prefs?: InstanceType<typeof import("./prefs").Prefs>, rateLimit?: boolean, realFeedback?: InstanceType<typeof import("./realfeedback").RealFeedback>, recorder?: InstanceType<typeof import("./recorder").Recorder>, recorderWatch?: boolean, researchAuto?: boolean, rgCalibrator?: InstanceType<typeof import("./riskguardian/calibrate").Calibrator>, riskGuardian?: InstanceType<typeof import("./riskguardian/engine").RiskGuardian>, riskGuardianWatch?: boolean, robot?: InstanceType<typeof import("./robot/service").PaperRobot>, robotAuto?: boolean, robotGapMs?: number, scanner?: boolean, scannerService?: InstanceType<typeof import("./scanner").Scanner>, screenerIndex?: string, setup?: InstanceType<typeof import("./setup").TradeSetup>, setupFactory?: InstanceType<typeof import("./setupfactory").SetupFactory>, setupFetch?: typeof fetch, setupLab?: boolean, setupLabService?: InstanceType<typeof import("./setuplab").SetupLab>, setupWatch?: boolean, shield?: boolean, shieldLag?: () => number, sniper?: InstanceType<typeof import("./sniper").Sniper>, sniperWatch?: boolean, socialFetch?: typeof fetch, socialService?: InstanceType<typeof import("./social/service").SocialService>, socialWatch?: boolean, socialWatchService?: InstanceType<typeof import("./social-watch").SocialWatch>, supervisor?: InstanceType<typeof import("./supervisor").Supervisor>, supervisorGraceMs?: number, supervisorWatch?: boolean, surveillance?: InstanceType<typeof import("./market/surveillance").Surveillance>, tenWatch?: boolean, tickerOptions?: { retryMs: number, idleMs: number }, topPicks?: InstanceType<typeof import("./picks").TopPicks>, tradeCore?: InstanceType<typeof import("./tradecore").TradeCore>, tradeCoreWatch?: boolean, tradeDecider?: InstanceType<typeof import("./ai/tradedecision").TradeDecider>, trading?: InstanceType<typeof import("./trading/service").TradingService>, tradingFetch?: (url: string, init?: Init) => Promise<FetchImpl>, tradingLease?: InstanceType<typeof import("./trading/lease").TradingLease>, tradingSweep?: boolean, trainGuard?: InstanceType<typeof import("./train-guard").TrainGuard> | null, usageService?: InstanceType<typeof import("./usage").Usage>, vault?: InstanceType<typeof import("./vault").Vault>, warmTier?: InstanceType<typeof import("./warmtier").WarmTier>, warmup?: InstanceType<typeof import("./warmup").Warmup>, whatsapp?: InstanceType<typeof import("./whatsapp").WhatsAppService>, whatsappAuto?: boolean, whatsappFetch?: typeof fetch, wideHistoryService?: InstanceType<typeof import("./widehistory").WideHistory>, workApart?: boolean, worldLean?: InstanceType<typeof import("./worldlean").WorldLean> | false }} Opts */
+/** @typedef {{ clone?: InstanceType<typeof CloneService>, driveFetch?: typeof fetch, academy?: InstanceType<typeof import("./academy/service").AcademyService>, academyGapMs?: number, academyResume?: boolean, academySleep?: (ms: number) => Promise<unknown>, accounts?: InstanceType<typeof import("./accounts").Accounts>, ahead?: InstanceType<typeof import("./ahead").Ahead>, ai?: InstanceType<typeof import("./ai/service").AiService>, aiFetch?: () => Promise<void>, aiGuard?: boolean, aiMaster?: boolean, alertWatch?: boolean, alertWatchService?: InstanceType<typeof import("./alert-watch").AlertWatch>, allowDemo?: boolean, analysis?: InstanceType<typeof import("./analysis/service").DayAnalysis>, analysisAuto?: boolean, authNow?: () => number, autoSwitch?: boolean, autopilot?: InstanceType<typeof import("./autopilot").Autopilot>, autopilotWatch?: boolean, benchService?: InstanceType<typeof import("./bench").Bench>, benchWide?: boolean, bestcast?: InstanceType<typeof import("./bestcast").Bestcast>, buildDir?: string, pulse?: boolean, callWatch?: InstanceType<typeof import("./call-watch").CallWatch> | false, callcardService?: InstanceType<typeof import("./callcard").CallCards>, captcha?: boolean | InstanceType<typeof import("./captcha").Captcha>, chatTrade?: InstanceType<typeof import("./chattrade/engine").ChatTrade>, chatTradeClient?: object, chatTradeFetch?: typeof fetch, chatTradeWatch?: boolean, consensus?: InstanceType<typeof import("./consensus").Consensus>, critical?: InstanceType<typeof import("./critical").CriticalAlerts>, daily500Service?: InstanceType<typeof import("./longhistory").LongHistory>, dailyCheck?: InstanceType<typeof import("./dailycheck").DailyCheck>, dataDir?: string, daypicks?: InstanceType<typeof import("./daypicks").DayPicks>, daypicksGapMs?: number, daypicksWatch?: boolean, daypicksWide?: boolean, deepHistoryService?: InstanceType<typeof import("./deephistory").DeepHistory>, delivery?: InstanceType<typeof import("./market/delivery").DeliveryStore>, deliveryFetch?: typeof fetch, deliveryWatch?: boolean, deployRoot?: string, deskNews?: InstanceType<typeof import("./desknews").DeskNews>, disciplineWatch?: boolean, disciplineWatchService?: InstanceType<typeof import("./discipline-watch").DisciplineWatch>, docs?: InstanceType<typeof import("./docs").FileDocs>, env?: Record<string, string | undefined>, evidence?: InstanceType<typeof import("./evidence").Evidence>, evidenceAsk?: (req: any) => Promise<any>, exchangeClock?: InstanceType<typeof import("./clock").ExchangeClock>, exitGuard?: InstanceType<typeof import("./trading/exitguard").ExitGuard>, expenses?: InstanceType<typeof import("./expenses").Expenses>, expiryCalendar?: InstanceType<typeof import("./expiry").ExpiryCalendar>, expiryFetch?: typeof fetch, expiryWatch?: boolean, filings?: InstanceType<typeof import("./filings").Filings>, dayCalendarFetch?: typeof fetch, filingsFetch?: typeof fetch, filingsWatch?: boolean, flags?: InstanceType<typeof import("./flags").Flags>, flightDeck?: InstanceType<typeof import("./flight").FlightDeck>, flightWatch?: boolean, globalFeed?: InstanceType<typeof import("./market/global").GlobalFeed>, globalFetch?: typeof fetch, google?: typeof defaultGoogle, gradeLab?: InstanceType<typeof import("./gradelab").GradeLab>, holidayFetch?: typeof fetch, holidays?: InstanceType<typeof import("./holidays/service").HolidayService>, horizon?: InstanceType<typeof import("./horizon").Horizon>, horizonWatch?: boolean, hours?: boolean, idempotency?: InstanceType<typeof import("./idempotency").Idempotency>, indexFetch?: typeof fetch, indexHistory?: InstanceType<typeof import("./index-history").IndexHistory>, indexWatch?: boolean, journalCapture?: boolean, journalCaptureService?: InstanceType<typeof import("./journal-capture").JournalCapture>, kundali?: InstanceType<typeof import("./kundali").Kundali>, learn?: InstanceType<typeof import("./learn").LearnWatch>, learnWatch?: boolean, learning?: InstanceType<typeof import("./learning/service").LearningService>, learningFetch?: typeof fetch, learningWatch?: boolean, liveBook?: boolean, liveBookService?: InstanceType<typeof import("./trading/livebook").LiveBook>, liveDocs?: boolean, liveHub?: InstanceType<typeof import("./live").LiveHub>, liveWatch?: boolean, loanDesk?: InstanceType<typeof import("./ai/loandesk").LoanDesk>, loanIntake?: InstanceType<typeof import("./loan-intake").LoanIntake>, loanWatch?: boolean, loans?: InstanceType<typeof import("./loans").Loans>, log?: Log, longHistoryService?: InstanceType<typeof import("./longhistory").LongHistory>, mailTransport?: Function, mailer?: InstanceType<typeof import("./mailer").Mailer>, market?: InstanceType<typeof import("./market/service").MarketService>, marketFetch?: (url: string, init?: Init) => Promise<FetchImpl>, marketGaps?: { quote: number, historical: number, other: number }, marketWs?: Function | null, membersService?: InstanceType<typeof import("./members").Members>, memory?: InstanceType<typeof import("./memory").MemoryGovernor>, memoryWatch?: boolean, metricsLoop?: boolean, morning?: InstanceType<typeof import("./morning").Morning>, morningAi?: InstanceType<typeof import("./morning-ai").MorningAI>, morningAiWatch?: boolean, morningTenService?: InstanceType<typeof import("./morningten").MorningTen>, morningWatch?: boolean, needGate?: InstanceType<typeof import("./ai/need").NeedGate>, newsFetch?: typeof fetch, notifier?: InstanceType<typeof import("./notify").Notifier>, notifyFetch?: typeof fetch, now?: () => number, nowcast?: InstanceType<typeof import("./nowcast").Nowcast>, nseHolidays?: InstanceType<typeof import("./holidays/nse-service").NseHolidayService>, oiStudy?: InstanceType<typeof import("./oistudy").OiStudy>, openForecast?: InstanceType<typeof import("./open-forecast").OpenForecast>, openForecastWatch?: boolean, opsWatch?: InstanceType<typeof import("./ops-watch").OpsWatch> | false, optionRecorder?: InstanceType<typeof import("./optrecorder").OptionRecorder>, paper?: InstanceType<typeof import("./paper/service").PaperService>, paperAuto?: boolean, picksWatch?: boolean, prefs?: InstanceType<typeof import("./prefs").Prefs>, rateLimit?: boolean, realFeedback?: InstanceType<typeof import("./realfeedback").RealFeedback>, recorder?: InstanceType<typeof import("./recorder").Recorder>, recorderWatch?: boolean, researchAuto?: boolean, rgCalibrator?: InstanceType<typeof import("./riskguardian/calibrate").Calibrator>, riskGuardian?: InstanceType<typeof import("./riskguardian/engine").RiskGuardian>, riskGuardianWatch?: boolean, robot?: InstanceType<typeof import("./robot/service").PaperRobot>, robotAuto?: boolean, robotGapMs?: number, scanner?: boolean, scannerService?: InstanceType<typeof import("./scanner").Scanner>, screenerIndex?: string, setup?: InstanceType<typeof import("./setup").TradeSetup>, setupFactory?: InstanceType<typeof import("./setupfactory").SetupFactory>, setupFetch?: typeof fetch, setupLab?: boolean, setupLabService?: InstanceType<typeof import("./setuplab").SetupLab>, setupWatch?: boolean, shield?: boolean, shieldLag?: () => number, sniper?: InstanceType<typeof import("./sniper").Sniper>, sniperWatch?: boolean, socialFetch?: typeof fetch, socialService?: InstanceType<typeof import("./social/service").SocialService>, socialWatch?: boolean, socialWatchService?: InstanceType<typeof import("./social-watch").SocialWatch>, supervisor?: InstanceType<typeof import("./supervisor").Supervisor>, supervisorGraceMs?: number, supervisorWatch?: boolean, surveillance?: InstanceType<typeof import("./market/surveillance").Surveillance>, tenWatch?: boolean, tickerOptions?: { retryMs: number, idleMs: number }, topPicks?: InstanceType<typeof import("./picks").TopPicks>, tradeCore?: InstanceType<typeof import("./tradecore").TradeCore>, tradeCoreWatch?: boolean, tradeDecider?: InstanceType<typeof import("./ai/tradedecision").TradeDecider>, trading?: InstanceType<typeof import("./trading/service").TradingService>, tradingFetch?: (url: string, init?: Init) => Promise<FetchImpl>, tradingLease?: InstanceType<typeof import("./trading/lease").TradingLease>, tradingSweep?: boolean, trainGuard?: InstanceType<typeof import("./train-guard").TrainGuard> | null, usageService?: InstanceType<typeof import("./usage").Usage>, vault?: InstanceType<typeof import("./vault").Vault>, warmTier?: InstanceType<typeof import("./warmtier").WarmTier>, warmup?: InstanceType<typeof import("./warmup").Warmup>, whatsapp?: InstanceType<typeof import("./whatsapp").WhatsAppService>, whatsappAuto?: boolean, whatsappFetch?: typeof fetch, wideHistoryService?: InstanceType<typeof import("./widehistory").WideHistory>, workApart?: boolean, worldLean?: InstanceType<typeof import("./worldlean").WorldLean> | false }} Opts */
 /** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
 /** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
 /** @typedef {{ email: string, addedBy?: string, addedAt?: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Shape */
-/** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */
+/** @typedef {{ ok?: boolean, file?: string, method?: string, by?: string, known?: boolean, what?: string }} Extra */
 /** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut, dup?: string, hub?: boolean }} Item */
 /** @typedef {{ last: number, bid: number | null, ask: number | null, unit: number, rsi1: number, peak: Peak | null, pnl?: number, gainPct?: number, trough?: Peak, givebackPct?: number | null, minutesIn?: number, minutesToSquareOff?: number, vwap?: number, vsVwapPct?: number, move3Pct?: number, book?: Book | null, pulse?: Pulse | null }} Metrics */
 /** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */

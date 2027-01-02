@@ -117,6 +117,7 @@ if (typeof window !== "undefined") {
 }
 
 async function send(path, method, body, key = "") {
+  const bytes = body instanceof ArrayBuffer; // a piece of a file (CloneCard.jsx)
   await acquire();
   let freed = false;
   const free = () => {
@@ -138,10 +139,10 @@ async function send(path, method, body, key = "") {
         Accept: "application/json",
         "X-Requested-With": "vpt",
         ...(Date.now() - used < 60000 ? { "X-Active": "1" } : {}),
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(body !== undefined ? { "Content-Type": bytes ? "application/octet-stream" : "application/json" } : {}),
         ...(key ? { "Idempotency-Key": key } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined || bytes ? body : JSON.stringify(body),
     });
   } catch (err) {
     if (err && err.name === "AbortError") {
