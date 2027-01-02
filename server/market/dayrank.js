@@ -155,10 +155,13 @@ function rawOf(/** @type {Past} */ past, /** @type {NowRow} */ now, /** @type {n
   return Object.values(x).every(num) ? x : null;
 }
 
-/** All stocks of one minute set against each other. @param list - [{ symbol, x: rawOf(…) }] @returns Float32Array, a row of NAMES.length a stock */
-function relate(/** @type {{ symbol: string, x: Shape }[]} */ list) {
+/**
+ * All stocks of one minute set against each other. @param list - [{ symbol, x: rawOf(…), more }] @returns Float32Array, a row of NAMES.length a stock
+ * @param extra names of further figures each row carries in `more` (market/newinfo.js); a stock without one stands in the middle of it
+ */
+function relate(/** @type {{ symbol: string, x: Shape, more?: Record<string, number | null> | null }[]} */ list, /** @type {string[]} */ extra = []) {
   const n = list.length;
-  const f = NAMES.length;
+  const f = NAMES.length + extra.length;
   const F = new Float32Array(n * f);
   /** @type {Map<string, { sum: number, n: number }>} */ const by = new Map();
   for (const r of list) {
@@ -183,6 +186,11 @@ function relate(/** @type {{ symbol: string, x: Shape }[]} */ list) {
   });
   const kind = [all, Math.sqrt(/** @type {number} */ (mean(moves.map((m) => (m - all) ** 2)))), mean(list.map((r) => r.x.volume)), mean(list.map((r) => r.x.range))];
   for (let i = 0; i < n; i += 1) kind.forEach((v, j) => (F[i * f + RANKED.length + j] = /** @type {number} */ (v)));
+  extra.forEach((name, j) => {
+    const of = (/** @type {number} */ i) => (list[i].more || {})[name];
+    const has = order.filter((i) => num(of(i))).sort((a, b) => Number(of(a)) - Number(of(b)) || a - b);
+    has.forEach((i, place) => (F[i * f + NAMES.length + j] = has.length > 1 ? place / (has.length - 1) - 0.5 : 0));
+  });
   return F;
 }
 
@@ -236,7 +244,7 @@ function rowsOf(/** @type {string} */ symbol, /** @type {Day[]} */ days, /** @ty
 }
 
 /** The rows of one time, grouped by session with the stocks set against each other. Returns [{ date, F, y (against the average), rows }] oldest first */
-function sessionsOf(/** @type {ListRow[]} */ rows, /** @type {number} */ q) {
+function sessionsOf(/** @type {ListRow[]} */ rows, /** @type {number} */ q, /** @type {string[]} */ extra = []) {
   /** @type {Map<string, ListRow[]>} */ const by = new Map();
   for (const r of rows) if (r.q === q) /** @type {ListRow[]} */ (by.get(r.date) || by.set(r.date, []).get(r.date)).push(r);
   /** @type {OutRow[]} */ const out = [];
@@ -245,7 +253,7 @@ function sessionsOf(/** @type {ListRow[]} */ rows, /** @type {number} */ q) {
     if (list.length < RULE.minStocks) continue;
     const u = list.map((r) => r.y / r.atr);
     const m = mean(u);
-    out.push({ date, rows: list, F: relate(list), y: Float32Array.from(u, (z) => lim(z - /** @type {number} */ (m), -RULE.clip, RULE.clip)) });
+    out.push({ date, rows: list, F: relate(list, extra), y: Float32Array.from(u, (z) => lim(z - /** @type {number} */ (m), -RULE.clip, RULE.clip)) });
   }
   return out;
 }
@@ -254,8 +262,8 @@ function sessionsOf(/** @type {ListRow[]} */ rows, /** @type {number} */ q) {
 
 /** Trees taught on these sessions. Returns [[tree, …], …], one list a seed */
 async function teach(/** @type {OutRow[]} */ sessions, /** @type {TeachArgs} */ { seeds = RULE.seeds, trees = RULE.trees, tree = RULE.tree, pause = async () => {} } = {}) {
-  const f = NAMES.length;
   const n = sessions.reduce((/** @type {number} */ a, s) => a + s.y.length, 0);
+  const f = n ? sessions.reduce((/** @type {number} */ a, s) => a + s.F.length, 0) / n : NAMES.length;
   const F = new Float32Array(n * f);
   const y = new Float32Array(n);
   let o = 0;
@@ -288,7 +296,7 @@ async function teach(/** @type {OutRow[]} */ sessions, /** @type {TeachArgs} */ 
 }
 /** What the trees expect of each row beyond the average stock, in % (the stock's own range put back). */
 function expect(/** @type {Tree[][]} */ model, /** @type {Float32Array} */ F, /** @type {number[]} */ atrs) {
-  const f = NAMES.length;
+  const f = F.length / Math.max(1, atrs.length);
   return atrs.map((/** @type {number} */ atr, /** @type {number} */ i) => {
     const x = F.subarray(i * f, (i + 1) * f);
     let s = 0;
@@ -346,6 +354,7 @@ function dayOf(/** @type {Tree[][]} */ model, /** @type {OutRow} */ s) {
     net: r3(of("net")),
     long: s.rows[hi].symbol,
     short: s.rows[lo].symbol,
+    edge: r3((e[hi] - e[lo]) / 2), // what it expected of each of the two, %, before costs
     ic: r3(
       agree(
         e,
@@ -415,8 +424,9 @@ function rankNow(/** @type {Tree[][]} */ model, /** @type {{ symbol: string, pas
 }
 
 /** Which figures the trees lean on: the share of their splits, largest first. */
-function leansOn(/** @type {Tree[][]} */ model, /** @type {number} */ most = 6) {
-  const n = new Array(NAMES.length).fill(0);
+function leansOn(/** @type {Tree[][]} */ model, /** @type {number} */ most = 6, /** @type {string[]} */ extra = []) {
+  const names = [...NAMES, ...extra];
+  const n = new Array(names.length).fill(0);
   let all = 0;
   for (const list of model)
     for (const t of list)
@@ -425,12 +435,12 @@ function leansOn(/** @type {Tree[][]} */ model, /** @type {number} */ most = 6) 
           n[f] += 1;
           all += 1;
         }
-  return NAMES.map((name, i) => ({ name, pct: all ? Math.round((n[i] / all) * 100) : 0 }))
+  return names.map((name, i) => ({ name, pct: all ? Math.round((n[i] / all) * 100) : 0 }))
     .sort((a, b) => b.pct - a.pct)
     .slice(0, most);
 }
 
-module.exports = { RULE, NAMES, soFar, rawOf, relate, leg, rowsOf, sessionsOf, teach, expect, dayOf, walk, sum, passed, rankNow, leansOn };
+module.exports = { RULE, NAMES, agree, soFar, rawOf, relate, leg, rowsOf, sessionsOf, teach, expect, dayOf, walk, sum, passed, rankNow, leansOn };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar */
@@ -438,7 +448,7 @@ module.exports = { RULE, NAMES, soFar, rawOf, relate, leg, rowsOf, sessionsOf, t
 /** @typedef {{ o: number, c: number, h: number, l: number, v: number, vwap: number | null, hour: number | null, first: number | null }} NowRow */
 /** @typedef {{ c: number, v: number, vwap: number, hi: number, lo: number, far: number }} SoRow */
 /** @typedef {{ c: number, atr: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, usual: (number | null)[] }} Past */
-/** @typedef {{ symbol: string, date: string, q: number, x: Shape, y: number, atr: number, stop: number, up: Leg | null, down: Leg | null }} ListRow */
+/** @typedef {{ symbol: string, date: string, q: number, x: Shape, y: number, atr: number, stop: number, up: Leg | null, down: Leg | null, more?: Record<string, number | null> | null }} ListRow */
 /** @typedef {{ gap: number, day: number, move: number, hour: number, first: number, volume: number, vwap: number, place: number, used: number, range: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, "move×volume": number, "gap×day": number, "hour×volume": number, "day×r5": number, "gap size": number, sector?: number, "against sector"?: number }} Shape */
 /** @typedef {{ date: string, rows: ListRow[], F: Float32Array, y: Float32Array }} OutRow */
 /** @typedef {import("./boost").GrowTreeOut} Tree */

@@ -15,7 +15,7 @@ const path = require("path");
 const zlib = require("zlib");
 
 /** Only what is needed is read from MongoDB: the desk's other records never enter this process. */
-async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = {}) {
+async function openHistory(/** @type {{ deep?: unknown, shelf?: string }} */ { deep = false, shelf = "" } = {}) {
   const { unpack, merge } = require("./robot/history");
   const { onScaleOf } = require("./robot/rescale");
   // the older bars (deephistory.js), read beside the one-year store's and joined when a stock is asked for
@@ -33,8 +33,10 @@ async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = 
     const slip = await /** @type {import("mongodb").Collection<{ _id: string, v?: { slipPct?: number } }>} */ (/** @type {unknown} */ (db.collection("docs"))).findOne({ _id: "trading/slippage.json" });
     const old = new Map();
     if (deep) for (const r of await db.collection("cold_deep_history").find({}).toArray()) if (r.v && r.v.symbol) old.set(r.v.symbol, r.v);
+    /** @type {Map<string, unknown>} */ const also = new Map(); // another shelf read with them (newinfo-job.js)
+    if (shelf) for (const r of await db.collection(`cold_${shelf}`).find({}).toArray()) also.set(String(r._id), r.v);
     await client.close();
-    return { rows: new Map(rows.map((r) => [String(r._id), r])), unpack: joined(old), slip: slip && slip.v, kind: "MongoDB" };
+    return { rows: new Map(rows.map((r) => [String(r._id), r])), unpack: joined(old), slip: slip && slip.v, kind: "MongoDB", also };
   }
   const { FileDocs } = require("./docs");
   const docs = new FileDocs(path.join(__dirname, "data"));
@@ -43,7 +45,9 @@ async function openHistory(/** @type {{ deep?: unknown }} */ { deep = false } = 
     const v = await docs.coldGet("deep_history", r.id);
     if (v && v.symbol) old.set(v.symbol, v);
   }
-  return { rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack: joined(old), slip: docs.read("trading/slippage.json", null), kind: "files" };
+  /** @type {Map<string, unknown>} */ const also = new Map();
+  if (shelf) for (const r of await docs.coldList(shelf)) also.set(r.id, await docs.coldGet(shelf, r.id));
+  return { also, rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack: joined(old), slip: docs.read("trading/slippage.json", null), kind: "files" };
 }
 
 async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Promise<Open>, print?: (s: string) => unknown, now?: number }} */ { open = openHistory, print = console.log, now = Date.now() } = {}) {
@@ -97,5 +101,5 @@ module.exports = { main, openHistory };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./robot/history").PackOut} PackOut */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ rows: Map<string, Rec>, unpack: (rec: Rec) => Bar[], slip: { slipPct?: number } | null, kind: string }} Open */
+/** @typedef {{ rows: Map<string, Rec>, unpack: (rec: Rec) => Bar[], slip: { slipPct?: number } | null, kind: string, also?: Map<string, unknown> }} Open */
 /** @typedef {Parameters<typeof import("./robot/history").unpack>[0] & { symbol?: string, id?: string, _id?: unknown }} Rec  one stock's packed bars */

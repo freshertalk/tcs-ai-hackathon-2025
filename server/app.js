@@ -151,8 +151,9 @@ const { policyDays } = require("./market/policydays");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
+const { NewInfo } = require("./newinfo"); // 2 Jan 2027: deliveries, futures and options of every session, and whether they are worth anything
 const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
-const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
+const { SetupFactory, runJob } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
 const { DeepHistory } = require("./deephistory"); // 28 Dec 2026: five years of 5-minute bars, for that search only
 const { Sniper } = require("./sniper"); // 28 Dec 2026: watched stocks, ready shots, their record
 const nseCalendar = require("./market/nse-holidays");
@@ -3528,6 +3529,25 @@ function createApp(/** @type {Opts} */ opts = {}) {
       log: opts.log || console,
     });
   if (!opts.setupFactory) factory.members = members; // each past day on the stocks that counted that day
+  // ── Information the price bars do not hold (2 Jan 2027): the exchange's own evening files of every stored session, and what they are worth
+  const newInfo = new NewInfo({
+    docs: store.docs,
+    sessions: () => {
+      const from = deepHistory.status().from || "9999"; // nothing to measure it on before the 5-minute bars
+      return [...new Set(robot.universe().slice(0, 3).flatMap((/** @type {string} */ s) => (longHistory.days(s) || []).map((d) => d.date)))].filter((d) => d >= from).sort();
+    },
+    symbols: nifty500,
+    newest: () => (robot.history ? robot.history.status().fullTo : null),
+    who: async () => {
+      await members.refresh();
+      return members.plain();
+    },
+    hold: downloadHold,
+    job: runJob,
+    tell: (a) => critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper }),
+    now: opts.now,
+    log: opts.log || console,
+  });
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
   /** @type {{ onTrouble?: Function }} */ (chatTrade).onTrouble = (/** @type {Trouble} */ x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
@@ -3549,7 +3569,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   app.put("/api/admin/trading/controls/:id", requireTrader, limiter(120, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => controls.put(controlParts(req), String(req.params.id), req.body?.on, { by: /** @type {Signed} */ (req).user.email, owner: Boolean(/** @type {Signed} */ (req).user.owner) })));
 
   const SN = "/api/admin/market/sniper";
-  app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => ({ ...(await sniper.view()), factory: factory.view() })));
+  app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => ({ ...(await sniper.view()), factory: { ...factory.view(), info: newInfo.view() } })));
   app.put(`${SN}/settings`, requireSuper, limiter(60, 10 * 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ settings: sniper.setSettings(req.body || {}) })));
   app.post(`${SN}/:id/:action`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => {
     const id = String(req.params.id).slice(0, 120);
@@ -4031,6 +4051,27 @@ function createApp(/** @type {Opts} */ opts = {}) {
           run: () => factory.night(),
         },
         {
+          // added 2 Jan 2027: what no price bar holds. Light: it waits on the exchange, not on this computer, and holds no other work back
+          id: "new-info-files",
+          name: "New information: the exchange's evening files",
+          what: "NSE's public files of every stored session, back to the first: how much of each stock was delivered, and the day's futures and options. Read once, newest first, seconds apart, never in the hours kept free of downloads. No login, no Zerodha request, no AI, no order.",
+          quietOnly: true,
+          light: true,
+          every: 60000,
+          maxMs: 65 * 60000,
+          due: () => newInfo.filesDue(),
+          run: () => newInfo.files(),
+        },
+        {
+          id: "new-info-study",
+          name: "New information: is it worth anything?",
+          what: "Measures on the stored years what the futures build-up, the options and the deliveries of the evening before were worth the next day, each by itself and as part of the learned ranking, after costs and against luck. Again after every five new sessions. Only what paid goes on paper. Runs in a process of its own. No Zerodha request, no AI, no order.",
+          quietOnly: true,
+          maxMs: 65 * 60000,
+          due: () => newInfo.studyDue(),
+          run: () => newInfo.study(),
+        },
+        {
           // added 5 Dec 2026: the Risk Guardian's weekly calibration (stored bars only; no network, no order, no AI)
           id: "rg-calibrate",
           name: "Risk Guardian: weekly calibration",
@@ -4347,6 +4388,12 @@ function createApp(/** @type {Opts} */ opts = {}) {
         const say = (/** @type {{ kinds: Record<string, { verdict: string }> }} */ x) => Object.entries(x.kinds).map(([k, z]) => `${k}: ${{ works: "a real lean", luck: "no more than chance", opposite: "the opposite", unknown: "not enough days" }[/** @type {keyof Verdicts} */ (z.verdict)]}`).join(", ");
         if (v.error) return { state: "attention", detail: v.error };
         return v.at ? needs("on", `Next day (${v.next.days} days): ${say(v.next)}. Same day (${v.today.days} sessions): ${say(v.today)}`) : needs("learning", "the first reading comes after market hours");
+      }),
+      sys("newinfo", "New information", "The exchange's evening files (deliveries, futures, options) of every stored session, and what they are worth the next day. Paper only until proven", () => {
+        const { files: f, study, forms } = newInfo.view();
+        if (f.error && !f.read) return { state: "attention", detail: f.error };
+        const read = `${f.read.toLocaleString("en-IN")} of ${f.wanted.toLocaleString("en-IN")} sessions read`;
+        return needs(study ? "on" : "learning", study ? `${read} · ${study.passed} of ${study.tried} figures paid after costs · ${forms.filter((/** @type {{ stage: string }} */ x) => x.stage === "trial").length} on trial` : read);
       }),
       sys("factory", "Set-up factory", "Searches every combination of ideas, levels, times, stops and ways out on the stored history, then makes the best ones prove themselves on paper on new sessions; what does not pay is dropped. Only a proven one is announced — it never sends an order", () => {
         const v = factory.view();
@@ -4760,7 +4807,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
         opening: () => openForecast.board().learning,
         setups: /** @type {Parameters<typeof opsReport.buildReport>[0]["setups"]} */ (/** @type {unknown} */ (() => (factory ? factory.view() : null))),
         setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, tape: () => recorder.study(), results: () => filings.resultsRecord() }),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, newInfo: () => newInfo.view(), tape: () => recorder.study(), results: () => filings.resultsRecord() }),
         deepHistory: () => deepHistory.status(),
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),

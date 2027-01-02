@@ -140,6 +140,40 @@ function Rank({ p, trade }) {
   );
 }
 
+const clock = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} AM`;
+/** What no price bar holds (server/newinfo.js): deliveries, futures and options of the evening before, and what they were worth the next day. */
+function Info({ p }) {
+  if (!p) return null;
+  const { files: f, study: q, forms } = p;
+  const passed = q ? q.rows.filter((r) => r.pass) : [];
+  return (
+    <div className="sn-pair" role="group" aria-label="New information">
+      <h4>New information: {forms.some((x) => x.stage === "proven") ? STAGE.proven : forms.some((x) => x.stage === "trial") ? STAGE.trial : q ? "Nothing paid yet" : f.read < f.wanted ? "Being collected" : "Being measured"}</h4>
+      <p className="sn-note">What no chart shows: the futures build-up, the options and the deliveries the exchange published the evening before. {n(f.read)} of {n(f.wanted)} sessions read{f.error && f.read < f.wanted ? "; the exchange did not answer last time and is asked again by itself" : ""}.</p>
+      {q && (
+        <p className="sn-note">
+          Measured on {n(q.sessions)} sessions ({q.from} to {q.to}), after costs: {passed.length} of {q.tried} figures paid beyond luck by themselves.{" "}
+          {passed.length === 0 && q.rows[0] && isNum(q.rows[0].net) ? `The best was “${q.rows[0].name}” at ${clock(q.rows[0].at)}: ${pct(q.rows[0].net)} a trade, score ${q.rows[0].t}; luck alone reaches ${q.luck95}.` : ""}
+        </p>
+      )}
+      {q &&
+        q.ranks
+          .filter((r) => r.more)
+          .map((r) => (
+            <p className="sn-note" key={r.at}>
+              <b>Learned ranking, {clock(r.at)}:</b> {pct(r.base.net)} a trade after costs without them, {pct(r.more.net)} with them, over {n(r.more.days)} sessions it had not learned from.
+            </p>
+          ))}
+      {forms.map((x) => (
+        <p className="sn-note" key={x.id}>
+          <b>{STAGE[x.stage]}:</b> {x.text}. {x.now.days ? `${R(x.now.R)} a day over ${x.now.days} new days. ` : "No new day on trial yet. "}
+          {x.why || (x.next ? `Judged after ${x.next} more days.` : "")}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export default function Setups({ v }) {
   const trade = useTrade();
   if (!v) return null;
@@ -178,6 +212,7 @@ export default function Setups({ v }) {
           ))}
         </ul>
       )}
+      <Info p={v.info} />
       <Rank p={v.rank} trade={trade} />
       <Jump p={v.jump} trade={trade} />
       <Pair p={v.pair} trade={trade} />

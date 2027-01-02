@@ -51,17 +51,21 @@ const jumpName = (/** @type {string} */ id) => {
 };
 const { onBand: tick } = require("./market/ticks"); // the step of the stock's price band
 
-/** Run factory-job.js on this computer, with its own memory. @returns its result */
-function runJob(/** @type {unknown} */ input) {
+/**
+ * Run factory-job.js (or another job file with the same --in/--out) on this computer, with its own memory. @returns its result
+ * @param hear what the job says while it runs; answering false ends it
+ */
+function runJob(/** @type {unknown} */ input, /** @type {{ file?: string, heapMb?: number, hear?: ((m: any) => unknown) | null }} */ { file = "factory-job.js", heapMb = HEAP_MB, hear = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-factory-"));
   const files = { in: path.join(dir, "in.json"), out: path.join(dir, "out.json") };
   fs.writeFileSync(files.in, JSON.stringify(input), { mode: 0o600 });
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, path.join(__dirname, "factory-job.js"), `--in=${files.in}`, `--out=${files.out}`], { stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true });
+    const p = spawn(process.execPath, [`--max-old-space-size=${heapMb}`, path.join(__dirname, file), `--in=${files.in}`, `--out=${files.out}`], { stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true });
     let said = "";
     /** @type {NonNullable<typeof p.stderr>} */ (p.stderr).on("data", (x) => {
       said = (said + x).slice(-600);
     });
+    if (hear) p.on("message", (m) => hear(m) === false && p.kill("SIGKILL"));
     const late = setTimeout(() => p.kill("SIGKILL"), JOB_MS);
     p.on("error", reject);
     p.on("close", (code) => {
@@ -73,7 +77,7 @@ function runJob(/** @type {unknown} */ input) {
           return reject(err);
         }
       }
-      return reject(new Error(`the evening search ended early (${code === null ? "stopped" : `code ${code}`})${said ? `: ${/** @type {string} */ (said.trim().split("\n").pop()).slice(0, 160)}` : ""}`));
+      return reject(new Error(`the job ended early (${code === null ? "stopped" : `code ${code}`})${said ? `: ${/** @type {string} */ (said.trim().split("\n").pop()).slice(0, 160)}` : ""}`));
     });
   }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
 }
@@ -568,7 +572,7 @@ class SetupFactory {
   }
 }
 
-module.exports = { SetupFactory, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };
+module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */

@@ -195,3 +195,19 @@ test("the learned ranking says what its replay was worth, and stays paper until 
   await show({ ...v, rank: { ...rank, picks: picks.map((x) => ({ ...x, stage: "proven" })) } });
   expect(box.querySelectorAll("button")).toHaveLength(2);
 });
+
+test("new information says how much is read, what it was worth against luck, and keeps what paid on paper", async () => {
+  const files = { wanted: 1232, read: 1200, delivery: 1200, futures: 1190, notThere: 0, error: "", running: false };
+  const row = { name: "delivery", at: 560, way: "hi", days: 590, ic: 0.01, icT: 1.1, gross: 0.15, net: 0.02, stress: -0.01, t: 0.4, late: 0, pass: false };
+  const sum = (net) => ({ days: 900, net, gross: net + 0.12 });
+  const study = { at: "", sessions: 1180, from: "2022-02-01", to: "2026-12-31", tried: 28, luck95: 3.1, passed: 0, rows: [row], ranks: [{ at: 615, sessions: 1180, base: sum(-0.02), more: sum(0.02), sure: sum(0.05) }, { at: 675, sessions: 0, base: null, more: null, sure: null }] };
+  const v = { search: null, setups: [], picks: [], proven: 0, trial: 0 };
+  const show = (info) => act(async () => root.render(<TradeCtx.Provider value={{ openTicket: () => {} }}><Setups v={{ ...v, info }} /></TradeCtx.Provider>));
+  await show({ files: { ...files, read: 300, error: "NSE answered 503" }, study: null, forms: [], running: false });
+  for (const w of ["New information: Being collected", "300 of 1,232 sessions read", "asked again by itself"]) expect(box.textContent).toContain(w);
+  await show({ files, study, forms: [], running: false });
+  for (const w of ["Nothing paid yet", "0 of 28 figures paid beyond luck", "“delivery” at 9:20 AM: +0.02% a trade, score 0.4; luck alone reaches 3.1", "Learned ranking, 10:15 AM: −0.02% a trade after costs without them, +0.02% with them"]) expect(box.textContent).toContain(w);
+  await show({ files, study, forms: [{ id: "info-615", text: "The learned ranking with the new information, 10:15 AM", stage: "trial", why: "", next: 40, since: "2026-12-31", now: { days: 0, R: null, t: null } }], running: false });
+  for (const w of ["New information: On trial (paper)", "No new day on trial yet.", "Judged after 40 more days"]) expect(box.textContent).toContain(w);
+  expect(box.querySelectorAll("button").length).toBe(0);
+});
