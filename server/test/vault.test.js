@@ -20,7 +20,7 @@ const must = (x) => {
 };
 
 const { FileDocs, MongoDocs } = require("../docs");
-const { Vault, restore, inspect, toCsv, FILE_RE } = require("../vault");
+const { Vault, restore, inspect, toCsv, writeBackup, FILE_RE } = require("../vault");
 const { pack } = require("../robot/history");
 const { main: restoreCli } = require("../restore");
 
@@ -329,6 +329,28 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   assert.equal(vault.settings().keep, 1, "an absurd number is ignored");
   assert.equal(vault.remove(vault.list()[0].file), true);
   assert.equal(vault.list().length, 0);
+});
+
+test("a changed file with the right number of lines is refused, and so is one that lost an upload; the index of a shelf that is not in it stays out", async () => {
+  const docs = new FileDocs(tmp());
+  fill(docs);
+  docs.write("market/deep-history.json", { stocks: { ABC: { done: true } } });
+  const file = path.join(tmp(), "b.ndjson.gz");
+  await writeBackup(docs, file);
+  const lines = zlib.gunzipSync(fs.readFileSync(file)).toString("utf8").trim().split("\n");
+  assert.equal((await inspect(file)).whole, true);
+  const put = (/** @type {string[]} */ l) => fs.writeFileSync(file, zlib.gzipSync(`${l.join("\n")}\n`));
+  const into = new FileDocs(tmp());
+  await restore(file, into);
+  assert.equal(into.read("market/deep-history.json", null), null, "it would say that an empty shelf is full");
+  put(lines.map((l) => l.replace("cut losses", "let it run")));
+  assert.equal((await inspect(file)).whole, false, "one changed word");
+  // a file made before the sum was kept, one upload short of what its last line says
+  const old = lines.filter((l) => !l.startsWith('{"kind":"sum"'));
+  put(old);
+  assert.equal((await inspect(file)).whole, true, "an old file is still good");
+  put(old.map((l) => l.replace(/"own":0/, '"own":1')));
+  assert.equal((await inspect(file)).whole, false);
 });
 
 test("the newest backup is opened and read about once a week; one that is no good is said and made again", async () => {

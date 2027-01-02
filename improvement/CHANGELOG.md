@@ -1,5 +1,16 @@
 # What changed, run by run (newest first)
 
+## 2 January 2027 · The daily backup closes its gaps (first step of Backup Database, which the owner asked for)
+
+**Repaired: each restart lost the headlines.** They were saved in the database, but their list was missing from the ones read at the start (and from the
+backup), so the news hub began empty after every deploy and filled up again. Found on a real MongoDB; a test now names any list that is missing.
+
+**The daily backup** carries a checksum of all its lines, and the uploaded files and chats are counted against its last line too: a changed file, or one
+that lost an upload, is refused. Older backups are read as before. The index of a shelf that is not in the backup is left out of a restore: it would
+have said "already downloaded" of an empty shelf.
+
+**No change** to any model, call, order or limit.
+
 ## 2 January 2027 · Loans as a list, by category (the owner asked for it)
 
 **The Loans tab shows cards or a list,** remembered on the device. Loans stand under Bank, NBFC, Credit card, Friends & relatives or To check, sorted by

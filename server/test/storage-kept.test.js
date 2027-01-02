@@ -227,6 +227,33 @@ test("every collection the server's code opens by name is in the backup", () => 
   assert.deepEqual(seen.filter(([name]) => !known.has(name) && !name.startsWith("cold_")), []);
 });
 
+test("every list the server's code keeps is read at the start and is in the backup: also those named by a constant", () => {
+  const root = path.join(__dirname, "..");
+  const { COLLECTIONS, COLD } = require("../docs");
+  const AGAIN = ["wide_history", "index_history", "deep_history", "new_info"]; // shelves that are downloaded again (docs.js SHELF_INDEX)
+  /** @type {string[]} */ const lost = [];
+  let found = 0;
+  const walk = (/** @type {string} */ dir) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (["node_modules", "test", "data"].includes(d.name)) continue;
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) walk(p);
+      else if (p.endsWith(".js")) {
+        const text = fs.readFileSync(p, "utf8");
+        for (const x of text.matchAll(/\.(putItems|coldPut)\((?:"([a-z_]+)"|([A-Z][A-Z_]*))\s*,/g)) {
+          const name = x[2] || (new RegExp(`\\b${x[3]} = "([^"]+)"`).exec(text) || [])[1];
+          if (!name) continue;
+          found += 1;
+          if (x[1] === "putItems" ? !COLLECTIONS.includes(name) : ![...COLD, ...AGAIN].includes(name)) lost.push(`${name} (${path.relative(root, p)})`);
+        }
+      }
+    }
+  };
+  walk(root);
+  assert.ok(found > 15, `${found} found`);
+  assert.deepEqual(lost, []);
+});
+
 test("a backup onto a full disk fails instead of hanging, and what a stopped server left half-written is cleared", async () => {
   const dir = tmp();
   const big = { kind: "files", dump: async (/** @type {any} */ emit) => { for (let i = 0; i < 400; i += 1) await emit({ kind: "doc", name: `d${i}`, v: require("node:crypto").randomBytes(60000).toString("base64") }); } };

@@ -22,7 +22,8 @@ const zlib = require("zlib");
 const readline = require("readline");
 const { once } = require("events");
 const { unpack } = require("./robot/history");
-const { LOGS } = require("./docs");
+const crypto = require("crypto");
+const { LOGS, SHELF_INDEX } = require("./docs");
 
 const IST = 5.5 * 3600 * 1000;
 const SETTINGS = "vault/settings.json";
@@ -262,8 +263,11 @@ async function writeBackup(/** @type {FileDocs} */ docs, /** @type {string} */ f
   broken.catch(() => {});
   gz.pipe(sink);
   /** @type {Record<string, number>} */ const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
+  const sum = crypto.createHash("sha256");
   const put = async (/** @type {Obj} */ obj) => {
-    if (!gz.write(`${JSON.stringify(obj)}\n`)) await Promise.race([once(gz, "drain"), broken]);
+    const line = `${JSON.stringify(obj)}\n`;
+    sum.update(line);
+    if (!gz.write(line)) await Promise.race([once(gz, "drain"), broken]);
   };
   try {
     await put({
@@ -278,6 +282,7 @@ async function writeBackup(/** @type {FileDocs} */ docs, /** @type {string} */ f
       counts[e.kind] = (counts[e.kind] || 0) + 1;
       await put(e);
     });
+    await put({ kind: "sum", sha256: sum.copy().digest("hex") }); // of every line above it (2 Jan 2027)
     await put({ kind: "end", counts });
     gz.end();
     await closed;
@@ -295,14 +300,14 @@ async function writeBackup(/** @type {FileDocs} */ docs, /** @type {string} */ f
   return { counts, bytes: fs.statSync(file).size };
 }
 
-async function eachLine(/** @type {string} */ file, /** @type {(e: any) => void} */ fn) {
+async function eachLine(/** @type {string} */ file, /** @type {(e: any, line: string) => void} */ fn) {
   const rl = readline.createInterface({
     input: fs.createReadStream(file).pipe(zlib.createGunzip()),
     crlfDelay: Infinity,
   });
   for await (const line of rl) {
     if (!line) continue;
-    await fn(JSON.parse(line));
+    await fn(JSON.parse(line), line);
   }
 }
 
@@ -318,7 +323,11 @@ async function inspect(/** @type {string} */ file) {
     cold: new Set(),
     own: new Set(),
   };
-  await eachLine(file, (/** @type {Obj} */ e) => {
+  const sum = crypto.createHash("sha256");
+  let same = true; // a file from before 2 Jan 2027 holds no sum: then only the counts are compared
+  await eachLine(file, (/** @type {Obj} */ e, line) => {
+    if (e.kind === "sum") same = e.sha256 === sum.copy().digest("hex");
+    sum.update(`${line}\n`);
     if (e.kind === "meta") meta = e;
     else if (e.kind === "end") end = e;
     else if (counts[e.kind] !== undefined) {
@@ -326,7 +335,7 @@ async function inspect(/** @type {string} */ file) {
       names[e.kind].add(/** @type {string} */ (e.name));
     }
   });
-  const whole = Boolean(meta && end && ["doc", "log", "item", "cold"].every((k) => (/** @type {Record<string, number>} */ (/** @type {Obj} */ (end).counts)[k] || 0) === counts[k]));
+  const whole = Boolean(same && meta && end && ["doc", "log", "item", "cold", "own"].every((k) => (/** @type {Record<string, number>} */ (/** @type {Obj} */ (end).counts)[k] || 0) === counts[k]));
   return {
     whole,
     meta,
@@ -357,6 +366,7 @@ async function restore(/** @type {string} */ file, /** @type {MongoDocs | FileDo
     batch = [];
   };
   await eachLine(file, async (/** @type {Line} */ e) => {
+    if (e.kind === "doc" && SHELF_INDEX.includes(e.name)) return; // its shelf is not in this file: it is filled again
     if (e.kind === "doc" && want("doc")) {
       docs.write(e.name, e.v);
       done.doc += 1;
@@ -843,7 +853,7 @@ module.exports = {
 /** @typedef {import("./types/records").Stored} ReadSettings */
 /** @typedef {import("./types/records").Stored} ReadUsers */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ kind: string, app?: string, format?: number, at?: string, store?: string, name?: string, v?: import("./types/records").Stored, counts?: Record<string, number>, id?: string }} Obj  one line of a backup */
+/** @typedef {{ kind: string, app?: string, format?: number, at?: string, store?: string, name?: string, v?: import("./types/records").Stored, counts?: Record<string, number>, id?: string, sha256?: string }} Obj  one line of a backup */
 /** @typedef {Obj & { name: string }} Line  a line that holds a record */
 /** @typedef {{ email: string, addedBy: string, addedAt: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Admin */
 /** @typedef {{ settings?: ReadSettings, admins?: Admin[], users?: ReadUsers, audit?: ReadAuditRow[], requests?: unknown[], market?: MarketService, trading?: TradingService, id?: string, name?: string, size?: number, data?: { $b64: string }, owner?: string, messages?: { role: string, text: string }[] }} Shape */
